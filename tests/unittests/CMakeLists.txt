@@ -12,14 +12,19 @@ endif()
 add_executable(orthotree_unittests
   bitset.arithmetic.tests.cpp
   bvh.tests.cpp
+  collision.tests.cpp
   compile.tests.cpp
   example.tests.cpp
   general.tests.cpp
+  knn.tests.cpp
+  longint.tests.cpp
   mr.tests.cpp
   performance.tests.cpp
   random.tests.cpp
+  search.tests.cpp
   serialize.tests.cpp
   single_header.tests.cpp
+  tree_core.tests.cpp
 )
 
 if(TARGET Boost::headers AND TARGET Eigen3::Eigen)
