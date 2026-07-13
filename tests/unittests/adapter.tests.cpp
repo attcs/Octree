@@ -164,7 +164,7 @@ namespace AdaptorTest
       EXPECT_TRUE((tree.InsertIntoLeaf(4, MyPoint2D{ 2.5, 2.5 }, InsertionMode::ExistingLeaf)));
 
       auto const& nodes = tree.GetNodes();
-      EXPECT_EQ(7, nodes.size());
+      EXPECT_EQ(size_t(7), nodes.size());
       EXPECT_TRUE((AreContainersItemsEqual(tree.GetNodeEntities(tree.GetNodeValue(detail::MortonSpaceIndexing<2, 20>::GetNodeID(15, 2))), vector<size_t>{ 3, 4 })));
     }
 
@@ -301,7 +301,7 @@ namespace AdaptorTest
         EXPECT_TRUE((std::ranges::is_permutation(vector<EntityID>{ 1, 2, 4 }, insideBoxIDs)));
         EXPECT_TRUE((std::ranges::is_permutation(vector<EntityID>{ 1, 2, 3, 4 }, overlappingBoxIDs)));
         EXPECT_TRUE((std::ranges::is_permutation(vector<EntityID>{ 2, 4 }, pickedIDs)));
-        EXPECT_EQ(2, firstIntersectedBoxes.size());
+        EXPECT_EQ(size_t(2), firstIntersectedBoxes.size());
         EXPECT_EQ(EntityID(2), firstIntersectedBoxes[0]);
         EXPECT_EQ(EntityID(4), firstIntersectedBoxes[1]);
 
@@ -449,7 +449,7 @@ namespace AdaptorTest
         EXPECT_TRUE((std::ranges::is_permutation(vector<EntityID>{ 1, 2, 4 }, insideBoxIDs)));
         EXPECT_TRUE((std::ranges::is_permutation(vector<EntityID>{ 1, 2, 3, 4 }, overlappingBoxIDs)));
         EXPECT_TRUE((std::ranges::is_permutation(vector<EntityID>{ 2, 4 }, pickedIDs)));
-        EXPECT_EQ(2, firstIntersectedBoxes.size());
+        EXPECT_EQ(size_t(2), firstIntersectedBoxes.size());
         EXPECT_EQ(EntityID(2), firstIntersectedBoxes[0]);
         EXPECT_EQ(EntityID(4), firstIntersectedBoxes[1]);
 
@@ -660,11 +660,11 @@ namespace AdaptorTest
         auto searchBox = RigidBox(RigidPoint(1.0f, 1.0f), RigidPoint(3.1f, 3.1f));
         auto insideBoxIDs = tree.RangeSearch(searchBox, view);
 
-        EXPECT_EQ(3, insideBoxIDs.size());
+        EXPECT_EQ(size_t(3), insideBoxIDs.size());
 
         // OrthoTreeManaged with move semantics!
         auto treeManaged = QuadtreeGameObjectsM(std::move(objects), 3, std::nullopt, 1, false);
-        EXPECT_EQ(0, objects.size()); // should be moved!
+        EXPECT_EQ(size_t(0), objects.size()); // should be moved!
 
         treeManaged.Add(
           {
@@ -909,7 +909,7 @@ namespace AdaptorTest
         EXPECT_TRUE((std::ranges::is_permutation(vector<EntityID>{ 1, 2, 4 }, insideBoxIDs)));
         EXPECT_TRUE((std::ranges::is_permutation(vector<EntityID>{ 1, 2, 3, 4 }, overlappingBoxIDs)));
         EXPECT_TRUE((std::ranges::is_permutation(vector<EntityID>{ 2, 4 }, pickedIDs)));
-        EXPECT_EQ(2, firstIntersectedBoxes.size());
+        EXPECT_EQ(size_t(2), firstIntersectedBoxes.size());
         EXPECT_EQ(EntityID(2), firstIntersectedBoxes[0]);
         EXPECT_EQ(EntityID(4), firstIntersectedBoxes[1]);
 

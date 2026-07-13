@@ -386,7 +386,7 @@ namespace BVHTests
       StaticBVHBox3DM bvh(boxes, 1);
 
       auto found = bvh.RangeSearch({ { 0.5, 0.5, 0.5 }, { 2.5, 2.5, 2.5 } }, RangeSearchMode::Overlap);
-      EXPECT_EQ(2, found.size());
+      EXPECT_EQ(size_t(2), found.size());
     }
 
     TEST(ManagedBVHTests, Test_ManagedBVH_PointMap3DM)
@@ -398,10 +398,10 @@ namespace BVHTests
       };
 
       StaticBVHPointMap3DM bvh(points, 1);
-      EXPECT_EQ(3, bvh.GetData().size());
+      EXPECT_EQ(size_t(3), bvh.GetData().size());
 
       auto found = bvh.RangeSearch({ { -0.5, -0.5, -0.5 }, { 1.5, 1.5, 1.5 } });
-      EXPECT_EQ(2, found.size());
+      EXPECT_EQ(size_t(2), found.size());
 
       // Check if IDs are correct (keyed)
       bool found10 = false;

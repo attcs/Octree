@@ -21,6 +21,7 @@
 #include "orthotree/detail/zip_view.h"
 
 #include <gtest/gtest.h>
+#include <numbers>
 #include "test_helpers.h"
 
 using namespace OrthoTreeTestHelpers;

@@ -174,7 +174,7 @@ namespace Point_kNNTest
       tree.GetNearestNeighbors(searchPt, 1, std::numeric_limits<double>::max(), boxes, std::numeric_limits<double>::epsilon(), realEntityDistance);
 
     vector<EntityID> expected{ 0 };
-    EXPECT_EQ(1, result.size());
+    EXPECT_EQ(size_t(1), result.size());
     EXPECT_TRUE((std::ranges::is_permutation(result, expected)));
   }
 

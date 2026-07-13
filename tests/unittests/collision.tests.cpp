@@ -33,8 +33,8 @@ namespace Box_SearchTest
 
     auto const ret = DualtreeBox::CollisionDetection(treeL, vBoxL, treeR, vBoxR);
 
-    auto constexpr aExpected = std::pair{ 3, 0 };
-    EXPECT_EQ(ret.size(), 1);
+    auto constexpr aExpected = std::pair<index_t, index_t>{ 3, 0 };
+    EXPECT_EQ(ret.size(), size_t(1));
     EXPECT_EQ(ret[0].first, aExpected.first);
     EXPECT_EQ(ret[0].second, aExpected.second);
   }

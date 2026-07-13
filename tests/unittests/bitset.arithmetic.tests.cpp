@@ -35,7 +35,7 @@ namespace BitsetArithmeticTest
     {
       auto const bs = bitset_arithmetic<10>(0) + bitset_arithmetic<10>(0);
       auto const n = bs.to_ulong();
-      EXPECT_EQ(0, n);
+      EXPECT_EQ(0UL, n);
     }
 
 
@@ -43,7 +43,7 @@ namespace BitsetArithmeticTest
     {
       auto const bs = bitset_arithmetic<10>(0) + bitset_arithmetic<10>(1);
       auto const n = bs.to_ulong();
-      EXPECT_EQ(1, n);
+      EXPECT_EQ(1UL, n);
     }
 
 
@@ -51,7 +51,7 @@ namespace BitsetArithmeticTest
     {
       auto const bs = bitset_arithmetic<10>(1) + bitset_arithmetic<10>(1);
       auto const n = bs.to_ulong();
-      EXPECT_EQ(2, n);
+      EXPECT_EQ(2UL, n);
     }
 
 
@@ -59,7 +59,7 @@ namespace BitsetArithmeticTest
     {
       auto const bs = bitset_arithmetic<10>(16) + bitset_arithmetic<10>(16);
       auto const n = bs.to_ulong();
-      EXPECT_EQ(32, n);
+      EXPECT_EQ(32UL, n);
     }
 
 
@@ -67,7 +67,7 @@ namespace BitsetArithmeticTest
     {
       auto const bs = bitset_arithmetic<10>(17) + bitset_arithmetic<10>(16);
       auto const n = bs.to_ulong();
-      EXPECT_EQ(33, n);
+      EXPECT_EQ(33UL, n);
     }
 
 
@@ -75,7 +75,7 @@ namespace BitsetArithmeticTest
     {
       auto const bs = bitset_arithmetic<10>(17) - bitset_arithmetic<10>(16);
       auto const n = bs.to_ulong();
-      EXPECT_EQ(1, n);
+      EXPECT_EQ(1UL, n);
     }
 
 
@@ -83,7 +83,7 @@ namespace BitsetArithmeticTest
     {
       auto const bs = bitset_arithmetic<10>(17) * bitset_arithmetic<10>(16);
       auto const n = bs.to_ulong();
-      EXPECT_EQ(272, n);
+      EXPECT_EQ(272UL, n);
     }
 
 
@@ -91,7 +91,7 @@ namespace BitsetArithmeticTest
     {
       auto const bs = bitset_arithmetic<18>(127) * bitset_arithmetic<18>(255);
       auto const n = bs.to_ulong();
-      EXPECT_EQ(32385, n);
+      EXPECT_EQ(32385UL, n);
     }
 
 
@@ -99,7 +99,7 @@ namespace BitsetArithmeticTest
     {
       auto const bs = bitset_arithmetic<10>(2) * bitset_arithmetic<10>(3);
       auto const n = bs.to_ulong();
-      EXPECT_EQ(6, n);
+      EXPECT_EQ(6UL, n);
     }
 
 
@@ -107,7 +107,7 @@ namespace BitsetArithmeticTest
     {
       auto const bs = bitset_arithmetic<10>(5) * bitset_arithmetic<10>(5);
       auto const n = bs.to_ulong();
-      EXPECT_EQ(25, n);
+      EXPECT_EQ(25UL, n);
     }
 
 
@@ -115,7 +115,7 @@ namespace BitsetArithmeticTest
     {
       auto const bs = bitset_arithmetic<10>(10) * bitset_arithmetic<10>(10);
       auto const n = bs.to_ulong();
-      EXPECT_EQ(100, n);
+      EXPECT_EQ(100UL, n);
     }
 
 
@@ -123,7 +123,7 @@ namespace BitsetArithmeticTest
     {
       auto const bs = bitset_arithmetic<10>(15) * bitset_arithmetic<10>(15);
       auto const n = bs.to_ulong();
-      EXPECT_EQ(225, n);
+      EXPECT_EQ(225UL, n);
     }
 
 
@@ -131,6 +131,6 @@ namespace BitsetArithmeticTest
     {
       auto const bs = bitset_arithmetic<10>(20) * bitset_arithmetic<10>(20);
       auto const n = bs.to_ulong();
-      EXPECT_EQ(400, n);
+      EXPECT_EQ(400UL, n);
     }
 } // namespace BitsetArithmeticTest

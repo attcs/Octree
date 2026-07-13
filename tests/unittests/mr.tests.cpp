@@ -101,7 +101,7 @@ namespace MemoryResourceTests
 
       auto c = mr.Allocate(80);
       EXPECT_EQ(PRIMARY_PAGEID, c.pageID);
-      EXPECT_EQ(80, c.segment.size());
+      EXPECT_EQ(size_t(80), c.segment.size());
     }
 
     TEST(MemoryResourceTest, DeallocateMergeBackward)
@@ -120,7 +120,7 @@ namespace MemoryResourceTests
 
       auto c = mr.Allocate(80);
       EXPECT_EQ(PRIMARY_PAGEID, c.pageID);
-      EXPECT_EQ(80, c.segment.size());
+      EXPECT_EQ(size_t(80), c.segment.size());
     }
 
     TEST(MemoryResourceTest, DeallocateMergeBoth)
@@ -138,7 +138,7 @@ namespace MemoryResourceTests
 
       auto d = mr.Allocate(120);
       EXPECT_EQ(PRIMARY_PAGEID, d.pageID);
-      EXPECT_EQ(120, d.segment.size());
+      EXPECT_EQ(size_t(120), d.segment.size());
     }
 
     TEST(MemoryResourceTest, IncreaseSegmentExtendsIntoFree)
@@ -154,7 +154,7 @@ namespace MemoryResourceTests
 
       mr.IncreaseSegment(a, 40);
       EXPECT_EQ(PRIMARY_PAGEID, a.pageID);
-      EXPECT_EQ(80, a.segment.size());
+      EXPECT_EQ(size_t(80), a.segment.size());
     }
 
     TEST(MemoryResourceTest, IncreaseSegmentRelocation)
@@ -167,7 +167,7 @@ namespace MemoryResourceTests
 
       mr.IncreaseSegment(a, 80); // 'a' must move
       EXPECT_NE(reinterpret_cast<void*>(b.segment.data()), reinterpret_cast<void*>(a.segment.data()));
-      EXPECT_EQ(120, a.segment.size());
+      EXPECT_EQ(size_t(120), a.segment.size());
       EXPECT_EQ(PRIMARY_PAGEID, a.pageID);
     }
 
@@ -180,7 +180,7 @@ namespace MemoryResourceTests
       auto startAddr = a.segment.data();
       mr.IncreaseSegment(a, 0);
       EXPECT_EQ(startAddr, a.segment.data());
-      EXPECT_EQ(40, a.segment.size());
+      EXPECT_EQ(size_t(40), a.segment.size());
       EXPECT_EQ(PRIMARY_PAGEID, a.pageID);
     }
 
@@ -195,7 +195,7 @@ namespace MemoryResourceTests
       // Extend within bucket16 capacity (16)
       mr.IncreaseSegment(a, 6);
       EXPECT_EQ(startAddr, a.segment.data());
-      EXPECT_EQ(16, a.segment.size());
+      EXPECT_EQ(size_t(16), a.segment.size());
       EXPECT_TRUE((IsBucket(a.pageID)));
     }
 
@@ -206,7 +206,7 @@ namespace MemoryResourceTests
 
       auto a = mr.Allocate(40);
       mr.DecreaseSegment(a, 10);
-      EXPECT_EQ(30, a.segment.size());
+      EXPECT_EQ(size_t(30), a.segment.size());
 
       // The 10 freed units should be reusable by a larger allocation that triggers primary
       auto b = mr.Allocate(40); 
@@ -222,7 +222,7 @@ namespace MemoryResourceTests
       EXPECT_TRUE((IsBucket(a.pageID)));
 
       mr.DecreaseSegment(a, 4);
-      EXPECT_EQ(12, a.segment.size());
+      EXPECT_EQ(size_t(12), a.segment.size());
       EXPECT_TRUE((IsBucket(a.pageID)));
     }
 
@@ -269,13 +269,13 @@ namespace MemoryResourceTests
 
       // Fully decrease -> segment becomes empty
       mr.DecreaseSegment(a, 40);
-      EXPECT_EQ(0, a.segment.size());
+      EXPECT_EQ(size_t(0), a.segment.size());
       EXPECT_TRUE((a.segment.empty()));
 
       // Re-allocate: should reuse the freed main-page memory
       auto b = mr.Allocate(40);
       EXPECT_EQ(PRIMARY_PAGEID, b.pageID);
-      EXPECT_EQ(40, b.segment.size());
+      EXPECT_EQ(size_t(40), b.segment.size());
       EXPECT_EQ(reinterpret_cast<void*>(addrBefore), reinterpret_cast<void*>(b.segment.data()));
     }
 
@@ -294,7 +294,7 @@ namespace MemoryResourceTests
 
       // IncreaseSegment on an empty segment should do a fresh Allocate
       mr.IncreaseSegment(a, 40);
-      EXPECT_EQ(40, a.segment.size());
+      EXPECT_EQ(size_t(40), a.segment.size());
       EXPECT_EQ(PRIMARY_PAGEID, a.pageID);
     }
 
@@ -309,12 +309,12 @@ namespace MemoryResourceTests
 
       // Fully decrease arena segment
       mr.DecreaseSegment(a, 16);
-      EXPECT_EQ(0, a.segment.size());
+      EXPECT_EQ(size_t(0), a.segment.size());
 
       // Re-allocate something that fits on main page
       auto b = mr.Allocate(40); 
       EXPECT_EQ(PRIMARY_PAGEID, b.pageID);
-      EXPECT_EQ(40, b.segment.size());
+      EXPECT_EQ(size_t(40), b.segment.size());
     }
 
     TEST(MemoryResourceTest, FullDecreaseArenaThenIncrease)
@@ -331,7 +331,7 @@ namespace MemoryResourceTests
 
       // IncreaseSegment on empty should allocate fresh
       mr.IncreaseSegment(a, 4);
-      EXPECT_EQ(4, a.segment.size());
+      EXPECT_EQ(size_t(4), a.segment.size());
     }
 
     TEST(MemoryResourceTest, FullDecreaseMainPreservesOtherSegments)
@@ -364,7 +364,7 @@ namespace MemoryResourceTests
 
       // Re-allocate into the freed hole; data written should work
       auto d = mr.Allocate(10);
-      EXPECT_EQ(10, d.segment.size());
+      EXPECT_EQ(size_t(10), d.segment.size());
       for (int i = 0; i < 10; ++i)
         d.segment[i] = 400 + i;
 
@@ -392,7 +392,7 @@ namespace MemoryResourceTests
       // Allocate something bigger than the freed hole (10 freed, need 20)
       // 'b' is blocking extension, so this may go elsewhere or to arena
       auto c = mr.Allocate(20);
-      EXPECT_EQ(20, c.segment.size());
+      EXPECT_EQ(size_t(20), c.segment.size());
     }
 
     TEST(MemoryResourceTest, RepeatedFullDecreaseThenReallocateMain)
@@ -404,7 +404,7 @@ namespace MemoryResourceTests
       {
         auto a = mr.Allocate(40);
         EXPECT_EQ(PRIMARY_PAGEID, a.pageID);
-        EXPECT_EQ(40, a.segment.size());
+        EXPECT_EQ(size_t(40), a.segment.size());
 
         for (int i = 0; i < 40; ++i)
           a.segment[i] = round * 100 + i;
@@ -435,7 +435,7 @@ namespace MemoryResourceTests
       EXPECT_TRUE((a.segment.empty()));
 
       mr.IncreaseSegment(a, 40);
-      EXPECT_EQ(40, a.segment.size());
+      EXPECT_EQ(size_t(40), a.segment.size());
       EXPECT_EQ(PRIMARY_PAGEID, a.pageID);
 
       // Write new data to 'a'
@@ -534,7 +534,7 @@ namespace MemoryResourceTests
       // Partially decrease a (non-terminal). Old code would wrongly
       // shrink page.size, potentially overlapping with b.
       mr.DecreaseSegment(a, 8);
-      EXPECT_EQ(8, a.segment.size());
+      EXPECT_EQ(size_t(8), a.segment.size());
 
       // b's data must still be intact
       for (int i = 0; i < 16; ++i)
@@ -597,7 +597,7 @@ namespace MemoryResourceTests
       OrthoTree::detail::BucketAllocator<int, 8> allocator;
       auto a = allocator.Allocate(8);
       EXPECT_TRUE((allocator.TryToShrink(a.pageID, a.segment, 4)));
-      EXPECT_EQ(4, a.segment.size());
+      EXPECT_EQ(size_t(4), a.segment.size());
       EXPECT_FALSE((allocator.TryToShrink(a.pageID, a.segment, 4))); // would be < 1
     }
 
@@ -606,7 +606,7 @@ namespace MemoryResourceTests
       OrthoTree::detail::BucketAllocator<int, 8> allocator;
       auto a = allocator.Allocate(4);
       EXPECT_TRUE((allocator.TryToExtend(a.pageID, a.segment, 4)));
-      EXPECT_EQ(8, a.segment.size());
+      EXPECT_EQ(size_t(8), a.segment.size());
       EXPECT_FALSE((allocator.TryToExtend(a.pageID, a.segment, 1))); // exceeds BUCKET_SIZE
     }
 

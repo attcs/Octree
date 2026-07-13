@@ -127,12 +127,12 @@ namespace GeneralTest
         EXPECT_TRUE((node.IsAnyChildExist()));
 
         auto const vChild = node.GetChildren();
-        EXPECT_EQ(1, vChild.size());
+        EXPECT_EQ(size_t(1), vChild.size());
         EXPECT_EQ(NodeID(idChild), *vChild.begin());
 
         node.UnlinkChild(idChild);
         auto const vChild2 = node.GetChildren();
-        EXPECT_EQ(0, vChild2.size());
+        EXPECT_EQ(size_t(0), vChild2.size());
       }
     }
 
@@ -394,8 +394,8 @@ namespace GeneralTest
       EXPECT_TRUE((AreEqualAlmost(bb, BoundingBox1D{ .Min = box.Min, .Max = box.Max })));
 
       auto const& nodes = tree.GetNodes();
-      EXPECT_EQ(1, nodes.size());
-      EXPECT_EQ(3, tree.GetMaxDepthID());
+      EXPECT_EQ(size_t(1), nodes.size());
+      EXPECT_EQ(OrthoTree::depth_t(3), tree.GetMaxDepthID());
     }
 
     TEST(BasicFunctionsTest, InitThenInsert)
@@ -424,7 +424,7 @@ namespace GeneralTest
         auto const entitiesInBFS = tree.GetCore().GetEntitiesBreadthFirst();
         auto const entitiesInDFS = tree.GetCore().GetEntitiesDepthFirst();
 
-        EXPECT_EQ(7, nodes.size());
+        EXPECT_EQ(size_t(7), nodes.size());
         EXPECT_TRUE((AreContainersItemsEqual(std::vector<EntityID>{ 4, 0, 1, 2, 3 }, entitiesInBFS)));
         EXPECT_TRUE((AreContainersItemsEqual(std::vector<EntityID>{ 4, 0, 1, 2, 3 }, entitiesInDFS)));
       }
@@ -457,7 +457,7 @@ namespace GeneralTest
       auto const entitiesInBFS = tree.GetCore().GetEntitiesBreadthFirst();
       auto const entitiesInDFS = tree.GetCore().GetEntitiesDepthFirst();
 
-      EXPECT_EQ(7, nodes.size());
+      EXPECT_EQ(size_t(7), nodes.size());
       EXPECT_TRUE((AreContainersItemsEqual(std::vector<EntityID>{ 4, 8, 9, 6, 0, 5, 1, 2, 7, 3 }, entitiesInBFS)));
       EXPECT_TRUE((AreContainersItemsEqual(std::vector<EntityID>{ 4, 8, 9, 6, 0, 5, 1, 2, 7, 3 }, entitiesInDFS)));
 
@@ -481,7 +481,7 @@ namespace GeneralTest
       };
 
       tree.InsertIntoLeaf(0, entity, InsertionMode::LowestLeaf);
-      EXPECT_EQ(2, tree.GetNodeCount());
+      EXPECT_EQ(size_t(2), tree.GetNodeCount());
     }
     TEST(BasicFunctionsTest, InsertWithRebalancing_EmptyTree_SingleEntity)
     {
@@ -502,8 +502,8 @@ namespace GeneralTest
 
       tree.Insert(0, entities[0], entities);
 
-      EXPECT_EQ(1, tree.GetNodeCount());
-      EXPECT_EQ(1, tree.GetNodeEntityCount(tree.GetRootNodeValue()));
+      EXPECT_EQ(size_t(1), tree.GetNodeCount());
+      EXPECT_EQ(size_t(1), tree.GetNodeEntityCount(tree.GetRootNodeValue()));
     }
 
     TEST(BasicFunctionsTest, InsertWithRebalancing_ExactCapacity_NoSplit)
@@ -528,8 +528,8 @@ namespace GeneralTest
       for (size_t i = 0; i < entities.size(); ++i)
         tree.Insert(EntityID(i), entities[i], entities);
 
-      EXPECT_EQ(1, tree.GetNodeCount()) << "Should remain single node at capacity";
-      EXPECT_EQ(3, tree.GetNodeEntityCount(tree.GetRootNodeValue()));
+      EXPECT_EQ(size_t(1), tree.GetNodeCount()) << "Should remain single node at capacity";
+      EXPECT_EQ(size_t(3), tree.GetNodeEntityCount(tree.GetRootNodeValue()));
     }
 
     TEST(BasicFunctionsTest, InsertWithRebalancing_OverCapacity_TriggersSplit)
@@ -608,7 +608,7 @@ namespace GeneralTest
       auto const nodeCount = tree.GetNodeCount();
 
       EXPECT_TRUE((allEntities == std::vector<EntityID>{ 0, 1, 2, 3 }));
-      EXPECT_EQ(5, nodeCount);
+      EXPECT_EQ(size_t(5), nodeCount);
     }
 
     TEST(BasicFunctionsTest, InsertWithRebalancing_MaxDepth_StopsSubdivision)
@@ -759,8 +759,8 @@ namespace GeneralTest
       tree.Insert(0, entities[0], entities);
       tree.Insert(1, entities[1], entities);
 
-      EXPECT_EQ(1, tree.GetNodeCount()) << "Tree should have 1 node (Root) before split";
-      EXPECT_EQ(2, tree.GetNodeEntityCount(tree.GetRootNodeValue())) << "Root should have 2 entities";
+      EXPECT_EQ(size_t(1), tree.GetNodeCount()) << "Tree should have 1 node (Root) before split";
+      EXPECT_EQ(size_t(2), tree.GetNodeEntityCount(tree.GetRootNodeValue())) << "Root should have 2 entities";
 
       // 2. Insert third element (Triggers split)
       // All 3 items are small and belong to the same octant.
@@ -825,13 +825,13 @@ namespace GeneralTest
       auto tree = DualtreePoint(vpt, 2, std::nullopt, 1);
 
       auto const kNode = SI1D::GetNodeID(2, 2);
-      EXPECT_EQ(tree.GetNodeEntityCount(tree.GetNodeValue(kNode)), 1);
+      EXPECT_EQ(tree.GetNodeEntityCount(tree.GetNodeValue(kNode)), size_t(1));
       tree.Erase(2);
       auto const& nodes = tree.GetNodes();
       EXPECT_TRUE((nodes.find(kNode) == nodes.end()));
 
       auto const kNode3 = SI1D::GetNodeID(3, 2);
-      EXPECT_EQ(*tree.GetNodeEntities(tree.GetNodeValue(kNode3)).begin(), 2);
+      EXPECT_EQ(*tree.GetNodeEntities(tree.GetNodeValue(kNode3)).begin(), EntityID(2));
     }
 
 
@@ -984,10 +984,10 @@ namespace GeneralTest
       auto tree = DualtreeBox(vBox, 3, std::nullopt, 1);
 
       auto const& nodes = tree.GetNodes();
-      EXPECT_EQ(7, nodes.size());
+      EXPECT_EQ(size_t(7), nodes.size());
 
       tree.Clear();
-      EXPECT_EQ(1, nodes.size());
+      EXPECT_EQ(size_t(1), nodes.size());
       EXPECT_TRUE((tree.IsNodeEntitiesEmpty(tree.GetNodeValue(DualtreeBox::SI::GetNodeID(0, 0)))));
     }
 
@@ -1260,8 +1260,8 @@ namespace GeneralTest
       };
       auto const qt = QuadtreeBox(boxes, 3, std::nullopt, 2);
       auto const oid = qt.RayIntersectedFirst(rayBase, rayHeading, boxes, 0);
-      EXPECT_EQ(1, oid.size());
-      EXPECT_EQ(0, oid[0]);
+      EXPECT_EQ(size_t(1), oid.size());
+      EXPECT_EQ(size_t(0), oid[0]);
     }
 
 
@@ -1277,9 +1277,9 @@ namespace GeneralTest
       };
       auto const qt = QuadtreeBox(boxes, 3, std::nullopt, 2);
       auto const oid = qt.RayIntersectedFirst(rayBase, rayHeading, boxes, 0);
-      EXPECT_EQ(2, oid.size());
-      EXPECT_EQ(2, oid[0]);
-      EXPECT_EQ(1, oid[1]);
+      EXPECT_EQ(size_t(2), oid.size());
+      EXPECT_EQ(size_t(2), oid[0]);
+      EXPECT_EQ(size_t(1), oid[1]);
     }
 
 
@@ -1295,8 +1295,8 @@ namespace GeneralTest
       };
       auto const qt = QuadtreeBox(boxes, 3, std::nullopt, 2);
       auto const oid = qt.RayIntersectedFirst(rayBase, rayHeading, boxes, 0);
-      EXPECT_EQ(1, oid.size());
-      EXPECT_EQ(1, oid[0]);
+      EXPECT_EQ(size_t(1), oid.size());
+      EXPECT_EQ(size_t(1), oid[0]);
     }
 
 
@@ -1312,9 +1312,9 @@ namespace GeneralTest
       };
       auto const qt = QuadtreeBox(boxes, 3, std::nullopt, 2);
       auto const oid = qt.RayIntersectedFirst(rayBase, rayHeading, boxes, 0);
-      EXPECT_EQ(2, oid.size());
-      EXPECT_EQ(0, oid[0]);
-      EXPECT_EQ(1, oid[1]);
+      EXPECT_EQ(size_t(2), oid.size());
+      EXPECT_EQ(size_t(0), oid[0]);
+      EXPECT_EQ(size_t(1), oid[1]);
     }
 
 
@@ -1330,8 +1330,8 @@ namespace GeneralTest
       };
       auto const qt = QuadtreeBox(boxes, 3, std::nullopt, 2);
       auto const oid = qt.RayIntersectedFirst(rayBase, rayHeading, boxes, 0);
-      EXPECT_EQ(1, oid.size());
-      EXPECT_EQ(3, oid[0]);
+      EXPECT_EQ(size_t(1), oid.size());
+      EXPECT_EQ(size_t(3), oid[0]);
     }
 
     TEST(BasicFunctionsTest, RayIntersectedFirst_MultipleHits_ReturnsReverseSorted)
@@ -1347,7 +1347,7 @@ namespace GeneralTest
       auto const qt = QuadtreeBox(boxes, 3, std::nullopt, 2);
       auto const result = qt.RayIntersectedFirst(rayBase, rayHeading, boxes, 0.0);
 
-      EXPECT_EQ(3, result.size());
+      EXPECT_EQ(size_t(3), result.size());
       EXPECT_EQ((size_t)2, (size_t)result[0]);
       EXPECT_EQ((size_t)1, (size_t)result[1]);
       EXPECT_EQ((size_t)0, (size_t)result[2]);
@@ -1366,7 +1366,7 @@ namespace GeneralTest
 
       auto const result = qt.RayIntersectedFirst(rayBase, rayHeading, boxes, 0.01);
 
-      EXPECT_EQ(1, result.size());
+      EXPECT_EQ(size_t(1), result.size());
       EXPECT_EQ((size_t)0, (size_t)result[0]);
     }
 
@@ -1384,7 +1384,7 @@ namespace GeneralTest
 
       auto const result = qt.RayIntersectedFirst(rayBase, rayHeading, boxes, 0.0, 0.5);
 
-      EXPECT_EQ(1, result.size());
+      EXPECT_EQ(size_t(1), result.size());
       EXPECT_EQ((size_t)0, (size_t)result[0]);
     }
 
@@ -1403,7 +1403,7 @@ namespace GeneralTest
 
       auto const result = qt.RayIntersectedFirst(rayBase, rayHeading, boxes, 0.0, 0.0, 5.0);
 
-      EXPECT_EQ(2, result.size());
+      EXPECT_EQ(size_t(2), result.size());
       EXPECT_EQ((size_t)1, (size_t)result[0]);
       EXPECT_EQ((size_t)0, (size_t)result[1]);
     }
@@ -1429,7 +1429,7 @@ namespace GeneralTest
 
       auto const result = qt.RayIntersectedFirst(rayBase, rayHeading, boxes, 0.0, 0.0, std::numeric_limits<double>::max(), hitTest);
 
-      EXPECT_EQ(1, result.size());
+      EXPECT_EQ(size_t(1), result.size());
       EXPECT_EQ((size_t)1, (size_t)result[0]);
     }
 
@@ -1602,8 +1602,8 @@ namespace GeneralTest
           boxes,
           /*tolerance=*/0.0,
           /*toleranceIncrement=*/0.01);
-        EXPECT_EQ(1, result.size());
-        EXPECT_EQ(0, result[0]);
+        EXPECT_EQ(size_t(1), result.size());
+        EXPECT_EQ(EntityID(0), result[0]);
       }
     }
 
@@ -1628,14 +1628,14 @@ namespace GeneralTest
           /*tolerance=*/0.0,
           /*toleranceIncrement=*/0.0,
           /*maxExaminationDistance=*/5.0);
-        EXPECT_EQ(1, result.size());
-        EXPECT_EQ(0, result[0]);
+        EXPECT_EQ(size_t(1), result.size());
+        EXPECT_EQ(EntityID(0), result[0]);
       }
 
       // Distance limit large -> both hits expected
       {
         auto const result = qt.RayIntersectedAll(rayBase, rayHeading, boxes, 0.0, 0.0, 100.0);
-        EXPECT_EQ(2, result.size());
+        EXPECT_EQ(size_t(2), result.size());
         EXPECT_TRUE((result[0] == 0 && result[1] == 1));
       }
     }
@@ -1668,8 +1668,8 @@ namespace GeneralTest
         /*maxDistance=*/100.0,
         tester);
 
-      EXPECT_EQ(1, result.size());
-      EXPECT_EQ(1, result[0]);
+      EXPECT_EQ(size_t(1), result.size());
+      EXPECT_EQ(EntityID(1), result[0]);
     }
 
     TEST(BasicFunctionsTest, RayIntersectedAll_Split_NoSort)
@@ -1695,7 +1695,7 @@ namespace GeneralTest
         /*toleranceIncrement=*/0.0,
         /*maxDistance=*/100.0);
 
-      EXPECT_EQ(3, result.size());
+      EXPECT_EQ(size_t(3), result.size());
       EXPECT_TRUE((std::ranges::is_permutation(vector<EntityID>{ 0, 1, 2 }, result)));
     }
 
@@ -1722,7 +1722,7 @@ namespace GeneralTest
         /*toleranceIncrement=*/0.0,
         /*maxDistance=*/100.0);
 
-      EXPECT_EQ(3, result.size());
+      EXPECT_EQ(size_t(3), result.size());
       EXPECT_TRUE((std::ranges::is_permutation(vector<EntityID>{ 0, 1, 2 }, result)));
     }
   }

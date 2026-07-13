@@ -39,7 +39,7 @@ namespace Point_CreateTest
     auto constexpr vpt = array{ Point1D{ 0.0 }, Point1D{ 1.0 }, Point1D{ 2.0 }, Point1D{ 3.0 } };
     auto const tree = DualtreePoint(vpt, 2, std::nullopt, 1);
 
-    EXPECT_EQ(tree.GetNodeCount(), 7);
+    EXPECT_EQ(tree.GetNodeCount(), size_t(7));
 
     auto const& box = tree.GetBox();
     EXPECT_TRUE((AreEqualAlmost(BoundingBox1D{ .Min = box.Min, .Max = box.Max }, BoundingBox1D{ Point1D{ 0.0 }, Point1D{ 3.0 } })));
@@ -146,7 +146,7 @@ namespace Point_General
     auto constexpr points = getPointSetNo1<N>();
     auto const nt = OrthoTreePointND<N>(points, 3, std::nullopt, 2);
     auto const& nodes = nt.GetNodes();
-    EXPECT_EQ(22, nodes.size());
+    EXPECT_EQ(size_t(22), nodes.size());
   }
 
   TEST(Point_General, PlaneSearch_3D_XY_dP0)
@@ -285,7 +285,7 @@ namespace Point_Insert
         auto const entitiesInBFS = tree.GetEntitiesBreadthFirst();
         auto const entitiesInDFS = tree.GetEntitiesDepthFirst();
 
-        EXPECT_EQ(11, nodes.size());
+        EXPECT_EQ(size_t(11), nodes.size());
         EXPECT_TRUE((entitiesInBFS == std::vector<EntityID>{ 6, 0, 1, 3, 5, 7, 9, 10, 11, 12, 2, 4, 8 }));
         EXPECT_TRUE((entitiesInDFS == std::vector<EntityID>{ 6, 0, 1, 3, 2, 8, 4, 5, 7, 9, 10, 11, 12 }));
       }
@@ -307,7 +307,7 @@ namespace Point_Insert
         EXPECT_EQ(nodeID_10_u, 8184);
         EXPECT_EQ(nodeID_11_u, 33538048);
         EXPECT_EQ(nodeID_12_u, 8184);
-        EXPECT_EQ(14, nodes.size());
+        EXPECT_EQ(size_t(14), nodes.size());
         EXPECT_TRUE((entitiesInBFS == std::vector<EntityID>{ 6, 0, 1, 3, 2, 4, 5, 7, 9, 10, 12, 11, 13, 8 }));
         EXPECT_TRUE((entitiesInDFS == std::vector<EntityID>{ 6, 0, 1, 3, 2, 8, 4, 5, 7, 9, 10, 12, 11, 13 }));
       }
@@ -316,7 +316,7 @@ namespace Point_Insert
       tree.Insert(pointNo, points.back(), points);
       auto const nodeID_13 = tree.Find(pointNo);
       EXPECT_EQ(nodeID_13, 18612224);
-      EXPECT_EQ(8, SI3D::GetDepthID(nodeID_13));
+      EXPECT_EQ(depth_t(8), SI3D::GetDepthID(nodeID_13));
       ++pointNo;
     }
 
@@ -383,7 +383,7 @@ namespace Point_Insert
       EXPECT_EQ(nodeID_9_u1, 8184);
       EXPECT_EQ(nodeID_8_u1, 8188);
 
-      EXPECT_EQ(14, nodes.size());
+      EXPECT_EQ(size_t(14), nodes.size());
       EXPECT_TRUE((entitiesInBFS == std::vector<EntityID>{ 1, 2, 0, 14, 6, 3, 5, 7, 9, 10, 12, 8, 4, 11, 13, 15, 16 }));
       EXPECT_TRUE((entitiesInDFS == std::vector<EntityID>{ 2, 0, 14, 6, 1, 3, 5, 7, 9, 10, 12, 8, 11, 4, 13, 15, 16 }));
     }
@@ -406,7 +406,7 @@ namespace Point_EditTest
 
     EXPECT_TRUE((tree.InsertIntoLeaf(4, Point1D{ 2.5 }, InsertionMode::ExistingLeaf)));
 
-    EXPECT_EQ(7, tree.GetNodeCount());
+    EXPECT_EQ(size_t(7), tree.GetNodeCount());
     EXPECT_TRUE((AreContainersItemsEqual(tree.GetNodeEntities(tree.GetNodeValue(7)), vector<EntityID>{ 3, 4 })));
   }
 
@@ -418,7 +418,7 @@ namespace Point_EditTest
     EXPECT_TRUE((tree.InsertIntoLeaf(4, Point1D{ 2.5 }, InsertionMode::LowestLeaf)));
 
     auto const& nodes = tree.GetNodes();
-    EXPECT_EQ(nodes.size(), 8);
+    EXPECT_EQ(nodes.size(), size_t(8));
     EXPECT_TRUE((AreContainersItemsEqual(tree.GetNodeEntities(tree.GetNodeValue(14)), vector<EntityID>{ 4 })));
   }
 
@@ -429,7 +429,7 @@ namespace Point_EditTest
     EXPECT_FALSE((tree.InsertIntoLeaf(4, Point1D{ 4.0 }, InsertionMode::LowestLeaf)));
 
     auto const& nodes = tree.GetNodes();
-    EXPECT_EQ(nodes.size(), 7);
+    EXPECT_EQ(nodes.size(), size_t(7));
     EXPECT_TRUE((AreContainersItemsEqual(tree.GetNodeEntities(tree.GetNodeValue(7)), vector<EntityID>{ 3 })));
   }
 
@@ -517,7 +517,7 @@ namespace Box_General
 
     auto const quadtreebox = QuadtreeBox(boxes, 3, std::nullopt, 1);
     auto const nodes = quadtreebox.GetNodes();
-    EXPECT_EQ(7, nodes.size());
+    EXPECT_EQ(size_t(7), nodes.size());
     EXPECT_TRUE((nodes.contains(1)));
     EXPECT_TRUE((quadtreebox.IsNodeEntitiesEmpty(quadtreebox.GetRootNodeValue())));
 
@@ -553,7 +553,7 @@ namespace Box_General
 
     auto const quadtreebox = QuadtreeBox(boxes, 3, std::nullopt, 1);
     auto const nodes = quadtreebox.GetNodes();
-    EXPECT_EQ(8, nodes.size());
+    EXPECT_EQ(size_t(8), nodes.size());
 
     EXPECT_TRUE((nodes.contains(1)));
     EXPECT_TRUE((quadtreebox.IsNodeEntitiesEmpty(quadtreebox.GetNodeValue(1))));
@@ -601,7 +601,7 @@ namespace Box_SearchTest
     auto const entitiesInBFS = quadtreebox.GetEntitiesBreadthFirst();
     auto const entitiesInDFS = quadtreebox.GetEntitiesDepthFirst();
 
-    EXPECT_EQ(nodes.size(), 9);
+    EXPECT_EQ(nodes.size(), size_t(9));
     EXPECT_TRUE((AreContainersItemsEqual(entitiesInBFS, vector<EntityID>{ 5, 4, 0, 6, 1, 2, 3 })));
     EXPECT_TRUE((AreContainersItemsEqual(entitiesInDFS, vector<EntityID>{ 0, 6, 1, 5, 4, 2, 3 })));
   }
@@ -625,7 +625,7 @@ namespace Box_SearchTest
     auto const entitiesInBFS = quadtreebox.GetEntitiesBreadthFirst();
     auto const entitiesInDFS = quadtreebox.GetEntitiesDepthFirst();
 
-    EXPECT_EQ(nodes.size(), 9);
+    EXPECT_EQ(nodes.size(), size_t(9));
     EXPECT_TRUE((AreContainersItemsEqual(entitiesInBFS, vector<EntityID>{ 5, 4, 0, 6, 1, 2, 3 })));
     EXPECT_TRUE((AreContainersItemsEqual(entitiesInDFS, vector<EntityID>{ 0, 6, 1, 5, 4, 2, 3 })));
   }
@@ -896,7 +896,7 @@ namespace Box_InsertTest
       auto const entitiesInBFS = tree.GetEntitiesBreadthFirst();
       auto const entitiesInDFS = tree.GetEntitiesDepthFirst();
 
-      EXPECT_EQ(4, nodes.size());
+      EXPECT_EQ(size_t(4), nodes.size());
       EXPECT_TRUE((AreContainersItemsEqual(std::vector<EntityID>{ 0, 1, 2 }, entitiesInBFS)));
       EXPECT_TRUE((AreContainersItemsEqual(std::vector<EntityID>{ 0, 1, 2 }, entitiesInDFS)));
     }
@@ -926,7 +926,7 @@ namespace Box_InsertTest
       auto const entitiesInBFS = tree.GetEntitiesBreadthFirst();
       auto const entitiesInDFS = tree.GetEntitiesDepthFirst();
 
-      EXPECT_EQ(4, nodes.size());
+      EXPECT_EQ(size_t(4), nodes.size());
       EXPECT_TRUE((AreContainersItemsEqual(std::vector<EntityID>{ 3, 0, 1, 2, 4 }, entitiesInBFS)));
       EXPECT_TRUE((AreContainersItemsEqual(std::vector<EntityID>{ 3, 0, 1, 2, 4 }, entitiesInDFS)));
     }
@@ -943,7 +943,7 @@ namespace Box_InsertTest
       auto const entitiesInBFS = tree.GetEntitiesBreadthFirst();
       auto const entitiesInDFS = tree.GetEntitiesDepthFirst();
 
-      EXPECT_EQ(5, nodes.size());
+      EXPECT_EQ(size_t(5), nodes.size());
       EXPECT_TRUE((AreContainersItemsEqual(std::vector<EntityID>{ 3, 0, 1, 2, 4, 5 }, entitiesInBFS)));
       EXPECT_TRUE((AreContainersItemsEqual(std::vector<EntityID>{ 3, 0, 1, 2, 4, 5 }, entitiesInDFS)));
 
@@ -987,7 +987,7 @@ namespace Box_InsertTest
         auto const entitiesInBFS = tree.GetEntitiesBreadthFirst();
         auto const entitiesInDFS = tree.GetEntitiesDepthFirst();
 
-        EXPECT_EQ(6, nodes.size());
+        EXPECT_EQ(size_t(6), nodes.size());
         EXPECT_TRUE((AreContainersItemsEqual(std::vector<EntityID>{ 3, 0, 1, 2, 4, 5, 6, 7, 8, 9 }, entitiesInBFS)));
         EXPECT_TRUE((AreContainersItemsEqual(std::vector<EntityID>{ 3, 0, 1, 2, 4, 5, 6, 7, 8, 9 }, entitiesInDFS)));
       }
@@ -1005,7 +1005,7 @@ namespace Box_InsertTest
         auto const entitiesInBFS = tree.GetEntitiesBreadthFirst();
         auto const entitiesInDFS = tree.GetEntitiesDepthFirst();
 
-        EXPECT_EQ(9, nodes.size());
+        EXPECT_EQ(size_t(9), nodes.size());
         EXPECT_TRUE((AreContainersItemsEqual(std::vector<EntityID>{ 3, 0, 1, 2, 4, 5, 6, 7, 9, 8, 10 }, entitiesInBFS)));
         EXPECT_TRUE((AreContainersItemsEqual(std::vector<EntityID>{ 3, 0, 1, 2, 4, 5, 6, 7, 9, 8, 10 }, entitiesInDFS)));
       }
@@ -1023,7 +1023,7 @@ namespace Box_InsertTest
         auto const entitiesInBFS = tree.GetEntitiesBreadthFirst();
         auto const entitiesInDFS = tree.GetEntitiesDepthFirst();
 
-        EXPECT_EQ(10, nodes.size());
+        EXPECT_EQ(size_t(10), nodes.size());
         EXPECT_TRUE((AreContainersItemsEqual(std::vector<EntityID>{ 3, 11, 0, 1, 2, 4, 5, 6, 7, 9, 8, 10 }, entitiesInBFS)));
         EXPECT_TRUE((AreContainersItemsEqual(std::vector<EntityID>{ 3, 11, 0, 1, 2, 4, 5, 6, 7, 9, 8, 10 }, entitiesInDFS)));
       }
@@ -1072,7 +1072,7 @@ namespace Box_InsertTest
     auto const entitiesInBFS = tree.GetEntitiesBreadthFirst();
     auto const entitiesInDFS = tree.GetEntitiesDepthFirst();
 
-    EXPECT_EQ(11, nodes.size());
+    EXPECT_EQ(size_t(11), nodes.size());
     EXPECT_TRUE((entitiesInBFS == std::vector<EntityID>{ 3, 11, 2, 0, 1, 6, 5, 7, 9, 8, 4, 10 }));
     EXPECT_TRUE((entitiesInDFS == std::vector<EntityID>{ 3, 11, 2, 0, 1, 6, 5, 7, 9, 8, 4, 10 }));
   }
@@ -1093,7 +1093,7 @@ namespace Box_EditTest
     EXPECT_TRUE((tree.InsertIntoLeaf(4, BoundingBox1D{ 0, 4 }, InsertionMode::ExistingLeaf)));
 
     auto const& nodes = tree.GetNodes();
-    EXPECT_EQ(nodes.size(), 7);
+    EXPECT_EQ(nodes.size(), size_t(7));
     EXPECT_TRUE((AreContainersItemsEqual(tree.GetNodeEntities(tree.GetRootNodeValue()), vector<EntityID>{ 4 })));
   }
 
@@ -1110,7 +1110,7 @@ namespace Box_EditTest
     EXPECT_TRUE((tree.InsertIntoLeaf(4, BoundingBox1D{ 3.5, 3.7 }, InsertionMode::ExistingLeaf)));
 
     auto const& nodes = tree.GetNodes();
-    EXPECT_EQ(nodes.size(), 7);
+    EXPECT_EQ(nodes.size(), size_t(7));
     EXPECT_TRUE((AreContainersItemsEqual(tree.GetNodeEntities(tree.GetNodeValue(7)), vector<EntityID>{ 3, 4 })));
   }
 
@@ -1127,7 +1127,7 @@ namespace Box_EditTest
     EXPECT_TRUE((tree.InsertIntoLeaf(4, BoundingBox1D{ 3.5, 3.7 }, InsertionMode::LowestLeaf)));
 
     auto const& nodes = tree.GetNodes();
-    EXPECT_EQ(nodes.size(), 8);
+    EXPECT_EQ(nodes.size(), size_t(8));
     EXPECT_TRUE((AreContainersItemsEqual(tree.GetNodeEntities(tree.GetNodeValue(15)), vector<EntityID>{ 4 })));
   }
 
@@ -1147,7 +1147,7 @@ namespace Box_EditTest
     auto const entitiesInBFS = tree.GetEntitiesBreadthFirst();
     auto const entitiesInDFS = tree.GetEntitiesDepthFirst();
 
-    EXPECT_EQ(nodes.size(), 7);
+    EXPECT_EQ(nodes.size(), size_t(7));
     EXPECT_TRUE((AreContainersItemsEqual(entitiesInBFS, vector<EntityID>{ 4, 0, 1, 2, 3 })));
     EXPECT_TRUE((AreContainersItemsEqual(entitiesInDFS, vector<EntityID>{ 0, 1, 4, 2, 3 })));
   }
@@ -1168,7 +1168,7 @@ namespace Box_EditTest
     auto const entitiesInBFS = tree.GetEntitiesBreadthFirst();
     auto const entitiesInDFS = tree.GetEntitiesDepthFirst();
 
-    EXPECT_EQ(nodes.size(), 7);
+    EXPECT_EQ(nodes.size(), size_t(7));
     EXPECT_TRUE((AreContainersItemsEqual(entitiesInBFS, vector<EntityID>{ 4, 0, 1, 2, 3 })));
     EXPECT_TRUE((AreContainersItemsEqual(entitiesInDFS, vector<EntityID>{ 4, 0, 1, 2, 3 })));
   }
