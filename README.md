@@ -100,6 +100,17 @@ cmake -B build
 cmake --install build --prefix /your/install/path
 ```
 
+### Building tests and benchmarks
+```bash
+cmake -B build -DCMAKE_BUILD_TYPE=Release -DORTHOTREE_BUILD_TESTS=ON -DORTHOTREE_BUILD_BENCHMARKS=ON
+cmake --build build -j
+ctest --test-dir build
+```
+* `ORTHOTREE_BUILD_TESTS`: `orthotree_unittests` and `orthotree_adaptortests` (GoogleTest; the MSVC CppUnitTest sources run through [a compatibility header](./tests/unittests/gtest_compat/CppUnitTest.h)).
+* `ORTHOTREE_BUILD_BENCHMARKS`: `orthotree_benchmarks` (Google Benchmark submodule: `git submodule update --init`) and `orthotree_benchmarks_manual`.
+* Installed dependencies are used first (`find_package()`, e.g. vcpkg, Homebrew). With `ORTHOTREE_FETCH_DEPENDENCIES=ON` (default) missing GoogleTest, Eigen and glm are downloaded with [CPM.cmake](./cmake/CPM.cmake). Boost and CGAL must be installed externally; without them the tests needing them are skipped with a warning.
+* `ORTHOTREE_BENCHMARK_NATIVE_OPTIMIZATIONS=OFF` disables `-march=native`/AVX2 for portable benchmark binaries.
+
 ## Usage
 * Use `AdaptorBasicsConcept` or `AdaptorConcept` to adapt the actual geometric system. It is not a necessary step, basic point/vector and bounding box objects are available.
 * Decide whether to let the octree manage the geometry or not. `Managed` types handle the geometry life-cycle, while unmanaged types only update relevant metadata about changes.

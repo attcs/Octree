@@ -4,6 +4,7 @@
 
 New feature
 * UNIGINE Engine adapter. See [adapters/unigine.h](./include/orthotree/adapters/unigine.h)
+* CMake build of unit tests, adapter tests and benchmarks (`ORTHOTREE_BUILD_TESTS`, `ORTHOTREE_BUILD_BENCHMARKS`)
 
 ## 2026-05 v3.2.4
 

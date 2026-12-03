@@ -1,15 +1,15 @@
-cmake_minimum_required(VERSION 3.10)
+# Hand-written benchmarks writing report.csv. Builds standalone or from the root with ORTHOTREE_BUILD_BENCHMARKS=ON.
+cmake_minimum_required(VERSION 3.14)
+project(OrthoTreeManualBenchmarks LANGUAGES CXX)
 
-project(benchmarks)
+if(NOT TARGET OrthoTree::OrthoTree)
+  add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/../.. orthotree)
+endif()
+include(${CMAKE_CURRENT_SOURCE_DIR}/../../cmake/OrthoTreeDependencies.cmake)
 
-find_package(TBB REQUIRED)
-list(APPEND CMAKE_MODULE_PATH "/usr/include/tbb/")
- 
-set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -std=c++20 -march=native -mavx2 -O3 -ffast-math -fopt-info-vec -Wall")
-set(CMAKE_VERBOSE_MAKEFILE ON)
-include_directories(../)
-add_executable(${PROJECT_NAME} benchmarks.cpp)
-target_link_libraries(${PROJECT_NAME} PUBLIC TBB::tbb)
-#target_compile_features(${PROJECT_NAME} PRIVATE cxx_std_20)
-
-
+add_executable(orthotree_benchmarks_manual benchmarks.cpp)
+target_link_libraries(orthotree_benchmarks_manual PRIVATE OrthoTree::OrthoTree)
+orthotree_set_benchmark_options(orthotree_benchmarks_manual)
+if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU" AND ORTHOTREE_BENCHMARK_NATIVE_OPTIMIZATIONS)
+  target_compile_options(orthotree_benchmarks_manual PRIVATE -ffast-math)
+endif()
