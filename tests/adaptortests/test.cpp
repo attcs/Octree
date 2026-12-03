@@ -45,6 +45,10 @@
 #endif // !UNREAL_DUMMY_TYPES
 #include "orthotree/adapters/unreal.h"
 
+// UNIGINE Engine
+#define UNIGINE_DUMMY_TYPES
+#include "orthotree/adapters/unigine.h"
+
 // clang-format on
 
 
@@ -195,6 +199,23 @@ namespace
   {
     vectorConv<DIMENSION_NO, TVector, TOrthoTreeA>(planeO.Normal, planeA);
     planeA.W = float(planeO.OrigoDistance);
+  }
+
+
+  // UNIGINE
+
+  template<int DIMENSION_NO, typename TRay, typename TVector, typename TOrthoTreeA, typename TUnigineVector>
+  void rayConv(TRay const& rayO, OrthoTree::UnigineAdapter::RayND<TUnigineVector>& rayA)
+  {
+    vectorConv<DIMENSION_NO, TVector, TOrthoTreeA>(rayO.Origin, rayA.point);
+    vectorConv<DIMENSION_NO, TVector, TOrthoTreeA>(rayO.Direction, rayA.direction);
+  }
+
+  template<int DIMENSION_NO, typename TPlane, typename TVector, typename TOrthoTreeA, typename TUnigineVector>
+  void planeConv(TPlane const& planeO, OrthoTree::UnigineAdapter::PlaneND<TUnigineVector>& planeA)
+  {
+    vectorConv<DIMENSION_NO, TVector, TOrthoTreeA>(planeO.Normal, planeA.normal);
+    planeA.distance = typename TOrthoTreeA::TScalar(planeO.OrigoDistance);
   }
 
 
@@ -732,3 +753,44 @@ namespace UnrealAdapter
     containerBoxTest2D<FQuadtreeBoxC>(false);
   }
 } // namespace UnrealAdapter
+
+namespace UnigineAdapter
+{
+  TEST(Unigine_CoreTest, Point3D)
+  {
+    corePointTest3D<Unigine::Math::OctreePoint>();
+  }
+
+  TEST(Unigine_CoreTest, WorldPoint3D)
+  {
+    corePointTest3D<Unigine::Math::WorldOctreePoint>();
+  }
+
+  TEST(Unigine_ContainerTest, Box2D)
+  {
+    containerBoxTest2D<Unigine::Math::QuadtreeBoxC>();
+  }
+
+  TEST(Unigine_ContainerTest, Box2Dd)
+  {
+    containerBoxTest2D<Unigine::Math::QuadtreeBoxDC>();
+  }
+
+  TEST(Unigine_ContainerTest, BoundBox3D)
+  {
+    using namespace Unigine::Math;
+    using EntityID = OctreeBoxC::EntityID;
+
+    auto const boxes = std::vector<Unigine::BoundBox>{
+      Unigine::BoundBox(vec3(0.0f, 0.0f, 0.0f), vec3(1.0f, 1.0f, 1.0f)), Unigine::BoundBox(vec3(1.0f, 1.0f, 1.0f), vec3(2.0f, 2.0f, 2.0f)),
+      Unigine::BoundBox(vec3(2.0f, 2.0f, 2.0f), vec3(3.0f, 3.0f, 3.0f)), Unigine::BoundBox(vec3(3.0f, 3.0f, 3.0f), vec3(4.0f, 4.0f, 4.0f)),
+      Unigine::BoundBox(vec3(1.2f, 1.2f, 1.2f), vec3(2.8f, 2.8f, 2.8f)),
+    };
+
+    auto const octree = OctreeBoxC(boxes, 3, std::nullopt, 1);
+
+    EXPECT_EQ_UNORDERED((std::vector<std::pair<EntityID, EntityID>>{ { 1, 4 }, { 2, 4 } }), octree.CollisionDetection());
+    EXPECT_EQ_UNORDERED((std::vector<EntityID>{ 1, 2, 4 }), octree.RangeSearch(Unigine::BoundBox(vec3(1.0f, 1.0f, 1.0f), vec3(3.1f, 3.1f, 3.1f))));
+    EXPECT_EQ_UNORDERED((std::vector<EntityID>{ 2, 4 }), octree.PickSearch(vec3(2.5f, 2.5f, 2.5f)));
+  }
+} // namespace UnigineAdapter

@@ -117,6 +117,7 @@
     <ClInclude Include="..\..\include\orthotree\adapters\eigen.h" />
     <ClInclude Include="..\..\include\orthotree\adapters\general.h" />
     <ClInclude Include="..\..\include\orthotree\adapters\glm.h" />
+    <ClInclude Include="..\..\include\orthotree\adapters\unigine.h" />
     <ClInclude Include="..\..\include\orthotree\adapters\unreal.h" />
     <ClInclude Include="..\..\include\orthotree\adapters\xyz.h" />
     <ClInclude Include="pch.h" />

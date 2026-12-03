@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+New feature
+* UNIGINE Engine adapter. See [adapters/unigine.h](./include/orthotree/adapters/unigine.h)
+
 ## 2026-05 v3.2.4
 
 Miscellaneous

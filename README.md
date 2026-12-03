@@ -85,6 +85,7 @@ To automatically enable third-party adapters (like Eigen, GLM, CGAL, Boost) or s
 - **CGAL**: `#define ORTHOTREE_CGAL_SUPPORT` (or compile with CGAL include paths)
 - **MsgPack**: `#define ORTHOTREE_SERIALIZATION_MSGPACK_SUPPORT`
 - **Unreal**: `#define ORTHOTREE_UNREAL_SUPPORT`
+- **UNIGINE**: `#define ORTHOTREE_UNIGINE_SUPPORT`
 
 To regenerate the single-header from the modular source files:
 - Run the Python script: `python scripts/amalgamate.py`
@@ -133,6 +134,7 @@ cmake --install build --prefix /your/install/path
 * Eigen: 2D, 3D; `Eigen::OctreePoint3d`, `OctreePointM3d`, `OctreeBox3d`, `OctreeBoxM3d`, etc. (adaptor.eigen.h)
 * glm: 2D, 3D, 4D; `glm::octree_point`, `octree_box`, `octree_point_m`, `octree_box_m`, etc. (adaptor.glm.h)
 * Unreal Engine: 2D, 3D; `FOctreePoint`, `FOctreePointM`, `FOctreeBox`, `FOctreeBoxM`, etc. (adaptor.unreal.h)
+* UNIGINE Engine: 2D, 3D; `Unigine::Math::OctreePoint`, `OctreeBox`, `WorldOctreePoint`, `WorldOctreeBox`, etc. (adapters/unigine.h)
 * Boost: 2D, 3D; `boost::geometry::octree_point`, `octree_box`, etc. (adaptor.boost.h)
 * `struct{x,y,z}`: 2D, 3D; (adaptor.xyz.h)
 
