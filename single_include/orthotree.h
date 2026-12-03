@@ -15968,8 +15968,11 @@ namespace Unigine
     using dvec2 = DummyVector<double, 2>;
     using ivec2 = DummyVector<int, 2>;
     using vec3 = DummyVector<float, 3>;
+    using vec4 = DummyVector<float, 4>;
     using dvec3 = DummyVector<double, 3>;
+    using dvec4 = DummyVector<double, 4>;
     using ivec3 = DummyVector<int, 3>;
+    using ivec4 = DummyVector<int, 4>;
 
 #ifdef UNIGINE_DOUBLE
     using Scalar = double;
@@ -16050,25 +16053,25 @@ namespace OrthoTree
       ScalarOf<TVector> distance; // dot(normal, point on plane)
     };
 
-    using Box2 = BoundBoxND<Unigine::Math::dvec2>;
-    using Box3 = BoundBoxND<Unigine::Math::dvec3>;
-    using Box4 = BoundBoxND<Unigine::Math::dvec4>;
+    using BoundBox2d = BoundBoxND<Unigine::Math::dvec2>;
+    using BoundBox3d = BoundBoxND<Unigine::Math::dvec3>;
+    using BoundBox4d = BoundBoxND<Unigine::Math::dvec4>;
 
-    using Box2f = BoundBoxND<Unigine::Math::vec2>;
-    using Box3f = BoundBoxND<Unigine::Math::vec3>;
-    using Box4f = BoundBoxND<Unigine::Math::vec4>;
+    using BoundBox2f = BoundBoxND<Unigine::Math::vec2>;
+    using BoundBox3f = BoundBoxND<Unigine::Math::vec3>;
+    using BoundBox4f = BoundBoxND<Unigine::Math::vec4>;
 
-    using Ray2 = RayND<Unigine::Math::dvec2>;
-    using Ray3 = RayND<Unigine::Math::dvec3>;
-    using Ray4 = RayND<Unigine::Math::dvec4>;
+    using Ray2d = RayND<Unigine::Math::dvec2>;
+    using Ray3d = RayND<Unigine::Math::dvec3>;
+    using Ray4d = RayND<Unigine::Math::dvec4>;
 
     using Ray2f = RayND<Unigine::Math::vec2>;
     using Ray3f = RayND<Unigine::Math::vec3>;
     using Ray4f = RayND<Unigine::Math::vec4>;
 
-    using Plane2 = PlaneND<Unigine::Math::dvec2>;
-    using Plane3 = PlaneND<Unigine::Math::dvec3>;
-    using Plane4 = PlaneND<Unigine::Math::dvec4>;
+    using Plane2d = PlaneND<Unigine::Math::dvec2>;
+    using Plane3d = PlaneND<Unigine::Math::dvec3>;
+    using Plane4d = PlaneND<Unigine::Math::dvec4>;
 
     using Plane2f = PlaneND<Unigine::Math::vec2>;
     using Plane3f = PlaneND<Unigine::Math::vec3>;
