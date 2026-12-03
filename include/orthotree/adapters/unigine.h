@@ -148,6 +148,29 @@ namespace OrthoTree
       ScalarOf<TVector> distance; // dot(normal, point on plane)
     };
 
+    using Box2 = BoundBoxND<Unigine::Math::dvec2>;
+    using Box3 = BoundBoxND<Unigine::Math::dvec3>;
+    using Box4 = BoundBoxND<Unigine::Math::dvec4>;
+
+    using Box2f = BoundBoxND<Unigine::Math::vec2>;
+    using Box3f = BoundBoxND<Unigine::Math::vec3>;
+    using Box4f = BoundBoxND<Unigine::Math::vec4>;
+
+    using Ray2 = RayND<Unigine::Math::dvec2>;
+    using Ray3 = RayND<Unigine::Math::dvec3>;
+    using Ray4 = RayND<Unigine::Math::dvec4>;
+
+    using Ray2f = RayND<Unigine::Math::vec2>;
+    using Ray3f = RayND<Unigine::Math::vec3>;
+    using Ray4f = RayND<Unigine::Math::vec4>;
+
+    using Plane2 = PlaneND<Unigine::Math::dvec2>;
+    using Plane3 = PlaneND<Unigine::Math::dvec3>;
+    using Plane4 = PlaneND<Unigine::Math::dvec4>;
+
+    using Plane2f = PlaneND<Unigine::Math::vec2>;
+    using Plane3f = PlaneND<Unigine::Math::vec3>;
+    using Plane4f = PlaneND<Unigine::Math::vec4>;
 
     // TVector: operator[](int); TBox: `minimum` and `maximum` fields
     template<dim_t DIMENSION_NO_, typename TVector, typename TBox, typename TRay = RayND<TVector>, typename TPlane = PlaneND<TVector>>
