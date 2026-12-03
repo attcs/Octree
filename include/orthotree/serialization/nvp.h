@@ -150,6 +150,13 @@ namespace OrthoTree
       }
     }
 
+    // Defers checking of forward-declared third-party calls to instantiation
+    template<typename T, typename TDependsOn>
+    struct dependent_type
+    {
+      using type = T;
+    };
+
     template<typename T>
     constexpr decltype(auto) get_nvp_value(T& nvp) noexcept
     {
@@ -214,7 +221,8 @@ namespace OrthoTree
   {
     if constexpr (detail::is_cereal_archive_v<TArchive>)
     {
-      std::size_t cerealSize = static_cast<std::size_t>(tag.value);
+      using CerealSize = typename detail::dependent_type<std::size_t, TArchive>::type;
+      CerealSize cerealSize = static_cast<CerealSize>(tag.value);
       ar(::cereal::make_size_tag(cerealSize));
       tag.value = static_cast<T>(cerealSize);
     }
