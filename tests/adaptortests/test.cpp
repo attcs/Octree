@@ -337,7 +337,7 @@ namespace
 
     auto const& [points, pointOfkNN, searchBox, searchPlane, frustumPlanes] = testdata;
 
-    auto const pointNo = TOrthoTreeA::EntityID(points.size());
+    auto const pointNo = typename TOrthoTreeA::EntityID(points.size());
     auto const points_span = std::span(points.begin(), points.end() - 1);
 
     auto tree = TOrthoTreeA(points_span, 3, std::nullopt, 1);
