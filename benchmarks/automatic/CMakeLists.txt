@@ -1,41 +1,25 @@
-cmake_minimum_required(VERSION 3.10)
+# Google Benchmark based benchmarks. Builds standalone or from the root with ORTHOTREE_BUILD_BENCHMARKS=ON.
+cmake_minimum_required(VERSION 3.14)
+project(OrthoTreeBenchmarks LANGUAGES CXX)
 
-project(benchmarks)
-find_package(TBB QUIET)
-set(CMAKE_CXX_STANDARD 20)
-set(CMAKE_CXX_STANDARD_REQUIRED ON)
-set(CMAKE_CXX_EXTENSIONS OFF)
-set(BENCHMARK_DOWNLOAD_DEPENDENCIES ON CACHE BOOL "Download Google Benchmark dependencies")
+if(NOT TARGET OrthoTree::OrthoTree)
+  add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/../.. orthotree)
+endif()
+include(${CMAKE_CURRENT_SOURCE_DIR}/../../cmake/OrthoTreeDependencies.cmake)
 
-option(ENABLE_OPTIMIZATIONS "Enable high-performance compiler optimizations" ON)
-
-include_directories(../ ../../include)
-
-# Add Google Benchmark as a subdirectory
-add_subdirectory(external/benchmark)
-
-# Link the benchmark library to your targets
-add_executable(benchmarks main.cpp)
-
-target_link_libraries(benchmarks benchmark::benchmark)
-
-if (TBB_FOUND)
-  target_link_libraries(benchmarks TBB::tbb)
-  message(STATUS "TBB library is linked.")
-else()
-  message(STATUS "TBB library is not linked.")
+# main.cpp includes the submodule's header directly
+if(NOT EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/external/benchmark/CMakeLists.txt)
+  message(FATAL_ERROR "OrthoTree: Google Benchmark submodule is missing, run: git submodule update --init")
 endif()
 
-if (ENABLE_OPTIMIZATIONS)
-    if (CMAKE_CXX_COMPILER_ID STREQUAL "GNU" OR CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
-        target_compile_options(benchmarks PRIVATE -DTBB_ENABLE_IPO=off -march=native -mavx2 -O3)
-    elseif (CMAKE_CXX_COMPILER_ID STREQUAL "MSVC")
-        target_compile_options(benchmarks PRIVATE /arch:AVX2 /bigobj)
-        target_compile_options(benchmarks PRIVATE 
-            $<$<CONFIG:Debug>:/Od /Zi /D_DEBUG>
-        )
-        target_compile_options(benchmarks PRIVATE 
-            $<$<CONFIG:Release>: /O2>
-        )
-    endif()
+if(NOT TARGET benchmark::benchmark)
+  set(BENCHMARK_ENABLE_TESTING OFF CACHE BOOL "" FORCE)
+  set(BENCHMARK_ENABLE_INSTALL OFF CACHE BOOL "" FORCE)
+  set(BENCHMARK_ENABLE_WERROR OFF CACHE BOOL "" FORCE)
+  set(BENCHMARK_INSTALL_DOCS OFF CACHE BOOL "" FORCE)
+  add_subdirectory(external/benchmark EXCLUDE_FROM_ALL)
 endif()
+
+add_executable(orthotree_benchmarks main.cpp)
+target_link_libraries(orthotree_benchmarks PRIVATE OrthoTree::OrthoTree benchmark::benchmark)
+orthotree_set_benchmark_options(orthotree_benchmarks)

@@ -24,6 +24,9 @@
     <ClInclude Include="..\..\include\orthotree\adapters\glm.h">
       <Filter>Adapters</Filter>
     </ClInclude>
+    <ClInclude Include="..\..\include\orthotree\adapters\unigine.h">
+      <Filter>Adapters</Filter>
+    </ClInclude>
     <ClInclude Include="..\..\include\orthotree\adapters\unreal.h">
       <Filter>Adapters</Filter>
     </ClInclude>

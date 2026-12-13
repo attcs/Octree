@@ -4771,6 +4771,118 @@ namespace LongIntAdaptor
   };
 } // namespace LongIntAdaptor
 
+namespace IntegerScalarTest
+{
+  using namespace OrthoTree;
+
+  // Distances of the points from the search point (10, 10[, 10]) differ only in their fractional part, so truncating them to the
+  // integer scalar would mix up the order: 2.0 < sqrt(5) < sqrt(8) < 3.0
+  template<dim_t N>
+  static std::vector<PointND<N, int>> getIntegerPointSet()
+  {
+    using Point = PointND<N, int>;
+    auto const make = [](int x, int y) {
+      auto point = Point{};
+      point[0] = x;
+      point[1] = y;
+      for (dim_t dimensionID = 2; dimensionID < N; ++dimensionID)
+        point[dimensionID] = 10;
+      return point;
+    };
+
+    return {
+      make(13, 10), // 0: distance 3
+      make(12, 12), // 1: distance sqrt(8)
+      make(12, 11), // 2: distance sqrt(5)
+      make(10, 12), // 3: distance 2
+      make(0, 0),   // 4: distance sqrt(200)
+      make(20, 20), // 5: distance sqrt(200)
+      make(15, 15), // 6: distance sqrt(50)
+      make(5, 10),  // 7: distance 5
+    };
+  }
+
+  template<dim_t N>
+  static PointND<N, int> getIntegerSearchPoint()
+  {
+    auto point = PointND<N, int>{};
+    for (dim_t dimensionID = 0; dimensionID < N; ++dimensionID)
+      point[dimensionID] = 10;
+    return point;
+  }
+
+  template<dim_t N>
+  static void testIntegerPointNearestNeighbors()
+  {
+    auto const points = getIntegerPointSet<N>();
+    auto const tree = OrthoTreePointND<N, int>(points, 3, std::nullopt, 2);
+    auto const searchPoint = getIntegerSearchPoint<N>();
+
+    Assert::IsTrue(tree.GetNearestNeighbors(searchPoint, 1, points) == std::vector<EntityID>{ 3 });
+    Assert::IsTrue(tree.GetNearestNeighbors(searchPoint, 2, points) == std::vector<EntityID>{ 3, 2 });
+    Assert::IsTrue(tree.GetNearestNeighbors(searchPoint, 3, points) == std::vector<EntityID>{ 3, 2, 1 });
+    Assert::IsTrue(tree.GetNearestNeighbors(searchPoint, 5, points) == std::vector<EntityID>{ 3, 2, 1, 0, 7 });
+
+    // maxDistanceWithin limits the result
+    Assert::IsTrue(tree.GetNearestNeighbors(searchPoint, 5, 2, points) == std::vector<EntityID>{ 3 });
+    Assert::IsTrue(tree.GetNearestNeighbors(searchPoint, 5, 3, points) == std::vector<EntityID>{ 3, 2, 1, 0 });
+  }
+
+  TEST_CLASS(IntegerScalar_kNNTest)
+  {
+  public:
+    TEST_METHOD(Point2D_Int) { testIntegerPointNearestNeighbors<2>(); }
+
+    TEST_METHOD(Point3D_Int) { testIntegerPointNearestNeighbors<3>(); }
+
+    TEST_METHOD(Box3D_Int)
+    {
+      using Box = BoundingBoxND<3, int>;
+      auto const boxes = std::vector<Box>{
+        Box{ { 12, 10, 10 }, { 13, 11, 11 } }, // 0: distance 2
+        Box{ { 11, 11, 11 }, { 12, 12, 12 } }, // 1: distance sqrt(3)
+        Box{  { 0, 0, 0 },    { 1, 1, 1 } }, // 2: distance sqrt(243)
+        Box{ { 11, 11, 7 },  { 13, 13, 13 } }, // 3: distance sqrt(2)
+        Box{ { 15, 15, 15 }, { 20, 20, 20 } }, // 4: distance sqrt(75)
+      };
+      auto const tree = OrthoTreeBoxND<3, true, int>(boxes, 3, std::nullopt, 2);
+      auto const searchPoint = PointND<3, int>{ 10, 10, 10 };
+
+      // The same boxes in a double tree are the reference: box-like kNN may return more entities than requested (possible hits)
+      using BoxD = BoundingBoxND<3, double>;
+      auto boxesD = std::vector<BoxD>{};
+      for (auto const& box : boxes)
+        boxesD.push_back(BoxD{
+          { double(box.Min[0]), double(box.Min[1]), double(box.Min[2]) },
+          { double(box.Max[0]), double(box.Max[1]), double(box.Max[2]) }
+        });
+      auto const treeD = OrthoTreeBoxND<3, true, double>(boxesD, 3, std::nullopt, 2);
+      auto const searchPointD = PointND<3, double>{ 10.0, 10.0, 10.0 };
+
+      for (std::size_t neighborCount = 1; neighborCount <= 3; ++neighborCount)
+        Assert::IsTrue(tree.GetNearestNeighbors(searchPoint, neighborCount, boxes) == treeD.GetNearestNeighbors(searchPointD, neighborCount, boxesD));
+
+      Assert::IsTrue(tree.GetNearestNeighbors(searchPoint, 3, boxes) == std::vector<EntityID>{ 3, 1, 0 });
+    }
+
+    TEST_METHOD(Point2D_LongIntCustomAdapter)
+    {
+      // Custom adapter with long int scalar and float FloatScalar
+      using Vector = LongIntAdaptor::CustomVectorTypeND<2>;
+      auto const points = std::vector<Vector>{
+        Vector{ 13, 10 }, // 0: distance 3
+        Vector{ 12, 12 }, // 1: distance sqrt(8)
+        Vector{ 12, 11 }, // 2: distance sqrt(5)
+        Vector{ 10, 12 }, // 3: distance 2
+        Vector{ 0, 0 },   // 4: distance sqrt(200)
+      };
+      auto const tree = LongIntAdaptor::OrthoTreePointCustom<2>(points, 3, std::nullopt, 2);
+
+      Assert::IsTrue(tree.GetNearestNeighbors(Vector{ 10, 10 }, 3, points) == std::vector<EntityID>{ 3, 2, 1 });
+    }
+  };
+} // namespace IntegerScalarTest
+
 namespace StaticTree
 {
   TEST_CLASS(StaticTree)

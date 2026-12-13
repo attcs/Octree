@@ -68,18 +68,27 @@ if(Python3_Interpreter_FOUND)
     )
 endif()
 
-# --- Optional: Tests and Benchmarks ---
-# This allows building the tests/benchmarks if this is the top-level project
+# --- Optional: Tests and Benchmarks (top-level project only) ---
 if(CMAKE_PROJECT_NAME STREQUAL PROJECT_NAME)
+    option(ORTHOTREE_BUILD_TESTS "Build unit and adapter tests" OFF)
     option(ORTHOTREE_BUILD_BENCHMARKS "Build benchmarks" OFF)
-    option(ORTHOTREE_BUILD_TESTS "Build unit tests" OFF)
 
-    if(ORTHOTREE_BUILD_BENCHMARKS)
-        add_subdirectory(benchmarks/automatic)
+    if(ORTHOTREE_BUILD_TESTS OR ORTHOTREE_BUILD_BENCHMARKS)
+        include(cmake/OrthoTreeDependencies.cmake)
     endif()
 
     if(ORTHOTREE_BUILD_TESTS)
-        # Note: tests/unittests might need its own CMakeLists.txt update
-        # add_subdirectory(tests/unittests)
+        # gtest_discover_tests(... DISCOVERY_MODE PRE_TEST)
+        if(CMAKE_VERSION VERSION_LESS 3.18)
+            message(FATAL_ERROR "OrthoTree: tests require CMake 3.18 or newer")
+        endif()
+        enable_testing()
+        add_subdirectory(tests/unittests)
+        add_subdirectory(tests/adaptortests)
+    endif()
+
+    if(ORTHOTREE_BUILD_BENCHMARKS)
+        add_subdirectory(benchmarks/automatic)
+        add_subdirectory(benchmarks/manual)
     endif()
 endif()

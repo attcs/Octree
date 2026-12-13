@@ -548,9 +548,10 @@ namespace MemoryResourceTests
       
       allocator.Deallocate(a);
       
+      // The emptied page is released, so the new page's address depends on the system allocator
       auto b = allocator.Allocate(4);
       Assert::AreEqual(a.pageID, b.pageID);
-      Assert::AreEqual(reinterpret_cast<void*>(a.segment.data()), reinterpret_cast<void*>(b.segment.data()));
+      Assert::AreEqual(std::size_t(4), b.segment.size());
     }
 
     TEST_METHOD(BucketAllocator_MultiplePages)
@@ -583,9 +584,10 @@ namespace MemoryResourceTests
       allocator.Deallocate(b);
       allocator.Deallocate(a);
       
+      // The emptied page is released, so the new page's address depends on the system allocator
       auto c = allocator.Allocate(4);
       Assert::AreEqual(PRIMARY_PAGEID, c.pageID);
-      Assert::AreEqual(reinterpret_cast<void*>(a.segment.data()), reinterpret_cast<void*>(c.segment.data()));
+      Assert::AreEqual(std::size_t(4), c.segment.size());
     }
 
     TEST_METHOD(BucketAllocator_TryShrink)

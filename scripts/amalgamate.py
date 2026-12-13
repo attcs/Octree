@@ -68,6 +68,9 @@ def get_guard_info(filepath):
     elif "/adapters/unreal.h" in normalized:
         # Unreal remains explicit support macro since its headers are environment specific.
         return "UNREAL", "#if defined(ORTHOTREE_UNREAL_SUPPORT)"
+    elif "/adapters/unigine.h" in normalized:
+        # Explicit macro only: SDK headers are environment specific.
+        return "UNIGINE", "#if defined(ORTHOTREE_UNIGINE_SUPPORT)"
     elif "/serialization/msgpack_archive.h" in normalized:
         # MsgPack is automatically enabled if ORTHOTREE_SERIALIZATION_MSGPACK_SUPPORT is defined,
         # OR if msgpack has already been included.
@@ -224,6 +227,7 @@ if __name__ == "__main__":
         "orthotree/adapters/eigen.h",
         "orthotree/adapters/glm.h",
         "orthotree/adapters/unreal.h",
+        "orthotree/adapters/unigine.h",
         "orthotree/adapters/xyz.h"
     ]
     

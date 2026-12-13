@@ -121,7 +121,8 @@ namespace OrthoTree
       return d2;
     }
 
-    static constexpr Scalar Size(Vector const& point) noexcept { return std::sqrt(Size2(point)); }
+    // FloatScalar: the length of an integer vector is generally not an integer
+    static constexpr FloatScalar Size(Vector const& point) noexcept { return std::sqrt(static_cast<FloatScalar>(Size2(point))); }
 
     static constexpr Scalar Dot(Vector const& ptL, Vector const& ptR) noexcept
     {
@@ -143,26 +144,31 @@ namespace OrthoTree
       return d2;
     }
 
-    static constexpr Scalar Distance(Vector const& ptL, Vector const& ptR) noexcept { return std::sqrt(Distance2(ptL, ptR)); }
+    // FloatScalar: the distance of integer points is generally not an integer
+    static constexpr FloatScalar Distance(Vector const& ptL, Vector const& ptR) noexcept
+    {
+      return std::sqrt(static_cast<FloatScalar>(Distance2(ptL, ptR)));
+    }
 
     struct PointBoxMinMaxDistance
     {
       // Minimum possible distance from the query point to any object contained in the box.
       // If the point lies inside the box, this value is zero.
-      Scalar min = {};
+      FloatScalar min = {};
 
       // Maximum possible nearest-distance in the worst case.
       // Assumes an object inside the box is placed adversarially so as to maximize
       // its minimum distance to the query point (i.e. the worst-case nearest object).
-      Scalar minMax = {};
+      FloatScalar minMax = {};
     };
     static constexpr PointBoxMinMaxDistance MinMaxDistance2(Vector const& pt, Box const& box, FloatScalar tolerance) noexcept
     {
       // N. Roussopoulos, S. Kelley, F. Vincent - Nearest Neighbor Queries (1995) DOI.10.1145 / 223784.223794
       // MINMAXDIST
 
-      auto dist2 = PointBoxMinMaxDistance{};
-
+      // Squared distances are accumulated in Scalar, which is exact for integer scalars
+      Scalar min2 = {};
+      Scalar minMax2 = {};
       Scalar farthestInsideDistance2 = std::numeric_limits<Scalar>::max();
       Scalar largestMinMax2Difference = {};
       auto isInside = true;
@@ -188,23 +194,16 @@ namespace OrthoTree
           farthestInsideDistance2 = std::min(farthestInsideDistance2, maxDist2);
 
         if (!isInsideInComponent)
-          dist2.min += minDist2;
+          min2 += minDist2;
 
         largestMinMax2Difference = std::max(largestMinMax2Difference, maxDist2 - minDist2);
-        dist2.minMax += maxDist2;
+        minMax2 += maxDist2;
       }
 
       if (isInside)
-      {
-        dist2.min = {};
-        dist2.minMax = farthestInsideDistance2;
-      }
-      else
-      {
-        dist2.minMax -= largestMinMax2Difference;
-      }
+        return { FloatScalar{}, static_cast<FloatScalar>(farthestInsideDistance2) };
 
-      return dist2;
+      return { static_cast<FloatScalar>(min2), static_cast<FloatScalar>(minMax2 - largestMinMax2Difference) };
     }
 
     static constexpr PointBoxMinMaxDistance MinMaxDistance(Vector const& pt, Box const& box, FloatScalar tolerance) noexcept

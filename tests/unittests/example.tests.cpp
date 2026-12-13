@@ -180,10 +180,12 @@ namespace Example
       auto boxes = vector{
         BoundingBox3D{ { 0.0, 0.0, 0.0 }, { 1.0, 1.0, 1.0 } }  /* and more... */
       };
-      // Using ctor
+      // Using ctor (parallel managed creation requires std::execution)
+#ifdef __cpp_lib_execution
       {
         auto octreeBox = OctreeBoxM(PAR_EXEC, boxes, 3, std::nullopt, OctreeBox::CONFIG::DEFAULT_TARGET_ELEMENT_NUM_IN_NODES);
       }
+#endif
       // Using Create
       {
         auto octreeBox = OctreeBoxM::Create<ExecutionTags::Parallel>(boxes, 3);

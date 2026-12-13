@@ -1057,7 +1057,6 @@ inline void testCompileBoxBatchSplitStrategy()
 
 #ifdef __GNUC__
 #pragma GCC diagnostic pop
-#pragma GCC diagnostic pop
 #endif
 
 #endif // ORTHOTREE_COMPILE_TEST_GUARD

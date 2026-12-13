@@ -29,6 +29,16 @@ namespace
 {
   auto constexpr N = dim_t{ 3 };
 
+#ifdef __cpp_lib_execution
+  using SequencedPolicy = std::execution::unsequenced_policy;
+  using ParallelPolicy = std::execution::parallel_unsequenced_policy;
+#else // e.g. libc++: run sequentially
+  struct SequencedPolicy
+  {};
+  struct ParallelPolicy
+  {};
+#endif
+
   auto constexpr szSeparator = "; ";
   auto constexpr szNewLine = "\n";
 
@@ -254,7 +264,7 @@ namespace
     return vElementFound;
   }
 
-  template<typename TVector, typename TBox, typename TRay, typename TPlane, typename execution_policy_type = std::execution::unsequenced_policy>
+  template<typename TVector, typename TBox, typename TRay, typename TPlane, typename execution_policy_type = SequencedPolicy>
   vector<std::pair<std::size_t, std::size_t>> SelfConflicthNaive(span<TBox const> const& vBox)
   {
     auto const nEntity = vBox.size();
@@ -263,15 +273,19 @@ namespace
     std::iota(std::begin(vidCheck), std::end(vidCheck), 0);
 
     auto vvidCollision = vector<vector<std::size_t>>(vidCheck.size());
-    auto ep = execution_policy_type{};
-    std::transform(ep, std::begin(vidCheck), std::end(vidCheck), std::begin(vvidCollision), [&](auto const idCheck) -> vector<std::size_t> {
+    auto const findCollisions = [&](auto const idCheck) -> vector<std::size_t> {
       auto sidFound = vector<std::size_t>();
       for (size_t i = idCheck + 1; i < nEntity; ++i)
         if (GeneralGeometryAdapterTemplate<N, TVector, TBox, TRay, TPlane>::AreBoxesOverlapped(vBox[idCheck], vBox[i], false))
           sidFound.emplace_back(i);
 
       return sidFound;
-    });
+    };
+#ifdef __cpp_lib_execution
+    std::transform(execution_policy_type{}, std::begin(vidCheck), std::end(vidCheck), std::begin(vvidCollision), findCollisions);
+#else
+    std::transform(std::begin(vidCheck), std::end(vidCheck), std::begin(vvidCollision), findCollisions);
+#endif
 
     auto vPair = vector<std::pair<std::size_t, std::size_t>>{};
     if (nEntity > 10)
@@ -601,7 +615,7 @@ namespace
             else
             {
               auto const vvElem =
-                SelfConflicthNaive<PointND<N>, BoundingBoxND<N>, RayND<N>, PlaneND<N>, std::execution::parallel_unsequenced_policy>(aBox);
+                SelfConflicthNaive<PointND<N>, BoundingBoxND<N>, RayND<N>, PlaneND<N>, ParallelPolicy>(aBox);
               return vvElem.size();
             }
           } });

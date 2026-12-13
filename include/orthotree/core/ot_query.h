@@ -1070,22 +1070,25 @@ namespace OrthoTree
 
       for (auto const entityID : nodeEntityIDs)
       {
-        typename GA::PointBoxMinMaxDistance pbd;
+        // Distances are compared as TFloatScalar: TScalar may be an integer type, whose distances are not integers
+        TFloatScalar minDistance, minMaxDistance;
         if constexpr (EA::GEOMETRY_TYPE == GeometryType::Point)
         {
-          const auto distance = GA::Distance(searchPoint, EA::GetGeometry(entities, entityID));
-          pbd = { distance, distance };
+          minDistance = static_cast<TFloatScalar>(GA::Distance(searchPoint, EA::GetGeometry(entities, entityID)));
+          minMaxDistance = minDistance;
         }
         else if constexpr (EA::GEOMETRY_TYPE == GeometryType::Box)
         {
-          pbd = GA::MinMaxDistance(searchPoint, EA::GetGeometry(entities, entityID), tolerance);
+          auto const pbd = GA::MinMaxDistance(searchPoint, EA::GetGeometry(entities, entityID), tolerance);
+          minDistance = static_cast<TFloatScalar>(pbd.min);
+          minMaxDistance = static_cast<TFloatScalar>(pbd.minMax);
         }
         else
         {
           static_assert(false, "Unsupported geometry type for kNN!");
         }
 
-        if (pbd.min >= farthestEntityDistance)
+        if (minDistance >= farthestEntityDistance)
           continue;
 
         if constexpr (!std::is_same_v<TEntityDistanceFn, std::monostate>)
@@ -1103,20 +1106,20 @@ namespace OrthoTree
           if constexpr (std::is_same_v<typename OptionalTrait::BaseType, TScalar> || std::is_same_v<typename OptionalTrait::BaseType, TFloatScalar>)
           {
             if constexpr (OptionalTrait::value)
-              pbd.min = *entityDistanceResult;
+              minDistance = static_cast<TFloatScalar>(*entityDistanceResult);
             else
-              pbd.min = entityDistanceResult;
+              minDistance = static_cast<TFloatScalar>(entityDistanceResult);
 
-            if (pbd.min >= farthestEntityDistance)
+            if (minDistance >= farthestEntityDistance)
               continue;
 
-            pbd.minMax = pbd.min;
+            minMaxDistance = minDistance;
           }
         }
 
         auto const shouldHeapify = neighborEntities.optimistic.size() == neighborCount - 1;
-        neighborEntities.optimistic.push_back({ entityID, pbd.min });
-        neighborEntities.pessimistic.push_back({ entityID, pbd.minMax });
+        neighborEntities.optimistic.push_back({ entityID, minDistance });
+        neighborEntities.pessimistic.push_back({ entityID, minMaxDistance });
         if (neighborEntities.pessimistic.size() < neighborCount)
           continue;
 
