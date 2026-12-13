@@ -855,9 +855,8 @@ namespace UnigineAdapter
     auto tree = TTree(makeEntityContainer<TTree>(points), 1);
 
     EXPECT_EQ((std::vector<EntityID>{ 0, 1, 2 }), sorted(tree.RangeSearch(makeCube<TTree>(0, 2))));
-    // GetNearestNeighbors does not compile for integer trees yet (ot_query.h narrows the int distance into TFloatScalar)
-    if constexpr (std::is_floating_point_v<typename TTree::TScalar>)
-      EXPECT_EQ((std::vector<EntityID>{ 3 }), tree.GetNearestNeighbors(makeDiagonal<TTree>(3), 1));
+    EXPECT_EQ((std::vector<EntityID>{ 3 }), tree.GetNearestNeighbors(makeDiagonal<TTree>(3), 1));
+    EXPECT_EQ((std::vector<EntityID>{ 2, 3, 4 }), sorted(tree.GetNearestNeighbors(makeDiagonal<TTree>(3), 3))); // 2 and 4 are equally far
 
     // Map entities carry their ID
     auto const newID = [&] {
