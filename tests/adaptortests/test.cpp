@@ -852,7 +852,8 @@ namespace UnigineAdapter
     if constexpr (dimensionOf<TTree>() == 3)
       points.push_back(makeVector<TTree>(0, 0, 4));
 
-    auto tree = TTree(makeEntityContainer<TTree>(points), 1);
+    auto tree = TTree(makeEntityContainer<TTree>(points), 3, std::nullopt, 1);
+    EXPECT_GT(tree.GetCore().GetNodeCount(), 1u); // subdivided, not a single root node
 
     EXPECT_EQ((std::vector<EntityID>{ 0, 1, 2 }), sorted(tree.RangeSearch(makeCube<TTree>(0, 2))));
     EXPECT_EQ((std::vector<EntityID>{ 3 }), tree.GetNearestNeighbors(makeDiagonal<TTree>(3), 1));
@@ -880,7 +881,8 @@ namespace UnigineAdapter
     auto const boxes = std::vector<typename TTree::TBox>{
       makeCube<TTree>(0, 2), makeCube<TTree>(1, 3), makeCube<TTree>(5, 7), makeCube<TTree>(4, 8), makeCube<TTree>(10, 11),
     };
-    auto const tree = TTree(makeEntityContainer<TTree>(boxes), 1);
+    auto const tree = TTree(makeEntityContainer<TTree>(boxes), 3, std::nullopt, 1);
+    EXPECT_GT(tree.GetCore().GetNodeCount(), 1u); // subdivided, not a single root node
 
     EXPECT_EQ((std::vector<std::pair<EntityID, EntityID>>{ { 0, 1 }, { 2, 3 } }), sorted(tree.CollisionDetection()));
     EXPECT_EQ((std::vector<EntityID>{ 0, 1 }), sorted(tree.RangeSearch(makeCube<TTree>(0, 3))));
@@ -899,7 +901,8 @@ namespace UnigineAdapter
     auto const boxes = std::vector<typename TTree::TBox>{
       makeCube<TTree>(0.0, 1.0), makeCube<TTree>(1.0, 2.0), makeCube<TTree>(2.0, 3.0), makeCube<TTree>(3.0, 4.0), makeCube<TTree>(1.2, 2.8),
     };
-    auto const tree = TTree(makeEntityContainer<TTree>(boxes), 1);
+    auto const tree = TTree(makeEntityContainer<TTree>(boxes), 3, std::nullopt, 1);
+    EXPECT_GT(tree.GetCore().GetNodeCount(), 1u); // subdivided, not a single root node
     auto const tolerance = typename TTree::TFloatScalar(0.01);
 
     EXPECT_EQ((std::vector<std::pair<EntityID, EntityID>>{ { 1, 4 }, { 2, 4 } }), sorted(tree.CollisionDetection()));

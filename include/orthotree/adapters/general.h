@@ -121,7 +121,8 @@ namespace OrthoTree
       return d2;
     }
 
-    static constexpr Scalar Size(Vector const& point) noexcept { return std::sqrt(Size2(point)); }
+    // FloatScalar: the length of an integer vector is generally not an integer
+    static constexpr FloatScalar Size(Vector const& point) noexcept { return std::sqrt(static_cast<FloatScalar>(Size2(point))); }
 
     static constexpr Scalar Dot(Vector const& ptL, Vector const& ptR) noexcept
     {
