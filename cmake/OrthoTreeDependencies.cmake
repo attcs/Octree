@@ -6,7 +6,7 @@
 option(ORTHOTREE_FETCH_DEPENDENCIES "Download missing small test dependencies with CPM.cmake" ON)
 
 # Only the tests need downloadable dependencies
-if(ORTHOTREE_FETCH_DEPENDENCIES AND ORTHOTREE_BUILD_TESTS AND NOT COMMAND CPMFindPackage)
+if(ORTHOTREE_FETCH_DEPENDENCIES AND ORTHOTREE_BUILD_TESTS AND NOT COMMAND CPMAddPackage)
   include(${CMAKE_CURRENT_LIST_DIR}/CPM.cmake)
 endif()
 
@@ -16,40 +16,39 @@ function(orthotree_add_header_only_target target include_dir)
   target_include_directories(${target} SYSTEM INTERFACE "${include_dir}")
 endfunction()
 
+# Installed packages are searched without a version and in both CONFIG and MODULE mode,
+# so distro packages (and Find-modules) are accepted; the pinned release is downloaded only as a fallback.
+
 function(orthotree_require_gtest)
-  if(TARGET GTest::gtest_main)
+  if(NOT TARGET GTest::gtest_main)
+    find_package(GTest QUIET)
+  endif()
+  if(TARGET GTest::gtest_main OR NOT COMMAND CPMAddPackage)
     return()
   endif()
 
-  if(NOT COMMAND CPMFindPackage)
-    find_package(GTest CONFIG QUIET)
-    return()
-  endif()
-
-  CPMFindPackage(
+  CPMAddPackage(
     NAME GTest
     VERSION 1.15.2
     URL https://github.com/google/googletest/archive/refs/tags/v1.15.2.tar.gz
-    FIND_PACKAGE_ARGUMENTS CONFIG
+    URL_HASH SHA256=7b42b4d6ed48810c5362c265a17faebe90dc2373c885e5216439d37927f02926
     OPTIONS "BUILD_GMOCK OFF" "INSTALL_GTEST OFF" "gtest_force_shared_crt ON"
   )
 endfunction()
 
 function(orthotree_require_eigen)
-  if(TARGET Eigen3::Eigen)
+  if(NOT TARGET Eigen3::Eigen)
+    find_package(Eigen3 QUIET)
+  endif()
+  if(TARGET Eigen3::Eigen OR NOT COMMAND CPMAddPackage)
     return()
   endif()
 
-  if(NOT COMMAND CPMFindPackage)
-    find_package(Eigen3 3.3 CONFIG QUIET)
-    return()
-  endif()
-
-  CPMFindPackage(
+  CPMAddPackage(
     NAME Eigen3
     VERSION 3.4.0
     URL https://gitlab.com/libeigen/eigen/-/archive/3.4.0/eigen-3.4.0.tar.gz
-    FIND_PACKAGE_ARGUMENTS CONFIG
+    URL_HASH SHA256=8586084f71f9bde545ee7fa6d00288b264a2b7ac3607b974e54d13e7162c1c72
     DOWNLOAD_ONLY YES
   )
   if(Eigen3_ADDED)
@@ -58,20 +57,18 @@ function(orthotree_require_eigen)
 endfunction()
 
 function(orthotree_require_glm)
-  if(TARGET glm::glm)
+  if(NOT TARGET glm::glm)
+    find_package(glm QUIET)
+  endif()
+  if(TARGET glm::glm OR NOT COMMAND CPMAddPackage)
     return()
   endif()
 
-  if(NOT COMMAND CPMFindPackage)
-    find_package(glm CONFIG QUIET)
-    return()
-  endif()
-
-  CPMFindPackage(
+  CPMAddPackage(
     NAME glm
     VERSION 1.0.1
     URL https://github.com/g-truc/glm/archive/refs/tags/1.0.1.tar.gz
-    FIND_PACKAGE_ARGUMENTS CONFIG
+    URL_HASH SHA256=9f3174561fd26904b23f0db5e560971cbf9b3cbda0b280f04d5c379d03bf234c
     DOWNLOAD_ONLY YES
   )
   if(glm_ADDED)
@@ -81,7 +78,7 @@ endfunction()
 
 function(orthotree_require_boost)
   if(NOT TARGET Boost::headers)
-    find_package(Boost CONFIG QUIET)
+    find_package(Boost QUIET)
   endif()
 endfunction()
 
@@ -94,7 +91,7 @@ endfunction()
 # std::execution needs TBB with libstdc++; linked when available
 function(orthotree_link_tbb target)
   if(NOT TARGET TBB::tbb)
-    find_package(TBB CONFIG QUIET)
+    find_package(TBB QUIET)
   endif()
   if(TARGET TBB::tbb)
     target_link_libraries(${target} PRIVATE TBB::tbb)
@@ -108,7 +105,7 @@ function(orthotree_set_test_options target)
   orthotree_link_tbb(${target})
 endfunction()
 
-option(ORTHOTREE_BENCHMARK_NATIVE_OPTIMIZATIONS "Optimize benchmarks for the host CPU (-O3 -march=native, AVX2)" ON)
+option(ORTHOTREE_BENCHMARK_NATIVE_OPTIMIZATIONS "Optimize benchmarks for the host CPU (-O3 -march=native; /O2 /arch:AVX2 with MSVC)" ON)
 
 function(orthotree_set_benchmark_options target)
   orthotree_link_tbb(${target})
@@ -119,22 +116,18 @@ function(orthotree_set_benchmark_options target)
     return()
   endif()
 
-  set(is_x64 OFF)
-  if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$")
-    set(is_x64 ON)
-  endif()
-
   if(MSVC)
     target_compile_options(${target} PRIVATE $<$<NOT:$<CONFIG:Debug>>:/O2>)
-    if(is_x64)
+    if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$")
       target_compile_options(${target} PRIVATE /arch:AVX2)
     endif()
   else()
+    # -march=native enables AVX2 only where the host CPU supports it
     include(CheckCXXCompilerFlag)
     check_cxx_compiler_flag(-march=native ORTHOTREE_HAS_MARCH_NATIVE)
-    target_compile_options(${target} PRIVATE -O3 $<$<BOOL:${ORTHOTREE_HAS_MARCH_NATIVE}>:-march=native>)
-    if(is_x64)
-      target_compile_options(${target} PRIVATE -mavx2)
+    target_compile_options(${target} PRIVATE $<$<NOT:$<CONFIG:Debug>>:-O3>)
+    if(ORTHOTREE_HAS_MARCH_NATIVE)
+      target_compile_options(${target} PRIVATE -march=native)
     endif()
   endif()
 endfunction()

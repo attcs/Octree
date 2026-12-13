@@ -756,30 +756,292 @@ namespace UnrealAdapter
 
 namespace UnigineAdapter
 {
+  using namespace Unigine::Math;
+
+  // UNIGINE_DOUBLE is not defined here, so Vec3 is vec3 and WorldOctree* are single precision.
+  // These are the types WorldOctree* resolve to in a UNIGINE_DOUBLE build.
+  using WorldBoundBoxDouble = Unigine::DummyBoundBox<dvec3>;
+  using WorldOctreePointDouble = OrthoTree::UnigineAdapter::UnigineOrthoTreePoint<3, dvec3, WorldBoundBoxDouble>;
+  using WorldOctreePointMDouble = OrthoTree::OrthoTreeManaged<WorldOctreePointDouble>;
+  template<bool IS_LOOSE_TREE = true>
+  using WorldOctreeBoxMDoubles = OrthoTree::OrthoTreeManaged<OrthoTree::UnigineAdapter::UnigineOrthoTreeBoundingBox<3, dvec3, WorldBoundBoxDouble, IS_LOOSE_TREE>>;
+  using WorldOctreeBoxMDouble = WorldOctreeBoxMDoubles<true>;
+  using WorldOctreeBoxMapMDouble = OrthoTree::OrthoTreeManaged<OrthoTree::UnigineAdapter::UnigineOrthoTreeBoundingBoxMap<3, dvec3, WorldBoundBoxDouble>>;
+
+  static_assert(std::is_same_v<WorldOctreePoint::TVector, vec3> && std::is_same_v<WorldOctreeBox::TBox, Unigine::WorldBoundBox>);
+  static_assert(std::is_same_v<WorldOctreeBoxM::TRay, WorldRay> && std::is_same_v<WorldOctreeBoxM::TPlane, WorldPlane>);
+  static_assert(std::is_same_v<OctreeBoxM::TRay, Ray3f> && std::is_same_v<OctreeBoxMD::TPlane, Plane3d> && std::is_same_v<QuadtreeBoxMI::TBox, BoundBox2i>);
+
+  // Sorted copy, so EXPECT_EQ prints the values on failure
+  template<typename T>
+  std::vector<T> sorted(std::vector<T> values)
+  {
+    std::ranges::sort(values);
+    return values;
+  }
+
+  template<typename TEntityID>
+  std::vector<std::pair<TEntityID, TEntityID>> sorted(std::vector<std::pair<TEntityID, TEntityID>> pairs)
+  {
+    for (auto& [first, second] : pairs)
+      if (second < first)
+        std::swap(first, second);
+    std::ranges::sort(pairs);
+    return pairs;
+  }
+
+  template<typename TTree>
+  constexpr int dimensionOf() noexcept
+  {
+    return int(TTree::GA::DIMENSION_NO);
+  }
+
+  // Same value on each axis
+  template<typename TTree>
+  typename TTree::TVector makeVector(double x, double y, double z = 0.0)
+  {
+    using TScalar = typename TTree::TScalar;
+    using TVector = typename TTree::TVector;
+    if constexpr (dimensionOf<TTree>() == 2)
+      return TVector(TScalar(x), TScalar(y));
+    else
+      return TVector(TScalar(x), TScalar(y), TScalar(z));
+  }
+
+  template<typename TTree>
+  typename TTree::TVector makeDiagonal(double value)
+  {
+    return makeVector<TTree>(value, value, value);
+  }
+
+  template<typename TTree>
+  typename TTree::TBox makeCube(double minimum, double maximum)
+  {
+    auto box = typename TTree::TBox{};
+    box.minimum = makeDiagonal<TTree>(minimum);
+    box.maximum = makeDiagonal<TTree>(maximum);
+    return box;
+  }
+
+  // std::vector for the span trees, std::unordered_map keyed by index for the Map trees
+  template<typename TTree, typename TGeometry>
+  typename TTree::EntityContainer makeEntityContainer(std::vector<TGeometry> const& entities)
+  {
+    using EntityContainer = typename TTree::EntityContainer;
+    if constexpr (requires { typename EntityContainer::key_type; })
+    {
+      auto container = EntityContainer{};
+      for (std::size_t id = 0; id < entities.size(); ++id)
+        container.emplace(typename TTree::EntityID(id), entities[id]);
+      return container;
+    }
+    else
+      return EntityContainer(entities.begin(), entities.end());
+  }
+
+  // Integer coordinates, so it runs on float, double and int trees
+  template<typename TTree>
+  void managedPointTest()
+  {
+    using EntityID = typename TTree::EntityID;
+
+    auto points = std::vector<typename TTree::TVector>{
+      makeDiagonal<TTree>(0), makeDiagonal<TTree>(1), makeDiagonal<TTree>(2), makeDiagonal<TTree>(3), makeDiagonal<TTree>(4),
+      makeVector<TTree>(4, 0, 0), makeVector<TTree>(0, 4, 0),
+    };
+    if constexpr (dimensionOf<TTree>() == 3)
+      points.push_back(makeVector<TTree>(0, 0, 4));
+
+    auto tree = TTree(makeEntityContainer<TTree>(points), 1);
+
+    EXPECT_EQ((std::vector<EntityID>{ 0, 1, 2 }), sorted(tree.RangeSearch(makeCube<TTree>(0, 2))));
+    // GetNearestNeighbors does not compile for integer trees yet (ot_query.h narrows the int distance into TFloatScalar)
+    if constexpr (std::is_floating_point_v<typename TTree::TScalar>)
+      EXPECT_EQ((std::vector<EntityID>{ 3 }), tree.GetNearestNeighbors(makeDiagonal<TTree>(3), 1));
+
+    // Map entities carry their ID
+    auto const newID = [&] {
+      if constexpr (requires { typename TTree::EntityContainer::key_type; })
+        return tree.Add(typename TTree::Entity{ EntityID(100), makeDiagonal<TTree>(1) });
+      else
+        return tree.Add(makeDiagonal<TTree>(1));
+    }();
+    ASSERT_TRUE(newID.has_value());
+    EXPECT_EQ((std::vector<EntityID>{ 0, 1, 2, *newID }), sorted(tree.RangeSearch(makeCube<TTree>(0, 2))));
+    EXPECT_TRUE(tree.Erase(*newID));
+    EXPECT_EQ((std::vector<EntityID>{ 0, 1, 2 }), sorted(tree.RangeSearch(makeCube<TTree>(0, 2))));
+  }
+
+  // Integer coordinates, so it runs on float, double and int trees
+  template<typename TTree>
+  void managedBoxTest()
+  {
+    using EntityID = typename TTree::EntityID;
+
+    auto const boxes = std::vector<typename TTree::TBox>{
+      makeCube<TTree>(0, 2), makeCube<TTree>(1, 3), makeCube<TTree>(5, 7), makeCube<TTree>(4, 8), makeCube<TTree>(10, 11),
+    };
+    auto const tree = TTree(makeEntityContainer<TTree>(boxes), 1);
+
+    EXPECT_EQ((std::vector<std::pair<EntityID, EntityID>>{ { 0, 1 }, { 2, 3 } }), sorted(tree.CollisionDetection()));
+    EXPECT_EQ((std::vector<EntityID>{ 0, 1 }), sorted(tree.RangeSearch(makeCube<TTree>(0, 3))));
+    EXPECT_EQ((std::vector<EntityID>{ 2, 3 }), sorted(tree.PickSearch(makeDiagonal<TTree>(6))));
+  }
+
+  // Ray, plane and frustum queries of 3D floating point box trees
+  template<typename TTree>
+  void managedBoxQueryTest3D()
+  {
+    using EntityID = typename TTree::EntityID;
+    using TScalar = typename TTree::TScalar;
+    using TRay = typename TTree::TRay;
+    using TPlane = typename TTree::TPlane;
+
+    auto const boxes = std::vector<typename TTree::TBox>{
+      makeCube<TTree>(0.0, 1.0), makeCube<TTree>(1.0, 2.0), makeCube<TTree>(2.0, 3.0), makeCube<TTree>(3.0, 4.0), makeCube<TTree>(1.2, 2.8),
+    };
+    auto const tree = TTree(makeEntityContainer<TTree>(boxes), 1);
+    auto const tolerance = typename TTree::TFloatScalar(0.01);
+
+    EXPECT_EQ((std::vector<std::pair<EntityID, EntityID>>{ { 1, 4 }, { 2, 4 } }), sorted(tree.CollisionDetection()));
+    EXPECT_EQ((std::vector<EntityID>{ 1, 2, 4 }), sorted(tree.RangeSearch(makeCube<TTree>(1.0, 3.1))));
+    EXPECT_EQ((std::vector<EntityID>{ 1, 2, 3, 4 }), sorted(tree.RangeSearch(makeCube<TTree>(1.0, 3.1), OrthoTree::RangeSearchMode::Overlap)));
+    EXPECT_EQ((std::vector<EntityID>{ 2, 4 }), sorted(tree.PickSearch(makeDiagonal<TTree>(2.5))));
+
+    // Along the x axis at y = z = 1.5, in distance order
+    auto const ray = TRay{ makeVector<TTree>(-1.0, 1.5, 1.5), makeVector<TTree>(1.0, 0.0, 0.0) };
+    EXPECT_EQ((std::vector<EntityID>{ 1, 4 }), tree.RayIntersectedAll(ray, tolerance));
+    // Also returns the other hits that are candidates in the same node
+    auto const firstHits = tree.RayIntersectedFirst(ray, tolerance);
+    EXPECT_NE(std::ranges::find(firstHits, EntityID(1)), firstHits.end());
+
+    // x = 2.5
+    auto const plane = TPlane{ makeVector<TTree>(1.0, 0.0, 0.0), TScalar(2.5) };
+    EXPECT_EQ((std::vector<EntityID>{ 2, 4 }), sorted(tree.PlaneSearch(plane.distance, plane.normal, tolerance)));
+
+    // z >= 1.5 and x + y + z <= 7.5
+    auto const invSqrt3 = 1.0 / std::sqrt(3.0);
+    auto const frustumPlanes = std::vector<TPlane>{
+      TPlane{ makeVector<TTree>(0.0, 0.0, 1.0), TScalar(1.5) },
+      TPlane{ makeDiagonal<TTree>(-invSqrt3), TScalar(-7.5 * invSqrt3) },
+    };
+    EXPECT_EQ((std::vector<EntityID>{ 1, 2, 4 }), sorted(tree.FrustumCulling(frustumPlanes, tolerance)));
+  }
+
+
   TEST(Unigine_CoreTest, Point3D)
   {
-    corePointTest3D<Unigine::Math::OctreePoint>();
+    corePointTest3D<OctreePoint>();
+  }
+
+  TEST(Unigine_CoreTest, Point3Dd)
+  {
+    corePointTest3D<OctreePointD>();
   }
 
   TEST(Unigine_CoreTest, WorldPoint3D)
   {
-    corePointTest3D<Unigine::Math::WorldOctreePoint>();
+    corePointTest3D<WorldOctreePoint>();
+  }
+
+  TEST(Unigine_CoreTest, WorldPoint3D_Double)
+  {
+    corePointTest3D<WorldOctreePointDouble>();
   }
 
   TEST(Unigine_ContainerTest, Box2D)
   {
-    containerBoxTest2D<Unigine::Math::QuadtreeBoxC>();
+    containerBoxTest2D<QuadtreeBoxM>();
   }
 
   TEST(Unigine_ContainerTest, Box2Dd)
   {
-    containerBoxTest2D<Unigine::Math::QuadtreeBoxDC>();
+    containerBoxTest2D<QuadtreeBoxMD>();
+  }
+
+  TEST(Unigine_ContainerTest, Points)
+  {
+    managedPointTest<QuadtreePointM>();
+    managedPointTest<QuadtreePointMD>();
+    managedPointTest<QuadtreePointMI>();
+    managedPointTest<OctreePointM>();
+    managedPointTest<OctreePointMD>();
+    managedPointTest<OctreePointMI>();
+    managedPointTest<WorldOctreePointM>();
+    managedPointTest<WorldOctreePointMDouble>();
+  }
+
+  TEST(Unigine_ContainerTest, PointMaps)
+  {
+    managedPointTest<QuadtreePointMapM>();
+    managedPointTest<QuadtreePointMapMD>();
+    managedPointTest<QuadtreePointMapMI>();
+    managedPointTest<OctreePointMapM>();
+    managedPointTest<OctreePointMapMD>();
+    managedPointTest<OctreePointMapMI>();
+    managedPointTest<WorldOctreePointMapM>();
+  }
+
+  TEST(Unigine_ContainerTest, Boxes)
+  {
+    managedBoxTest<QuadtreeBoxM>();
+    managedBoxTest<QuadtreeBoxMD>();
+    managedBoxTest<QuadtreeBoxMI>();
+    managedBoxTest<OctreeBoxM>();
+    managedBoxTest<OctreeBoxMD>();
+    managedBoxTest<OctreeBoxMI>();
+    managedBoxTest<WorldOctreeBoxM>();
+    managedBoxTest<WorldOctreeBoxMDouble>();
+  }
+
+  TEST(Unigine_ContainerTest, Boxes_Strict)
+  {
+    managedBoxTest<QuadtreeBoxMs<false>>();
+    managedBoxTest<QuadtreeBoxMIs<false>>();
+    managedBoxTest<OctreeBoxMs<false>>();
+    managedBoxTest<OctreeBoxMIs<false>>();
+    managedBoxTest<WorldOctreeBoxMs<false>>();
+  }
+
+  TEST(Unigine_ContainerTest, BoxMaps)
+  {
+    managedBoxTest<QuadtreeBoxMapM>();
+    managedBoxTest<QuadtreeBoxMapMD>();
+    managedBoxTest<QuadtreeBoxMapMI>();
+    managedBoxTest<QuadtreeBoxMapMs<false>>();
+    managedBoxTest<OctreeBoxMapM>();
+    managedBoxTest<OctreeBoxMapMD>();
+    managedBoxTest<OctreeBoxMapMI>();
+    managedBoxTest<OctreeBoxMapMs<false>>();
+    managedBoxTest<WorldOctreeBoxMapM>();
+    managedBoxTest<WorldOctreeBoxMapMDouble>();
+  }
+
+  TEST(Unigine_ContainerTest, BoxQueries3D)
+  {
+    managedBoxQueryTest3D<OctreeBoxM>();
+    managedBoxQueryTest3D<OctreeBoxMD>();
+    managedBoxQueryTest3D<WorldOctreeBoxM>();
+    managedBoxQueryTest3D<WorldOctreeBoxMDouble>();
+  }
+
+  TEST(Unigine_ContainerTest, BoxQueries3D_Strict)
+  {
+    managedBoxQueryTest3D<OctreeBoxMs<false>>();
+    managedBoxQueryTest3D<WorldOctreeBoxMs<false>>();
+    managedBoxQueryTest3D<WorldOctreeBoxMDoubles<false>>();
+  }
+
+  TEST(Unigine_ContainerTest, BoxQueries3D_Map)
+  {
+    managedBoxQueryTest3D<OctreeBoxMapM>();
+    managedBoxQueryTest3D<WorldOctreeBoxMapM>();
+    managedBoxQueryTest3D<WorldOctreeBoxMapMDouble>();
   }
 
   TEST(Unigine_ContainerTest, BoundBox3D)
   {
-    using namespace Unigine::Math;
-    using EntityID = OctreeBoxC::EntityID;
+    using EntityID = OctreeBoxM::EntityID;
 
     auto const boxes = std::vector<Unigine::BoundBox>{
       Unigine::BoundBox(vec3(0.0f, 0.0f, 0.0f), vec3(1.0f, 1.0f, 1.0f)), Unigine::BoundBox(vec3(1.0f, 1.0f, 1.0f), vec3(2.0f, 2.0f, 2.0f)),
@@ -787,7 +1049,7 @@ namespace UnigineAdapter
       Unigine::BoundBox(vec3(1.2f, 1.2f, 1.2f), vec3(2.8f, 2.8f, 2.8f)),
     };
 
-    auto const octree = OctreeBoxC(boxes, 3, std::nullopt, 1);
+    auto const octree = OctreeBoxM(boxes, 3, std::nullopt, 1);
 
     EXPECT_EQ_UNORDERED((std::vector<std::pair<EntityID, EntityID>>{ { 1, 4 }, { 2, 4 } }), octree.CollisionDetection());
     EXPECT_EQ_UNORDERED((std::vector<EntityID>{ 1, 2, 4 }), octree.RangeSearch(Unigine::BoundBox(vec3(1.0f, 1.0f, 1.0f), vec3(3.1f, 3.1f, 3.1f))));

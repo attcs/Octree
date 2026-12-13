@@ -108,8 +108,9 @@ ctest --test-dir build
 ```
 * `ORTHOTREE_BUILD_TESTS`: `orthotree_unittests` and `orthotree_adaptortests` (GoogleTest; the MSVC CppUnitTest sources run through [a compatibility header](./tests/unittests/gtest_compat/CppUnitTest.h)).
 * `ORTHOTREE_BUILD_BENCHMARKS`: `orthotree_benchmarks` (Google Benchmark submodule: `git submodule update --init`) and `orthotree_benchmarks_manual`.
-* Installed dependencies are used first (`find_package()`, e.g. vcpkg, Homebrew). With `ORTHOTREE_FETCH_DEPENDENCIES=ON` (default) missing GoogleTest, Eigen and glm are downloaded with [CPM.cmake](./cmake/CPM.cmake). Boost and CGAL must be installed externally; without them the tests needing them are skipped with a warning.
-* `ORTHOTREE_BENCHMARK_NATIVE_OPTIMIZATIONS=OFF` disables `-march=native`/AVX2 for portable benchmark binaries.
+* Installed dependencies of any version are used first (`find_package()`, e.g. vcpkg, Homebrew, distro packages). With `ORTHOTREE_FETCH_DEPENDENCIES=ON` (default) missing GoogleTest, Eigen and glm are downloaded with [CPM.cmake](./cmake/CPM.cmake). Boost and CGAL must be installed externally; without them the tests needing them are skipped with a warning.
+* `ORTHOTREE_BENCHMARK_NATIVE_OPTIMIZATIONS=OFF` disables `-O3 -march=native` (MSVC: `/O2 /arch:AVX2`) for portable benchmark binaries.
+* Tests need CMake 3.18 or newer; benchmarks build with CMake 3.14.
 
 ## Usage
 * Use `AdaptorBasicsConcept` or `AdaptorConcept` to adapt the actual geometric system. It is not a necessary step, basic point/vector and bounding box objects are available.
@@ -145,7 +146,7 @@ ctest --test-dir build
 * Eigen: 2D, 3D; `Eigen::OctreePoint3d`, `OctreePointM3d`, `OctreeBox3d`, `OctreeBoxM3d`, etc. (adaptor.eigen.h)
 * glm: 2D, 3D, 4D; `glm::octree_point`, `octree_box`, `octree_point_m`, `octree_box_m`, etc. (adaptor.glm.h)
 * Unreal Engine: 2D, 3D; `FOctreePoint`, `FOctreePointM`, `FOctreeBox`, `FOctreeBoxM`, etc. (adaptor.unreal.h)
-* UNIGINE Engine: 2D, 3D; `Unigine::Math::OctreePoint`, `OctreeBox`, `WorldOctreePoint`, `WorldOctreeBox`, etc. (adapters/unigine.h)
+* UNIGINE Engine: 2D, 3D; `Unigine::Math::OctreePoint`, `OctreePointM`, `OctreeBox`, `OctreeBoxM`, `WorldOctreePoint`, `WorldOctreeBoxM`, etc. (adapters/unigine.h)
 * Boost: 2D, 3D; `boost::geometry::octree_point`, `octree_box`, etc. (adaptor.boost.h)
 * `struct{x,y,z}`: 2D, 3D; (adaptor.xyz.h)
 

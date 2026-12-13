@@ -25,14 +25,31 @@ namespace Microsoft::VisualStudio::CppUnitTestFramework
 
   namespace Detail
   {
+    // Code unit as unsigned, so signed char / wchar_t values outside ASCII are not taken as negative
+    template<typename TChar>
+    constexpr auto CodeUnit(TChar ch) noexcept
+    {
+      return static_cast<std::make_unsigned_t<TChar>>(ch);
+    }
+
+    template<typename TChar>
+    constexpr bool IsAscii(TChar ch) noexcept
+    {
+      return CodeUnit(ch) < 128;
+    }
+
     inline std::string Narrow(std::wstring_view text)
     {
       auto result = std::string{};
       result.reserve(text.size());
       for (auto const ch : text)
-        result.push_back(ch < 128 ? static_cast<char>(ch) : '?');
+        result.push_back(IsAscii(ch) ? static_cast<char>(ch) : '?');
       return result;
     }
+
+    inline std::string Narrow(wchar_t const* text) { return text ? Narrow(std::wstring_view(text)) : std::string("(null)"); }
+
+    inline std::string Quote(char const* text) { return text ? std::string(text) : std::string("(null)"); }
 
     inline std::wstring Widen(std::string_view text) { return std::wstring(text.begin(), text.end()); }
 
@@ -160,7 +177,8 @@ namespace Microsoft::VisualStudio::CppUnitTestFramework
     static void AreEqual(
       double expected, double actual, double tolerance, wchar_t const* message = nullptr, std::source_location location = std::source_location::current())
     {
-      if (std::abs(expected - actual) > tolerance)
+      // Negated comparison, so NaN fails the assertion
+      if (!(std::abs(expected - actual) <= tolerance))
         Detail::Fail("Assert::AreEqual failed. " + Detail::Describe(expected, actual), message, location);
     }
 
@@ -177,8 +195,8 @@ namespace Microsoft::VisualStudio::CppUnitTestFramework
       wchar_t const* message = nullptr,
       std::source_location location = std::source_location::current())
     {
-      if (!AreStringsEqual(std::string_view(expected), std::string_view(actual), ignoreCase))
-        Detail::Fail("Assert::AreEqual failed. Expected: <" + std::string(expected) + "> Actual: <" + actual + ">", message, location);
+      if (!AreStringsEqual(expected, actual, ignoreCase))
+        Detail::Fail("Assert::AreEqual failed. Expected: <" + Detail::Quote(expected) + "> Actual: <" + Detail::Quote(actual) + ">", message, location);
     }
 
     static void AreEqual(
@@ -188,7 +206,7 @@ namespace Microsoft::VisualStudio::CppUnitTestFramework
       wchar_t const* message = nullptr,
       std::source_location location = std::source_location::current())
     {
-      if (!AreStringsEqual(std::wstring_view(expected), std::wstring_view(actual), ignoreCase))
+      if (!AreStringsEqual(expected, actual, ignoreCase))
         Detail::Fail("Assert::AreEqual failed. Expected: <" + Detail::Narrow(expected) + "> Actual: <" + Detail::Narrow(actual) + ">", message, location);
     }
 
@@ -225,13 +243,21 @@ namespace Microsoft::VisualStudio::CppUnitTestFramework
     }
 
   private:
+    // nullptr equals only nullptr
     template<typename TChar>
-    static bool AreStringsEqual(std::basic_string_view<TChar> lhs, std::basic_string_view<TChar> rhs, bool ignoreCase)
+    static bool AreStringsEqual(TChar const* lhsText, TChar const* rhsText, bool ignoreCase)
     {
+      if (!lhsText || !rhsText)
+        return lhsText == rhsText;
+
+      auto const lhs = std::basic_string_view<TChar>(lhsText);
+      auto const rhs = std::basic_string_view<TChar>(rhsText);
       if (!ignoreCase)
         return lhs == rhs;
 
-      auto const lower = [](TChar ch) { return ch < 128 ? static_cast<TChar>(std::tolower(static_cast<int>(ch))) : ch; };
+      auto const lower = [](TChar ch) {
+        return Detail::IsAscii(ch) ? static_cast<TChar>(std::tolower(static_cast<int>(Detail::CodeUnit(ch)))) : ch;
+      };
       return std::ranges::equal(lhs, rhs, {}, lower, lower);
     }
   };
@@ -239,7 +265,7 @@ namespace Microsoft::VisualStudio::CppUnitTestFramework
   class Logger
   {
   public:
-    static void WriteMessage(char const* message) { std::cout << message; }
+    static void WriteMessage(char const* message) { std::cout << Detail::Quote(message); }
     static void WriteMessage(wchar_t const* message) { std::cout << Detail::Narrow(message); }
   };
 } // namespace Microsoft::VisualStudio::CppUnitTestFramework
