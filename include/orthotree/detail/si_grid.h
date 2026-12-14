@@ -169,7 +169,7 @@ namespace OrthoTree::detail
           for (dim_t dimensionID = 0; dimensionID < DIMENSION_NO; ++dimensionID)
           {
             auto pointComponent = FloatScalar(GA::GetPointC(point, dimensionID)) - FloatGA::GetBoxMinC(m_boxSpace, dimensionID);
-            if (pointComponent < -GA::BASE_TOLERANCE || pointComponent > sizeInDimensions[dimensionID] + GA::BASE_TOLERANCE)
+            if (!(pointComponent >= -GA::BASE_TOLERANCE && pointComponent <= sizeInDimensions[dimensionID] + GA::BASE_TOLERANCE))
             {
               gridIDs[0] = INVALID_GRIDID;
               return gridIDs;
@@ -196,7 +196,8 @@ namespace OrthoTree::detail
           using RasterizationFloat = typename RasterizationType::Float;
 
           auto constexpr zero = RasterizationFloat{};
-          auto const maxRasterID = RasterizationFloat(m_maxRasterResolution);
+          auto const maxRasterResolutionF = RasterizationFloat(m_maxRasterResolution);
+          auto const maxRasterIDF = RasterizationFloat(m_maxRasterID);
 
           auto& [sizeInDimensions, rasterizerFactors, derasterizerFactors] = rasterization;
 
@@ -206,7 +207,7 @@ namespace OrthoTree::detail
             auto const boxMin = FloatScalar(GA::GetBoxMinC(box, dimensionID)) - FloatGA::GetBoxMinC(m_boxSpace, dimensionID);
             auto const boxMax = FloatScalar(GA::GetBoxMaxC(box, dimensionID)) - FloatGA::GetBoxMinC(m_boxSpace, dimensionID);
 
-            if (boxMin < -GA::BASE_TOLERANCE || boxMax > FloatGA::GetPointC(m_sizeInDimensions, dimensionID) + GA::BASE_TOLERANCE)
+            if (!(boxMin >= -GA::BASE_TOLERANCE && boxMax <= FloatGA::GetPointC(m_sizeInDimensions, dimensionID) + GA::BASE_TOLERANCE))
             {
               gridID[0][0] = INVALID_GRIDID;
               return gridID;
@@ -216,8 +217,8 @@ namespace OrthoTree::detail
             auto const minComponentRasterID = RasterizationFloat(boxMin) * rasterizerFactors[dimensionID];
             auto const maxComponentRasterID = RasterizationFloat(boxMax) * rasterizerFactors[dimensionID];
 
-            gridID[0][dimensionID] = static_cast<GridID>(std::clamp(minComponentRasterID, zero, maxRasterID));
-            gridID[1][dimensionID] = static_cast<GridID>(std::clamp(maxComponentRasterID, zero, maxRasterID));
+            gridID[0][dimensionID] = static_cast<GridID>(std::clamp(minComponentRasterID, zero, maxRasterIDF));
+            gridID[1][dimensionID] = static_cast<GridID>(std::clamp(maxComponentRasterID, zero, maxRasterResolutionF));
 
             if ((gridID[0][dimensionID] != gridID[1][dimensionID] && std::floor(maxComponentRasterID) == maxComponentRasterID) || gridID[1][dimensionID] >= m_maxRasterResolution)
             {
@@ -250,10 +251,10 @@ namespace OrthoTree::detail
 
           GridPosition boxCenterGrid;
           static_for<DIMENSION_NO>([&](auto dimensionID) noexcept {
-            // box is withing the space, so center must be also within, no need to clamp
-            boxCenterGrid[dimensionID] = GridID(
+            auto const centerCoord =
               RasterizationFloat(FloatGA::GetPointC(boxCenter, dimensionID) - FloatGA::GetBoxMinC(m_boxSpace, dimensionID)) *
-              rasterizerFactors[dimensionID]);
+              rasterizerFactors[dimensionID];
+            boxCenterGrid[dimensionID] = static_cast<GridID>(std::clamp(centerCoord, RasterizationFloat(0), RasterizationFloat(m_maxRasterID)));
           });
 
           auto maxRelativeSize = RasterizationFloat{};
@@ -265,13 +266,14 @@ namespace OrthoTree::detail
           if (maxRelativeGridSize == 0)
             return { boxCenterGrid, 0 };
 
-          auto levelID = std::bit_width(maxRelativeGridSize - 1);
-          assert(levelID == std::ceil(std::log2(maxRelativeGridSize)));
+          depth_t const maxDepthID = static_cast<depth_t>(std::countr_zero(m_maxRasterResolution));
+          depth_t levelID = std::min<depth_t>(maxDepthID, static_cast<depth_t>(std::bit_width(maxRelativeGridSize - 1)));
+          assert(levelID <= maxDepthID);
 
           // depth calculation
           if constexpr (LOOSE_FACTOR != 2.0)
           {
-            while (true)
+            while (levelID < maxDepthID)
             {
               auto const cellGridSize = GridID(1) << levelID;
               bool isContained = true;
@@ -281,8 +283,9 @@ namespace OrthoTree::detail
 
                 auto const cellGridMin = (boxCenterGrid[dimensionID] / cellGridSize) * cellGridSize;
 
-                auto const cellGridCenter = cellGridMin + cellGridSize / GridID(2);
-                auto const cellCenterWorld = RasterizationFloat(cellGridCenter) / rasterizerFactors[dimensionID];
+                auto const cellGridCenter = RasterizationFloat(cellGridMin) + RasterizationFloat(cellGridSize) * RasterizationFloat(0.5);
+                auto const cellCenterWorld =
+                  RasterizationFloat(FloatGA::GetBoxMinC(m_boxSpace, dimensionID)) + cellGridCenter / rasterizerFactors[dimensionID];
                 auto const halfLooseCellSizeWorld =
                   RasterizationFloat(cellGridSize) * RasterizationFloat(LOOSE_FACTOR * 0.5) / rasterizerFactors[dimensionID];
 

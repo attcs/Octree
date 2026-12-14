@@ -532,8 +532,8 @@ namespace OrthoTree
     {
       m_tree.Move(moveVector, execMode);
 
-      EXEC_POL_DEF(ep); // GCC 11.3
-      std::for_each(EXEC_POL_ADD(ep) m_entities.begin(), m_entities.end(), [&moveVector](EA::Entity& entity) {
+      ORTHOTREE_EXEC_POL_DEF(ep); // GCC 11.3
+      std::for_each(ORTHOTREE_EXEC_POL_ADD(ep) m_entities.begin(), m_entities.end(), [&moveVector](EA::Entity& entity) {
         if constexpr (EA::GEOMETRY_TYPE == GeometryType::Point)
         {
           EA::SetGeometry(entity, GA::Add(EA::GetGeometry(entity), moveVector));

@@ -112,8 +112,9 @@ namespace OrthoTree::detail
     {
       assert(m_size < N);
       auto non_const_it = begin() + (whereIt - begin());
-      std::copy_backward(non_const_it, end(), end() + 1);
-      *non_const_it = val;
+      auto valueCopy = val;
+      std::move_backward(non_const_it, end(), end() + 1);
+      *non_const_it = std::move(valueCopy);
       ++m_size;
       return non_const_it;
     }
@@ -122,8 +123,9 @@ namespace OrthoTree::detail
     {
       assert(m_size < N);
       auto non_const_it = begin() + (whereIt - begin());
-      std::copy_backward(non_const_it, end(), end() + 1);
-      *non_const_it = std::move(val);
+      auto valueMove = std::move(val);
+      std::move_backward(non_const_it, end(), end() + 1);
+      *non_const_it = std::move(valueMove);
       ++m_size;
       return non_const_it;
     }
@@ -134,7 +136,7 @@ namespace OrthoTree::detail
       auto non_const_it = begin() + (it - begin());
       if (non_const_it >= begin() && non_const_it < end())
       {
-        std::copy(non_const_it + 1, end(), non_const_it);
+        std::move(non_const_it + 1, end(), non_const_it);
         --m_size;
         return non_const_it;
       }

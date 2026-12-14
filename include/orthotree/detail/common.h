@@ -29,7 +29,9 @@ SOFTWARE.
 #include <cassert>
 #include <cstdlib>
 #include <exception>
+#if __has_include(<execution>)
 #include <execution>
+#endif
 #include <thread>
 #include <type_traits>
 #include <utility>
@@ -49,7 +51,7 @@ SOFTWARE.
 #endif
 
 
-#if (defined(__BMI2__) || defined(__AVX2__)) && (defined(_M_X64) || defined(__x86_64__) || defined(__amd64__))
+#if (defined(__BMI2__) || (defined(_MSC_VER) && defined(__AVX2__))) && (defined(_M_X64) || defined(__x86_64__) || defined(__amd64__))
 #ifdef __has_include
 #if __has_include(<immintrin.h>)
 #include <immintrin.h>
@@ -78,40 +80,40 @@ SOFTWARE.
 #define ORTHOTREE_FORCEINLINE inline
 #endif
 
-#ifndef CRASH
-#define CRASH_UNDEF
-#define CRASH(errorMessage)        \
-  do                               \
-  {                                \
-    assert(false && errorMessage); \
-    std::terminate();              \
+#ifndef ORTHOTREE_CRASH
+#define ORTHOTREE_CRASH_UNDEF
+#define ORTHOTREE_CRASH(errorMessage) \
+  do                                  \
+  {                                   \
+    assert(false && errorMessage);    \
+    std::terminate();                 \
   } while (0)
-#endif // !CRASH
+#endif // !ORTHOTREE_CRASH
 
 #ifndef ORTHOTREE_CRASH_IF
-#define CRASH_IF_UNDEF
+#define ORTHOTREE_CRASH_IF_UNDEF
 #define ORTHOTREE_CRASH_IF(cond, errorMessage) \
   do                                           \
   {                                            \
     if (cond)                                  \
     {                                          \
-      CRASH(errorMessage);                     \
+      ORTHOTREE_CRASH(errorMessage);           \
     }                                          \
   } while (0)
 #endif // !ORTHOTREE_CRASH_IF
 
 #ifdef __cpp_lib_execution
-#define EXEC_POL_DEF(e) \
-  (void)execMode;       \
+#define ORTHOTREE_EXEC_POL_DEF(e) \
+  (void)execMode;                 \
   std::conditional_t<std::is_same_v<TExecMode, ExecutionTags::Parallel>, std::execution::parallel_unsequenced_policy, std::execution::unsequenced_policy> constexpr e
-#define EXEC_POL_PAR_DEF(e) \
-  (void)execMode;           \
+#define ORTHOTREE_EXEC_POL_PAR_DEF(e) \
+  (void)execMode;                     \
   std::conditional_t<std::is_same_v<TExecMode, ExecutionTags::Parallel>, std::execution::parallel_policy, std::execution::sequenced_policy> constexpr e
-#define EXEC_POL_ADD(e) e,
+#define ORTHOTREE_EXEC_POL_ADD(e) e,
 #else
-#define EXEC_POL_DEF(e)
-#define EXEC_POL_PAR_DEF(e)
-#define EXEC_POL_ADD(e)
+#define ORTHOTREE_EXEC_POL_DEF(e)
+#define ORTHOTREE_EXEC_POL_PAR_DEF(e)
+#define ORTHOTREE_EXEC_POL_ADD(e)
 #endif
 
 namespace OrthoTree::detail
@@ -119,7 +121,8 @@ namespace OrthoTree::detail
   inline unsigned int GetParallelWorkerCount() noexcept
   {
 #ifdef __cpp_lib_execution
-    return std::thread::hardware_concurrency();
+    auto const count = std::thread::hardware_concurrency();
+    return count > 0u ? count : 1u;
 #else
     return 1u;
 #endif

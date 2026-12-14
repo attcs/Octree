@@ -27,10 +27,12 @@ SOFTWARE.
 #include <cstddef>
 #include <iterator>
 
-// Generates a contiguous sequence of integral values:
-// [beginValue, beginValue + length)
-template<typename TValue>
-class SequenceView
+namespace OrthoTree::detail
+{
+  // Generates a contiguous sequence of integral values:
+  // [beginValue, beginValue + length)
+  template<typename TValue>
+  class SequenceView
 {
 public:
   using ValueType = TValue;
@@ -91,6 +93,7 @@ public:
     }
 
     constexpr Iterator operator+(difference_type n) const noexcept { return Iterator(m_value + static_cast<ValueType>(n)); }
+    friend constexpr Iterator operator+(difference_type n, Iterator it) noexcept { return it + n; }
 
     constexpr Iterator operator-(difference_type n) const noexcept { return Iterator(m_value - static_cast<ValueType>(n)); }
 
@@ -123,3 +126,4 @@ private:
   ValueType m_beginValue = {};
   ValueType m_endValue = {};
 };
+} // namespace OrthoTree::detail

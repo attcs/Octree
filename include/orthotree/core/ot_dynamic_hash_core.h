@@ -780,8 +780,8 @@ namespace OrthoTree
       auto locationsZip = detail::zip_view(mortonIDs, entityIDsView);
       using Location = decltype(locationsZip)::iterator::value_type;
 
-      EXEC_POL_DEF(epf); // GCC 11.3
-      std::transform(EXEC_POL_ADD(epf) entities.begin(), entities.end(), locationsZip.begin(), [&](auto const& entity) -> Location {
+      ORTHOTREE_EXEC_POL_DEF(epf); // GCC 11.3
+      std::transform(ORTHOTREE_EXEC_POL_ADD(epf) entities.begin(), entities.end(), locationsZip.begin(), [&](auto const& entity) -> Location {
         return { m_spaceIndexing.GetLocation(EA::GetGeometry(entity)), EA::GetEntityID(entities, entity) };
       });
 
@@ -794,8 +794,8 @@ namespace OrthoTree
       constexpr bool ARE_LOCATIONS_SORTED = std::is_same_v<TExecMode, ExecutionTags::Parallel>;
       if constexpr (ARE_LOCATIONS_SORTED)
       {
-        EXEC_POL_DEF(eps); // GCC 11.3
-        std::sort(EXEC_POL_ADD(eps) locationsZip.begin(), endIt, [](Location const& l, Location const& r) { return l.first < r.first; });
+        ORTHOTREE_EXEC_POL_DEF(eps); // GCC 11.3
+        std::sort(ORTHOTREE_EXEC_POL_ADD(eps) locationsZip.begin(), endIt, [](Location const& l, Location const& r) { return l.first < r.first; });
       }
 
       auto rootNode = *m_nodes.begin();
@@ -886,7 +886,7 @@ namespace OrthoTree
           std::conditional_t<EA::ENTITY_ID_STRATEGY == EntityIdStrategy::EntityKeyed, std::unordered_map<EntityID, EntityGeometry>, std::vector<EntityGeometry>>{};
         detail::reserve(entityGeometries, detail::size(newEntities));
 
-        EXEC_POL_DEF(epu);
+        ORTHOTREE_EXEC_POL_DEF(epu);
         if constexpr (EA::ENTITY_ID_STRATEGY == EntityIdStrategy::EntityKeyed)
         {
           std::for_each(newEntities.begin(), newEntities.end(), [&](auto const& item) {
@@ -913,7 +913,7 @@ namespace OrthoTree
         else
         {
           entityGeometries.resize(detail::size(newEntities));
-          std::for_each(EXEC_POL_ADD(epu) newEntities.begin(), newEntities.end(), [&](auto const& item) {
+          std::for_each(ORTHOTREE_EXEC_POL_ADD(epu) newEntities.begin(), newEntities.end(), [&](auto const& item) {
             using T = std::remove_cvref_t<decltype(item)>;
 
             if constexpr (std::is_convertible_v<T, typename EA::Geometry>)
@@ -1054,8 +1054,8 @@ namespace OrthoTree
 
       // Morton code creation
       auto buffer = std::vector<EntityData>(newEntityCount);
-      EXEC_POL_DEF(ept); // GCC 11.3
-      std::transform(EXEC_POL_ADD(ept) newEntities.begin(), newEntities.end(), buffer.begin(), [&](auto const& item) -> EntityData {
+      ORTHOTREE_EXEC_POL_DEF(ept); // GCC 11.3
+      std::transform(ORTHOTREE_EXEC_POL_ADD(ept) newEntities.begin(), newEntities.end(), buffer.begin(), [&](auto const& item) -> EntityData {
         using T = std::remove_cvref_t<decltype(item)>;
         if constexpr (EA::ENTITY_ID_STRATEGY == EntityIdStrategy::EntityKeyed && std::is_convertible_v<T, typename EA::Entity>)
         {
@@ -2032,13 +2032,13 @@ namespace OrthoTree
             detail::erase(m_reverseMap, oldEntityID);
         }
 
-        EXEC_POL_DEF(ep);
-        std::for_each(EXEC_POL_ADD(ep) nodes.begin(), nodes.end(), [&](auto nodeID) { UpdateNodes(*m_nodes.find(nodeID)); });
+        ORTHOTREE_EXEC_POL_DEF(ep);
+        std::for_each(ORTHOTREE_EXEC_POL_ADD(ep) nodes.begin(), nodes.end(), [&](auto nodeID) { UpdateNodes(*m_nodes.find(nodeID)); });
       }
       else
       {
-        EXEC_POL_DEF(ep);
-        std::for_each(EXEC_POL_ADD(ep) m_nodes.begin(), m_nodes.end(), UpdateNodes);
+        ORTHOTREE_EXEC_POL_DEF(ep);
+        std::for_each(ORTHOTREE_EXEC_POL_ADD(ep) m_nodes.begin(), m_nodes.end(), UpdateNodes);
       }
 
 #ifdef ORTHOTREE__DEBUG_CHECKS
@@ -2082,8 +2082,8 @@ namespace OrthoTree
       else if constexpr (CONFIG::NODE_GEOMETRY_STORAGE == NodeGeometryStorage::MinPoint || CONFIG::NODE_GEOMETRY_STORAGE == NodeGeometryStorage::MBR)
       {
         auto const& moveF = detail::ConvertPoint<FloatGA, GA>(moveVector);
-        EXEC_POL_DEF(ep); // GCC 11.3
-        std::for_each(EXEC_POL_ADD(ep) m_nodes.begin(), m_nodes.end(), [&moveF](auto& pairKeyNode) {
+        ORTHOTREE_EXEC_POL_DEF(ep); // GCC 11.3
+        std::for_each(ORTHOTREE_EXEC_POL_ADD(ep) m_nodes.begin(), m_nodes.end(), [&moveF](auto& pairKeyNode) {
           if constexpr (CONFIG::NODE_GEOMETRY_STORAGE == NodeGeometryStorage::MinPoint)
           {
             auto& minPoint = pairKeyNode.second.GetGeometry();

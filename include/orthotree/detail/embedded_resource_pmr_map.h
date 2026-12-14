@@ -24,6 +24,8 @@ SOFTWARE.
 
 #pragma once
 
+#include "utils.h"
+
 #include <iterator>
 #include <memory_resource>
 
@@ -73,6 +75,7 @@ namespace OrthoTree::detail
     {
       m_data.insert(std::make_move_iterator(other.m_data.begin()), std::make_move_iterator(other.m_data.end()));
       other.m_data.clear();
+      other.m_resource.release();
     }
 
     // Move assignment
@@ -84,6 +87,7 @@ namespace OrthoTree::detail
       m_data.clear();
       m_data.insert(std::make_move_iterator(other.m_data.begin()), std::make_move_iterator(other.m_data.end()));
       other.m_data.clear();
+      other.m_resource.release();
       return *this;
     }
 
@@ -99,6 +103,11 @@ namespace OrthoTree::detail
     // Capacity
     bool empty() const noexcept { return m_data.empty(); }
     size_type size() const noexcept { return m_data.size(); }
+    void reserve(size_type count)
+      requires requires(MapType& m, size_type n) { m.reserve(n); }
+    {
+      m_data.reserve(count);
+    }
 
     // Lookup
     iterator find(const key_type& key) { return m_data.find(key); }
@@ -169,5 +178,9 @@ namespace OrthoTree::detail
     // Container always bound to the local resource
     MapType m_data;
   };
+
+  template<typename PmrMap>
+  struct is_reference_stable<EmbeddedResourcePmrMap<PmrMap>> : is_reference_stable<PmrMap>
+  {};
 
 } // namespace OrthoTree::detail

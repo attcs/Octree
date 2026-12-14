@@ -294,6 +294,12 @@ namespace OrthoTree::detail
       if (pageID >= m_pages.size())
         return false;
 
+      if (sizeDecrease == 0)
+        return true;
+
+      if (sizeDecrease >= segment.size())
+        return false;
+
       assert(m_pages[pageID]);
       auto const requestedSize = segment.size() - sizeDecrease;
       if (requestedSize < 1)
@@ -394,6 +400,12 @@ namespace OrthoTree::detail
     constexpr bool TryToShrink(PageID pageID, MemoryBlock<T>& segment, std::size_t sizeDecrease) noexcept override
     {
       assert(pageID < m_pages.size());
+      if (sizeDecrease == 0)
+        return true;
+
+      if (sizeDecrease >= segment.size())
+        return false;
+
       auto const requestedSize = segment.size() - sizeDecrease;
       if (requestedSize < 1)
         return false;
@@ -465,7 +477,7 @@ namespace OrthoTree::detail
         T* ptr = m_page.Data() + freeIt->begin;
         auto const remaining = freeIt->capacity - requiredSize;
 
-        if (remaining < MIN_SEGMENT_SIZE)
+        if (remaining == 0)
         {
           m_free.erase(freeIt);
         }
@@ -504,6 +516,8 @@ namespace OrthoTree::detail
     // Return the tail `sizeDecrease` elements back to the free list and shrink seg.
     constexpr bool TryToShrink(PageID /*pageID*/, MemoryBlock<T>& seg, std::size_t sizeDecrease) noexcept override
     {
+      if (sizeDecrease == 0)
+        return true;
       if (seg.size() <= sizeDecrease)
         return false;
       DeallocateRange(std::span<T>(seg.data() + seg.size() - sizeDecrease, sizeDecrease));
@@ -529,6 +543,8 @@ namespace OrthoTree::detail
     constexpr void CompactInto(std::vector<std::span<T>*>& spans, std::size_t totalSize)
     {
       m_page.Resize(totalSize);
+      if (m_page.Capacity() > totalSize)
+        m_page.Resize(m_page.Capacity());
       T* dest = m_page.Data();
       for (auto* s : spans)
       {
@@ -544,7 +560,7 @@ namespace OrthoTree::detail
       }
       m_free.clear();
       std::size_t remaining = m_page.Size() - totalSize;
-      if (remaining > MIN_SEGMENT_SIZE)
+      if (remaining > 0)
         m_free.push_back({ Index(totalSize), Index(remaining) });
     }
 
@@ -645,6 +661,11 @@ namespace OrthoTree::detail
     void Reset() noexcept
     {
       m_primary.Reset();
+      m_bucket4.Reset();
+      m_bucket8.Reset();
+      m_bucket16.Reset();
+      m_bucket24.Reset();
+      m_bucket32.Reset();
       m_fallback.Reset();
     }
 
@@ -774,9 +795,9 @@ namespace OrthoTree::detail
       ms = newMs;
     }
 
-    void DecreaseSegment(MemorySegment& ms, std::size_t sizeDecrease)
+    void DecreaseSegment(MemorySegment& ms, std::size_t sizeDecrease) noexcept
     {
-      if (ms.segment.empty())
+      if (ms.segment.empty() || sizeDecrease == 0)
         return;
       assert(ms.segment.size() >= sizeDecrease);
 
@@ -803,6 +824,7 @@ namespace OrthoTree::detail
     // After this call every segment has pageID == PRIMARY_PAGEID.
     void Clone(MemoryResource& dst, std::vector<MemorySegment*> memorySegments) const noexcept
     {
+      assert(&dst != this);
       std::size_t totalSize = 0;
       for (auto* pms : memorySegments)
         totalSize += pms->segment.size();

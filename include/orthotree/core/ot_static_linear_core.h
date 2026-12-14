@@ -189,14 +189,14 @@ namespace OrthoTree
       return std::visit([&](auto const& nodes) { return nodes.nodeEntitySegment[nodeID].length; }, m_nodes);
     }
 
-    constexpr SequenceView<NodeID> GetNodeChildren(NodeValue nodeID) const noexcept
+    constexpr detail::SequenceView<NodeID> GetNodeChildren(NodeValue nodeID) const noexcept
     {
       return std::visit(
         [nodeID](auto const& nodes) {
           if (nodeID >= nodes.nodeChildSegmentBegins.size() - 1)
-            return SequenceView<NodeID>(static_cast<NodeID>(0), static_cast<NodeID>(0));
+            return detail::SequenceView<NodeID>(static_cast<NodeID>(0), static_cast<NodeID>(0));
 
-          return SequenceView<NodeID>(
+          return detail::SequenceView<NodeID>(
             static_cast<NodeID>(nodes.nodeChildSegmentBegins[nodeID]), static_cast<NodeID>(nodes.nodeChildSegmentBegins[nodeID + 1]));
         },
         m_nodes);
@@ -321,8 +321,8 @@ namespace OrthoTree
           if (currentLevelNodes.empty())
             continue;
 
-          EXEC_POL_DEF(ep);
-          std::for_each(EXEC_POL_ADD(ep) currentLevelNodes.begin(), currentLevelNodes.end(), processNode);
+          ORTHOTREE_EXEC_POL_DEF(ep);
+          std::for_each(ORTHOTREE_EXEC_POL_ADD(ep) currentLevelNodes.begin(), currentLevelNodes.end(), processNode);
         }
       }
     }
@@ -547,8 +547,8 @@ namespace OrthoTree
       auto locationsZip = detail::zip_view(mortonIDs, m_entityStorage);
       using Location = decltype(locationsZip)::iterator::value_type;
 
-      EXEC_POL_DEF(epf); // GCC 11.3
-      std::transform(EXEC_POL_ADD(epf) entities.begin(), entities.end(), locationsZip.begin(), [&](auto const& entity) -> Location {
+      ORTHOTREE_EXEC_POL_DEF(epf); // GCC 11.3
+      std::transform(ORTHOTREE_EXEC_POL_ADD(epf) entities.begin(), entities.end(), locationsZip.begin(), [&](auto const& entity) -> Location {
         return { spaceIndexing.GetLocation(EA::GetGeometry(entity)), EA::GetEntityID(entities, entity) };
       });
 
@@ -565,8 +565,8 @@ namespace OrthoTree
       constexpr bool ARE_LOCATIONS_SORTED = std::is_same_v<TExecMode, ExecutionTags::Parallel>;
       if constexpr (ARE_LOCATIONS_SORTED)
       {
-        EXEC_POL_DEF(eps); // GCC 11.3
-        std::sort(EXEC_POL_ADD(eps) locationsZip.begin(), endIt, [](auto const& l, auto const& r) {
+        ORTHOTREE_EXEC_POL_DEF(eps); // GCC 11.3
+        std::sort(ORTHOTREE_EXEC_POL_ADD(eps) locationsZip.begin(), endIt, [](auto const& l, auto const& r) {
           using std::get;
           return get<0>(l) < get<0>(r);
         });

@@ -26,6 +26,7 @@ SOFTWARE.
 
 #include <cassert>
 #include <concepts>
+#include <functional>
 #include <iterator>
 #include <ranges>
 #include <tuple>
@@ -81,6 +82,34 @@ namespace OrthoTree::detail
     }
 
     constexpr proxy_reference& operator=(value_type&& val) noexcept
+    {
+      *m_it1 = std::move(val.first);
+      *m_it2 = std::move(val.second);
+      return *this;
+    }
+
+    constexpr proxy_reference const& operator=(const proxy_reference& right) const noexcept
+    {
+      *m_it1 = *right.m_it1;
+      *m_it2 = *right.m_it2;
+      return *this;
+    }
+
+    constexpr proxy_reference const& operator=(proxy_reference&& right) const noexcept
+    {
+      *m_it1 = std::move(*right.m_it1);
+      *m_it2 = std::move(*right.m_it2);
+      return *this;
+    }
+
+    constexpr proxy_reference const& operator=(const value_type& val) const noexcept
+    {
+      *m_it1 = val.first;
+      *m_it2 = val.second;
+      return *this;
+    }
+
+    constexpr proxy_reference const& operator=(value_type&& val) const noexcept
     {
       *m_it1 = std::move(val.first);
       *m_it2 = std::move(val.second);
@@ -250,63 +279,65 @@ namespace OrthoTree::detail
 
     constexpr zip_view(T1& data1, T2& data2) noexcept
       requires(std::ranges::contiguous_range<T1> && std::ranges::contiguous_range<T2>)
-    : m_data1(data1)
-    , m_data2(data2)
+    : m_data1(&data1)
+    , m_data2(&data2)
     {
-      assert(m_data1.size() == m_data2.size());
-      assert((void*)m_data1.data() != (void*)m_data2.data());
+      assert(m_data1->size() == m_data2->size());
+      assert(static_cast<void const*>(m_data1->data()) != static_cast<void const*>(m_data2->data()));
 
       // overlap is not allowed
-      assert((void*)(m_data1.data() + m_data1.size()) <= (void*)m_data2.data() || (void*)(m_data2.data() + m_data2.size()) <= (void*)m_data1.data());
+      assert(
+        std::less_equal<void const*>{}(m_data1->data() + m_data1->size(), m_data2->data()) ||
+        std::less_equal<void const*>{}(m_data2->data() + m_data2->size(), m_data1->data()));
     }
 
-    zip_view(const zip_view& other) noexcept
+    constexpr zip_view(const zip_view& other) noexcept
     : m_data1(other.m_data1)
     , m_data2(other.m_data2)
     {
-      assert(m_data1.size() == m_data2.size());
+      assert(m_data1->size() == m_data2->size());
     }
 
-    zip_view(zip_view&& other) noexcept
+    constexpr zip_view(zip_view&& other) noexcept
     : m_data1(other.m_data1)
     , m_data2(other.m_data2)
     {
-      assert(m_data1.size() == m_data2.size());
+      assert(m_data1->size() == m_data2->size());
     }
 
-    zip_view& operator=(const zip_view& other) noexcept
+    constexpr zip_view& operator=(const zip_view& other) noexcept
     {
       if (this != &other)
       {
         m_data1 = other.m_data1;
         m_data2 = other.m_data2;
-        assert(m_data1.size() == m_data2.size());
+        assert(m_data1->size() == m_data2->size());
       }
       return *this;
     }
 
-    zip_view& operator=(zip_view&& other) noexcept
+    constexpr zip_view& operator=(zip_view&& other) noexcept
     {
       if (this != &other)
       {
         m_data1 = other.m_data1;
         m_data2 = other.m_data2;
-        assert(m_data1.size() == m_data2.size());
+        assert(m_data1->size() == m_data2->size());
       }
       return *this;
     }
 
-    constexpr iterator begin() noexcept { return iterator(m_data1.begin(), m_data2.begin()); }
-    constexpr iterator begin() const noexcept { return const_iterator(m_data1.begin(), m_data2.begin()); }
+    constexpr iterator begin() noexcept { return iterator(m_data1->begin(), m_data2->begin()); }
+    constexpr iterator begin() const noexcept { return const_iterator(m_data1->begin(), m_data2->begin()); }
 
-    constexpr iterator end() noexcept { return iterator(m_data1.end(), m_data2.end()); }
-    constexpr iterator end() const noexcept { return const_iterator(m_data1.end(), m_data2.end()); }
+    constexpr iterator end() noexcept { return iterator(m_data1->end(), m_data2->end()); }
+    constexpr iterator end() const noexcept { return const_iterator(m_data1->end(), m_data2->end()); }
 
-    constexpr std::size_t size() const noexcept { return m_data1.size(); }
+    constexpr std::size_t size() const noexcept { return m_data1->size(); }
 
   private:
-    T1& m_data1;
-    T2& m_data2;
+    T1* m_data1;
+    T2* m_data2;
   };
 
   static_assert(std::ranges::random_access_range<zip_view<std::vector<int>, std::vector<int>>>);

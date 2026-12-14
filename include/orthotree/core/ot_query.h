@@ -1406,13 +1406,13 @@ namespace OrthoTree
       constexpr uint32_t TotalChildCount() const noexcept { return origChildCount + (hasOwnChild ? 1u : 0u); }
       constexpr CollisionFlatIndex GetChildIndex(uint32_t childNo) const noexcept { return dataBegin + childNo; }
       constexpr CollisionFlatIndex GetOwnChildIndex() const noexcept { return dataBegin + origChildCount; }
-      constexpr SequenceView<CollisionFlatIndex> GetChildIndices() const noexcept
+      constexpr detail::SequenceView<CollisionFlatIndex> GetChildIndices() const noexcept
       {
-        return SequenceView<CollisionFlatIndex>(dataBegin, dataBegin + TotalChildCount());
+        return detail::SequenceView<CollisionFlatIndex>(dataBegin, dataBegin + TotalChildCount());
       }
-      constexpr SequenceView<CollisionFlatIndex> GetOrigChildIndices() const noexcept
+      constexpr detail::SequenceView<CollisionFlatIndex> GetOrigChildIndices() const noexcept
       {
-        return SequenceView<CollisionFlatIndex>(dataBegin, dataBegin + origChildCount);
+        return detail::SequenceView<CollisionFlatIndex>(dataBegin, dataBegin + origChildCount);
       }
       constexpr CollisionFlatIndex EntityBegin() const noexcept { return dataBegin; }
       constexpr CollisionFlatIndex EntityCount() const noexcept { return IsLeaf() ? subtreeEntityCount : CollisionFlatIndex(0); }
@@ -2051,8 +2051,8 @@ namespace OrthoTree
         {
           if (totalEntityCount >= COLLISION_PARALLEL_PACK_MIN_ENTITIES && leafPacks.size() >= 8)
           {
-            EXEC_POL_DEF(eppack);
-            std::for_each(EXEC_POL_ADD(eppack) leafPacks.begin(), leafPacks.end(), packLeaf);
+            ORTHOTREE_EXEC_POL_DEF(eppack);
+            std::for_each(ORTHOTREE_EXEC_POL_ADD(eppack) leafPacks.begin(), leafPacks.end(), packLeaf);
           }
           else
           {
@@ -2636,8 +2636,8 @@ namespace OrthoTree
       for (std::size_t i = 0; i < readyTasks.size(); ++i)
         tasks[i].work = readyTasks[i];
 
-      EXEC_POL_PAR_DEF(epcd);
-      std::for_each(EXEC_POL_ADD(epcd) tasks.begin(), tasks.end(), [&](TaskState& task) noexcept { executeWorkItem(task.work, task.hits); });
+      ORTHOTREE_EXEC_POL_PAR_DEF(epcd);
+      std::for_each(ORTHOTREE_EXEC_POL_ADD(epcd) tasks.begin(), tasks.end(), [&](TaskState& task) noexcept { executeWorkItem(task.work, task.hits); });
 
       std::size_t totalHits = 0;
       for (auto const& task : tasks)

@@ -36,7 +36,9 @@ SOFTWARE.
 #include <concepts>
 #include <cstdint>
 #include <cstring>
+#if __has_include(<execution>)
 #include <execution>
+#endif
 #include <forward_list>
 #include <functional>
 #include <iterator>
@@ -70,6 +72,7 @@ SOFTWARE.
 #endif
 
 #ifdef _MSC_VER
+#pragma warning(push)
 #pragma warning(disable : 4715)
 #endif
 
@@ -352,35 +355,61 @@ namespace OrthoTree::detail
 
 
   template<typename TContainer, typename TKey>
+  concept HasMapFind = requires(TContainer& c, TKey const& k) { c.find(k)->second; };
+
+  template<typename TContainer, typename TKey>
+  concept HasSubscript = requires(TContainer& c, TKey const& k) { c[k]; } && !HasMapFind<TContainer, TKey>;
+
+  template<typename TContainer, typename TKey>
   constexpr const auto& at(TContainer const& container, TKey const& key) noexcept
-    requires(HasAt<TContainer, TKey>)
+    requires(HasMapFind<TContainer, TKey>)
+  {
+    auto it = container.find(key);
+    assert(it != container.end());
+    return it->second;
+  }
+
+  template<typename TContainer, typename TKey>
+  constexpr auto& at(TContainer& container, TKey const& key) noexcept
+    requires(HasMapFind<TContainer, TKey>)
+  {
+    auto it = container.find(key);
+    assert(it != container.end());
+    return it->second;
+  }
+
+  template<typename TContainer, typename TKey>
+  constexpr const auto& at(TContainer const& container, TKey const& key) noexcept
+    requires(HasSubscript<TContainer, TKey>)
+  {
+    return container[key];
+  }
+
+  template<typename TContainer, typename TKey>
+  constexpr auto& at(TContainer& container, TKey const& key) noexcept
+    requires(HasSubscript<TContainer, TKey>)
+  {
+    return container[key];
+  }
+
+  template<typename TContainer, typename TKey>
+  constexpr const auto& at(TContainer const& container, TKey const& key) noexcept
+    requires(!HasMapFind<TContainer, TKey> && !HasSubscript<TContainer, TKey> && HasAt<TContainer, TKey>)
   {
     return container.at(key);
   }
 
   template<typename TContainer, typename TKey>
   constexpr auto& at(TContainer& container, TKey const& key) noexcept
-    requires(HasAt<TContainer, TKey>)
+    requires(!HasMapFind<TContainer, TKey> && !HasSubscript<TContainer, TKey> && HasAt<TContainer, TKey>)
   {
     return container.at(key);
   }
 
-  template<typename TContainer, typename TKey>
-  constexpr const auto& at(TContainer const& continer, TKey const& key) noexcept
-  {
-    return continer[key];
-  }
-
-  template<typename TContainer, typename TKey>
-  constexpr auto& at(TContainer& continer, TKey const& key) noexcept
-  {
-    return continer[key];
-  }
-
   template<typename TContainer, typename TKey, typename TValue>
-  constexpr void set(TContainer& continer, TKey key, TValue&& value) noexcept
+  constexpr void set(TContainer& container, TKey key, TValue&& value) noexcept
   {
-    continer[key] = std::forward<TValue>(value);
+    container[key] = std::forward<TValue>(value);
   }
 
   template<typename TContainer, typename TValue>
@@ -453,7 +482,8 @@ namespace OrthoTree::detail
   template<HasEmplaceBack TContainer, typename TKey, typename TMappedType>
   constexpr void add(TContainer& container, TKey&& key, TMappedType&& mappedType) noexcept
   {
-    container.resize(key + 1);
+    if (static_cast<std::size_t>(key) >= container.size())
+      container.resize(static_cast<std::size_t>(key) + 1);
     container[key] = std::forward<TMappedType>(mappedType);
   }
 
@@ -528,14 +558,18 @@ namespace OrthoTree::detail
     requires requires(Container& c, Key k) { c.find(k); }
   constexpr decltype(auto) get(Container& container, const Key& id) noexcept
   {
-    return *container.find(id);
+    auto it = container.find(id);
+    assert(it != container.end());
+    return *it;
   }
 
   template<typename Container, typename Key>
     requires requires(const Container& c, Key k) { c.find(k); }
   constexpr decltype(auto) get(const Container& container, const Key& id) noexcept
   {
-    return *container.find(id);
+    auto it = container.find(id);
+    assert(it != container.end());
+    return *it;
   }
 
 
@@ -623,7 +657,9 @@ namespace OrthoTree::detail
   template<typename TIn, typename TOut = std::size_t>
   constexpr TOut pow2(TIn e) noexcept
   {
-    assert(e >= 0 && e < (sizeof(TOut) * CHAR_BIT));
+    if constexpr (std::is_signed_v<TIn>)
+      assert(e >= 0);
+    assert(static_cast<std::size_t>(e) < (sizeof(TOut) * CHAR_BIT));
     return TOut{ 1 } << e;
   }
 
@@ -655,9 +691,13 @@ namespace OrthoTree::detail
         return nMaxChild;
     }
 
-    auto const nElementInNodeAvg = static_cast<float>(elementNo) / static_cast<float>(maxElementNo);
-    auto const nDepthEstimated = std::min(maxDepthID, static_cast<depth_t>(ceil((log2f(nElementInNodeAvg) + 1.0) / static_cast<float>(DIMENSION_NO))));
-    if (nDepthEstimated * DIMENSION_NO < 64)
+    auto const nElementInNodeAvg = static_cast<double>(elementNo) / static_cast<double>(maxElementNo);
+    if (nElementInNodeAvg <= 1.0)
+      return 10;
+
+    auto const logVal = std::ceil((std::log2(nElementInNodeAvg) + 1.0) / static_cast<double>(DIMENSION_NO));
+    auto const nDepthEstimated = std::min(maxDepthID, static_cast<depth_t>(std::max(0.0, logVal)));
+    if (nDepthEstimated * DIMENSION_NO < bitSize)
       return static_cast<std::size_t>(1.05 * detail::pow2(nDepthEstimated * std::min<depth_t>(6, DIMENSION_NO)));
 
     return static_cast<std::size_t>(rMult * nElementInNodeAvg);
@@ -678,7 +718,7 @@ namespace OrthoTree::detail
 
 
 #ifdef _MSC_VER
-#pragma warning(default : 4715)
+#pragma warning(pop)
 #endif
 
 #ifdef __clang__

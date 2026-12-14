@@ -127,16 +127,19 @@ namespace OrthoTree::detail
     public:
       constexpr CompactLocationData() noexcept = default;
       constexpr CompactLocationData(LocationID locationID, uint64_t depthID) noexcept
-      : locationAndDepthID((locationID << DEPTH_ID_BIT_COUNT) | depthID)
+      : locationAndDepthID((static_cast<uint64_t>(locationID) << DEPTH_ID_BIT_COUNT) | depthID)
       {}
 
-      constexpr depth_t GetDepthID() const noexcept { return (locationAndDepthID & DEPTH_ID_MASK); }
-      constexpr LocationID GetLocationID() const noexcept { return locationAndDepthID >> DEPTH_ID_BIT_COUNT; }
+      constexpr depth_t GetDepthID() const noexcept { return static_cast<depth_t>(locationAndDepthID & DEPTH_ID_MASK); }
+      constexpr LocationID GetLocationID() const noexcept { return static_cast<LocationID>(locationAndDepthID >> DEPTH_ID_BIT_COUNT); }
 
       template<bool IS_ELEMENT_DEPTH_SPECIFIC = true>
       static constexpr bool IsLess(CompactLocationData const& leftLocation, CompactLocationData const& rightLocation) noexcept
       {
-        return leftLocation.locationAndDepthID < rightLocation.locationAndDepthID;
+        if constexpr (IS_ELEMENT_DEPTH_SPECIFIC)
+          return leftLocation.locationAndDepthID < rightLocation.locationAndDepthID;
+        else
+          return (leftLocation.locationAndDepthID & ~DEPTH_ID_MASK) < (rightLocation.locationAndDepthID & ~DEPTH_ID_MASK);
       }
 
       constexpr bool operator==(CompactLocationData rhs) const noexcept { return locationAndDepthID == rhs.locationAndDepthID; }
@@ -256,6 +259,7 @@ namespace OrthoTree::detail
 
     static constexpr depth_t GetDepthID(NodeID key) noexcept
     {
+      assert(IsValidKey(key));
       if constexpr (IS_LINEAR_TREE)
       {
         depth_t const usedBitNo = std::bit_width(key) - 1;
@@ -267,12 +271,13 @@ namespace OrthoTree::detail
           if (key == 1) // If only sentinel bit remains, exit with node depth
             return d;
 
-        CRASH("Bad key! Internal error!"); // Bad key
+        ORTHOTREE_CRASH("Bad key! Internal error!"); // Bad key
       }
     }
 
     static constexpr NodeID RemoveSentinelBit(NodeIDCR key, std::optional<depth_t> depthIDOptional = std::nullopt) noexcept
     {
+      assert(IsValidKey(key));
       if constexpr (IS_LINEAR_TREE)
       {
         auto const sentinelBitPosition = std::bit_width(key) - 1;
@@ -293,12 +298,14 @@ namespace OrthoTree::detail
 
     static constexpr bool IsAllChildTouched(std::array<LocationID, 2> const& locationIDRange, depth_t examinationLevel) noexcept
     {
+      assert(examinationLevel > 0);
       return IsValidKey((locationIDRange[1] - locationIDRange[0]) >> (examinationLevel * DIMENSION_NO - 1));
     }
 
 
     static constexpr bool IsAllChildTouched(LocationIDCR locationDifference, depth_t examinationLevel) noexcept
     {
+      assert(examinationLevel > 0);
       return (CastMortonIDToChildID(locationDifference >> ((examinationLevel - 1) * DIMENSION_NO)) ^ CHILD_MASK) == 0;
     }
 
@@ -657,7 +664,7 @@ namespace OrthoTree::detail
       return GetChildID(childNodeID);
     }
 
-    static constexpr ChildID GetChildID(LocationIDCR childNodeKey, depth_t examinationLevelID)
+    static constexpr ChildID GetChildID(LocationIDCR childNodeKey, depth_t examinationLevelID) noexcept
     {
       return GetChildID(childNodeKey >> (DIMENSION_NO * (examinationLevelID - 1)));
     }
@@ -674,7 +681,7 @@ namespace OrthoTree::detail
         return childNodeID >> (DIMENSION_NO * (depthDiff - 1));
     }
 
-    static constexpr ChildID GetChildIDByDepth(depth_t parentDepth, depth_t childDepth, LocationIDCR childNodeKey)
+    static constexpr ChildID GetChildIDByDepth(depth_t parentDepth, depth_t childDepth, LocationIDCR childNodeKey) noexcept
     {
       auto const depthDifference = childDepth - parentDepth;
       assert(depthDifference > 0);

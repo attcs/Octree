@@ -142,14 +142,14 @@ namespace OrthoTree
       return std::visit([&](auto const& nodes) -> std::size_t { return static_cast<std::size_t>(nodes.nodeEntitySegment[nodeID].length); }, m_nodes);
     }
 
-    constexpr SequenceView<NodeID> GetNodeChildren(NodeValue nodeID) const noexcept
+    constexpr detail::SequenceView<NodeID> GetNodeChildren(NodeValue nodeID) const noexcept
     {
       return std::visit(
         [nodeID](auto const& nodes) {
           if (nodeID >= NodeValue(nodes.nodeChildSegmentBegins.size()) - 1)
-            return SequenceView<NodeID>(static_cast<NodeID>(0), static_cast<NodeID>(0));
+            return detail::SequenceView<NodeID>(static_cast<NodeID>(0), static_cast<NodeID>(0));
 
-          return SequenceView<NodeID>(
+          return detail::SequenceView<NodeID>(
             static_cast<NodeID>(nodes.nodeChildSegmentBegins[nodeID]), static_cast<NodeID>(nodes.nodeChildSegmentBegins[nodeID + 1]));
         },
         m_nodes);
@@ -429,9 +429,9 @@ namespace OrthoTree
 
           std::vector<SplitResult> results(currentLevel.size());
 
-          EXEC_POL_DEF(epl);
-          auto const indices = SequenceView<std::size_t>(0, currentLevel.size());
-          std::for_each(EXEC_POL_ADD(epl) indices.begin(), indices.end(), [&](std::size_t i) {
+          ORTHOTREE_EXEC_POL_DEF(epl);
+          auto const indices = detail::SequenceView<std::size_t>(0, currentLevel.size());
+          std::for_each(ORTHOTREE_EXEC_POL_ADD(epl) indices.begin(), indices.end(), [&](std::size_t i) {
             auto const& r = currentLevel[i];
             auto& res = results[i];
 
@@ -549,8 +549,8 @@ namespace OrthoTree
         if (currentLevelNodes.empty())
           continue;
 
-        EXEC_POL_DEF(ep);
-        std::for_each(EXEC_POL_ADD(ep) currentLevelNodes.begin(), currentLevelNodes.end(), processNode);
+        ORTHOTREE_EXEC_POL_DEF(ep);
+        std::for_each(ORTHOTREE_EXEC_POL_ADD(ep) currentLevelNodes.begin(), currentLevelNodes.end(), processNode);
       }
     }
 
@@ -586,9 +586,9 @@ namespace OrthoTree
       auto buildData = std::vector<EntityBuildData>(entityCount);
       m_entityStorage.resize(entityCount);
 
-      EXEC_POL_DEF(epb);
+      ORTHOTREE_EXEC_POL_DEF(epb);
       detail::zip_view buildDataAndStorageZip(buildData, m_entityStorage);
-      std::transform(EXEC_POL_ADD(epb) entities.begin(), entities.end(), buildDataAndStorageZip.begin(), [&](auto const& entity) {
+      std::transform(ORTHOTREE_EXEC_POL_ADD(epb) entities.begin(), entities.end(), buildDataAndStorageZip.begin(), [&](auto const& entity) {
         auto const entityID = EA::GetEntityID(entities, entity);
         auto const& geometry = EA::GetGeometry(entity);
 
@@ -627,8 +627,8 @@ namespace OrthoTree
       BuildBVH(buildData, entities, maxDepthID, maxElementNoInNode, nodeDepthIDs, execMode);
 
       // Write back entity IDs in the final sorted order
-      EXEC_POL_DEF(epw);
-      std::transform(EXEC_POL_ADD(epw) buildData.begin(), buildData.end(), m_entityStorage.begin(), [](auto const& ed) { return ed.entityID; });
+      ORTHOTREE_EXEC_POL_DEF(epw);
+      std::transform(ORTHOTREE_EXEC_POL_ADD(epw) buildData.begin(), buildData.end(), m_entityStorage.begin(), [](auto const& ed) { return ed.entityID; });
 
       // Initialize node geometry (MBR) bottom-up
       InitializeNodeGeometryBVH(entities, nodeDepthIDs, execMode);

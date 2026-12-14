@@ -47,7 +47,7 @@ namespace OrthoTree::Partitioning
   private:
     using BucketIndexType = uint64_t;
     static constexpr std::size_t kBucketIndexBitSize = sizeof(BucketIndexType) * 8;
-    static constexpr std::size_t kChunkNum = std::max<std::size_t>(1, kChunkBitSize / kBucketIndexBitSize);
+    static constexpr std::size_t kChunkNum = (kChunkBitSize + kBucketIndexBitSize - 1) / kBucketIndexBitSize;
     using Container = std::array<BucketIndexType, kChunkNum>;
 
     static_assert(kChunkBitSize > 0);
@@ -114,7 +114,7 @@ namespace OrthoTree::Partitioning
 
     constexpr void for_each(auto&& fn) const noexcept
     {
-      for (int bucketIndexID = 0; bucketIndexID < kChunkNum; ++bucketIndexID)
+      for (std::size_t bucketIndexID = 0; bucketIndexID < kChunkNum; ++bucketIndexID)
       {
         auto bucketIndexChunk = m_chunks[bucketIndexID];
         while (bucketIndexChunk)
@@ -136,6 +136,13 @@ namespace OrthoTree::Partitioning
     assert(detail::size(beginIt, endIt) > 1);
 
     auto lastIt = std::prev(endIt);
+    auto midIt = beginIt + (lastIt - beginIt) / 2;
+    if (accessor(*midIt) < accessor(*beginIt))
+      std::iter_swap(midIt, beginIt);
+    if (accessor(*lastIt) < accessor(*beginIt))
+      std::iter_swap(lastIt, beginIt);
+    if (accessor(*midIt) < accessor(*lastIt))
+      std::iter_swap(midIt, lastIt);
     auto const v = accessor(*lastIt);
 
     auto i = beginIt;
@@ -198,18 +205,21 @@ namespace OrthoTree::Partitioning
   }
 
   // Bentley-McIlroy 3-way quicksort-based partitioning
-  void Quicksort3WayPartition(auto beginIt, auto endIt, auto const& accessor, std::size_t maxClusterSize, auto& partititionEnds) noexcept
+  void Quicksort3WayPartition(auto beginIt, auto endIt, auto const& accessor, std::size_t maxClusterSize, auto& partitionEnds) noexcept
   {
     auto const elementNum = detail::size(beginIt, endIt);
     if (elementNum <= maxClusterSize)
     {
-      partititionEnds.push_back(endIt);
+      partitionEnds.push_back(endIt);
       return;
     }
 
     auto const [midBeginIt, midEndIt] = Quicksort3WayPartitionImpl(beginIt, endIt, accessor);
-    Quicksort3WayPartition(beginIt, midBeginIt, accessor, maxClusterSize, partititionEnds);
-    Quicksort3WayPartition(midEndIt, endIt, accessor, maxClusterSize, partititionEnds);
+    if (beginIt != midBeginIt)
+      Quicksort3WayPartition(beginIt, midBeginIt, accessor, maxClusterSize, partitionEnds);
+    partitionEnds.push_back(midEndIt);
+    if (midEndIt != endIt)
+      Quicksort3WayPartition(midEndIt, endIt, accessor, maxClusterSize, partitionEnds);
   }
 
   constexpr auto partition(auto first, auto last, auto&& p, auto&& spectate) noexcept
