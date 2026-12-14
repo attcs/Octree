@@ -161,8 +161,8 @@ namespace OrthoTree
       }();
 
       detail::static_for<GA::DIMENSION_NO>([&](auto dimensionID) {
-        GA::SetBoxMinC(box, dimensionID, minPoint[dimensionID]);
-        GA::SetBoxMaxC(box, dimensionID, minPoint[dimensionID] + size[dimensionID]);
+        GA::SetBoxMinC(box, dimensionID, static_cast<TScalar>(minPoint[dimensionID]));
+        GA::SetBoxMaxC(box, dimensionID, static_cast<TScalar>(minPoint[dimensionID] + size[dimensionID]));
       });
 
       return box;

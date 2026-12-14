@@ -135,7 +135,10 @@ namespace OrthoTree::detail
           auto const inf = std::numeric_limits<T>::infinity();
           return value != inf && value != -inf;
         }
-        return true;
+        else
+        {
+          return true;
+        }
       }
 
       return std::isfinite(value);
