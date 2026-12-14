@@ -9658,8 +9658,9 @@ namespace OrthoTree
       neighborEntities.pessimistic.reserve(neighborCount);
 
       // farthestEntityDistance already contains the numerical tolerance
-      auto farthestEntityDistance = maxDistanceWithin == std::numeric_limits<TScalar>::max() ? TFloatScalar(std::numeric_limits<TScalar>::max())
-                                                                                             : GetValueWithToleranceUpper(maxDistanceWithin, tolerance);
+      auto farthestEntityDistance = maxDistanceWithin == std::numeric_limits<TScalar>::max()
+                                    ? static_cast<TFloatScalar>(std::numeric_limits<TScalar>::max())
+                                    : GetValueWithToleranceUpper(static_cast<TFloatScalar>(maxDistanceWithin), tolerance);
       TraverseNodesByPriority(
         [&, this](auto const nodeValue, TFloatScalar nodeDistance) -> TraverseControl {
           if (nodeDistance >= farthestEntityDistance)
