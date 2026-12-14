@@ -16,6 +16,7 @@ benchmarks/*.csv
 *.userprefs
 .trash/
 .vscode/
+nuget.exe
 
 # Mono auto generated files
 mono_crash.*
