@@ -167,9 +167,50 @@ namespace OrthoTree::detail
       return true;
     }
 
+    static constexpr bool AreBoxesOverlappingWithTolerance(Box const& a, Box const& b, Geometry tolerance) noexcept
+    {
+      if (tolerance >= Geometry(0))
+        return AreBoxesOverlappingStrict(a, b);
+      if (detail::isnan(tolerance))
+        return false;
+
+      for (dim_t dimensionID = 0; dimensionID < DIMENSION_NO; ++dimensionID)
+      {
+        if (!(a.Min[dimensionID] <= a.Max[dimensionID]) || !(b.Min[dimensionID] <= b.Max[dimensionID]))
+          return false;
+        if (!(a.Min[dimensionID] + tolerance < b.Max[dimensionID]) || !(b.Min[dimensionID] + tolerance < a.Max[dimensionID]))
+          return false;
+      }
+
+      return true;
+    }
+
+    static constexpr bool AreBoxesOverlappingWithToleranceAD(TBox const& a, Box const& b, Geometry tolerance) noexcept
+    {
+      if (tolerance >= Geometry(0))
+        return AreBoxesOverlappingStrictAD(a, b);
+      if (detail::isnan(tolerance))
+        return false;
+
+      for (dim_t dimensionID = 0; dimensionID < DIMENSION_NO; ++dimensionID)
+      {
+        auto const aMin = Geometry(GA::GetBoxMinC(a, dimensionID));
+        auto const aMax = Geometry(GA::GetBoxMaxC(a, dimensionID));
+        if (!(aMin <= aMax) || !(b.Min[dimensionID] <= b.Max[dimensionID]))
+          return false;
+        if (!(aMin + tolerance < b.Max[dimensionID]) || !(b.Min[dimensionID] + tolerance < aMax))
+          return false;
+      }
+
+      return true;
+    }
+
     static constexpr bool AreBoxesWithinDistance(Box const& a, Box const& b, Geometry maxDistance) noexcept
     {
-      auto const tol = std::max(Geometry(0), maxDistance);
+      if (detail::isnan(maxDistance))
+        return false;
+
+      auto const tol = maxDistance > Geometry(0) ? maxDistance : Geometry(0);
       auto const tol2 = tol * tol;
       Geometry dist2 = {};
       for (dim_t dimensionID = 0; dimensionID < DIMENSION_NO; ++dimensionID)
@@ -191,13 +232,19 @@ namespace OrthoTree::detail
 
     static constexpr bool IsPointWithinBoxDistanceAD(TVector const& point, Box const& box, Geometry maxDistance) noexcept
     {
-      auto const tol = std::max(Geometry(0), maxDistance);
+      if (detail::isnan(maxDistance))
+        return false;
+
+      auto const tol = maxDistance > Geometry(0) ? maxDistance : Geometry(0);
       auto const tol2 = tol * tol;
       Geometry dist2 = {};
       for (dim_t dimensionID = 0; dimensionID < DIMENSION_NO; ++dimensionID)
       {
+        if (!(box.Min[dimensionID] <= box.Max[dimensionID]))
+          return false;
+
         auto const p = Geometry(GA::GetPointC(point, dimensionID));
-        if (!(p == p))
+        if (detail::isnan(p))
           return false;
 
         auto const gap = std::max(box.Min[dimensionID] - p, p - box.Max[dimensionID]);
@@ -210,6 +257,74 @@ namespace OrthoTree::detail
       }
 
       return dist2 <= tol2;
+    }
+
+    // Conservative rounding slack for boxes reconstructed from {minPoint, size} or nominal grid boundaries
+    static constexpr Box InflateBoxForRounding(Box box) noexcept
+    {
+      constexpr auto relSlack = std::numeric_limits<Geometry>::epsilon() * Geometry(4);
+      constexpr auto absSlack = static_cast<Geometry>(GA::BASE_TOLERANCE);
+      constexpr auto maxVal = std::numeric_limits<Geometry>::max();
+      auto const absC = [](Geometry v) noexcept { return v < Geometry(0) ? -v : v; };
+
+      for (dim_t dimensionID = 0; dimensionID < DIMENSION_NO; ++dimensionID)
+      {
+        if (!(box.Min[dimensionID] <= box.Max[dimensionID]) || box.Min[dimensionID] == maxVal)
+          return box;
+
+        auto const mag = std::max(absC(box.Min[dimensionID]), absC(box.Max[dimensionID]));
+        auto const slack = std::max(absSlack, mag * relSlack);
+        if (detail::isfinite(slack))
+        {
+          box.Min[dimensionID] -= slack;
+          box.Max[dimensionID] += slack;
+        }
+      }
+
+      return box;
+    }
+
+    template<GeometryType GEOMETRY_TYPE>
+    static constexpr bool AreNodeBoxesOverlappingForCollision(Box const& a, Box const& b, Geometry tolerance) noexcept
+    {
+      if constexpr (GEOMETRY_TYPE == GeometryType::Point)
+        return AreBoxesWithinDistance(a, b, tolerance);
+      else if constexpr (GEOMETRY_TYPE == GeometryType::Box)
+        return AreBoxesOverlappingWithTolerance(a, b, tolerance);
+      else
+        static_assert(false, "Unsupported geometry type!");
+    }
+
+    template<typename TEntityGeometry>
+    static constexpr bool DoesEntityOverlapBoxForCollisionAD(TEntityGeometry const& geom, Box const& box, Geometry tolerance) noexcept
+    {
+      using EntityGeometry = std::remove_cvref_t<TEntityGeometry>;
+      if constexpr (std::is_same_v<TVector, EntityGeometry>)
+        return IsPointWithinBoxDistanceAD(geom, box, tolerance);
+      else if constexpr (std::is_same_v<TBox, EntityGeometry>)
+        return AreBoxesOverlappingWithToleranceAD(geom, box, tolerance);
+      else
+        static_assert(false, "Unsupported geometry type!");
+    }
+
+    template<typename TEntityGeometry>
+    static constexpr bool AreEntitiesCollidingAD(TEntityGeometry const& a, TEntityGeometry const& b, Geometry tolerance) noexcept
+    {
+      using EntityGeometry = std::remove_cvref_t<TEntityGeometry>;
+      if constexpr (std::is_same_v<TVector, EntityGeometry>)
+      {
+        if (detail::isnan(tolerance))
+          return false;
+        return GA::ArePointsEqual(a, b, tolerance > Geometry(0) ? tolerance : Geometry(0));
+      }
+      else if constexpr (std::is_same_v<TBox, EntityGeometry>)
+      {
+        return GA::AreBoxesOverlappedStrict(a, b, tolerance);
+      }
+      else
+      {
+        static_assert(false, "Unsupported geometry type!");
+      }
     }
 
     template<typename TEntityGeometry>

@@ -6000,14 +6000,73 @@ namespace GeneralTest
 
     TEST_METHOD(CoincidentCluster_HighDim_AndMapKeyed)
     {
-      // Unsplittable coincident cluster >= PARALLEL_MIN_ENTITIES (exercises LeafSelfChunk under ParExec)
+      // Unsplittable coincident cluster >= COLLISION_PARALLEL_MIN_ENTITIES (exercises LeafSelfChunk & LeafCrossChunk under ParExec)
       {
-        constexpr std::size_t N = 520;
-        vector<BoundingBox3D> coincident(N, BoundingBox3D{ { 1.0, 1.0, 1.0 }, { 2.0, 2.0, 2.0 } });
-        auto const expectedCount = N * (N - 1) / 2;
-        auto const bvh = StaticBVHBox3D(coincident, 16);
-        Assert::AreEqual(expectedCount, bvh.CollisionDetection(coincident).size());
-        Assert::AreEqual(expectedCount, bvh.template CollisionDetection<ParExec>(coincident).size());
+        constexpr std::size_t kCluster = 300;
+        constexpr std::size_t kDisjoint = 1800;
+        vector<BoundingBox3D> boxes;
+        boxes.reserve(kCluster + kDisjoint);
+        for (std::size_t i = 0; i < kCluster; ++i)
+          boxes.push_back(BoundingBox3D{ { 1.0, 1.0, 1.0 }, { 2.0, 2.0, 2.0 } });
+        for (std::size_t i = 0; i < kDisjoint; ++i)
+        {
+          double const x = 10.0 + static_cast<double>(i) * 2.0;
+          boxes.push_back(BoundingBox3D{ { x, 0.0, 0.0 }, { x + 0.5, 0.5, 0.5 } });
+        }
+
+        auto const expectedSelfCount = kCluster * (kCluster - 1) / 2;
+        auto const bvh = StaticBVHBox3D(boxes, 16);
+        auto seqSelf = bvh.CollisionDetection(boxes);
+        auto parSelf = bvh.template CollisionDetection<ParExec>(boxes);
+        Assert::AreEqual(expectedSelfCount, seqSelf.size());
+        Assert::AreEqual(expectedSelfCount, parSelf.size());
+        std::ranges::sort(seqSelf);
+        std::ranges::sort(parSelf);
+        Assert::IsTrue(seqSelf == parSelf);
+
+        // Cross-tree coincident cluster >= COLLISION_PARALLEL_MIN_ENTITIES / 2 (exercises LeafCrossChunk under ParExec)
+        vector<BoundingBox3D> boxesR;
+        boxesR.reserve(kCluster + 800);
+        for (std::size_t i = 0; i < kCluster; ++i)
+          boxesR.push_back(BoundingBox3D{ { 1.0, 1.0, 1.0 }, { 2.0, 2.0, 2.0 } });
+        for (std::size_t i = 0; i < 800; ++i)
+        {
+          double const x = 10.0 + static_cast<double>(i) * 2.0;
+          boxesR.push_back(BoundingBox3D{ { x, 100.0, 0.0 }, { x + 0.5, 100.5, 0.5 } });
+        }
+        auto const bvhR = StaticBVHBox3D(boxesR, 16);
+        auto const expectedCrossCount = kCluster * kCluster;
+        auto seqCross = StaticBVHBox3D::CollisionDetection(bvh, boxes, bvhR, boxesR);
+        auto parCross = StaticBVHBox3D::template CollisionDetection<ParExec>(bvh, boxes, bvhR, boxesR);
+        Assert::AreEqual(expectedCrossCount, seqCross.size());
+        Assert::AreEqual(expectedCrossCount, parCross.size());
+        std::ranges::sort(seqCross);
+        std::ranges::sort(parCross);
+        Assert::IsTrue(seqCross == parCross);
+      }
+
+      // Parallel packing (>= 4096 entities) and parallel Octree (internal ownIdx frontier split)
+      {
+        constexpr std::size_t kCount = 4200;
+        vector<BoundingBox3D> boxes;
+        boxes.reserve(kCount);
+        vector<std::pair<EntityID, EntityID>> expected;
+        // 2100 disjoint pairs of overlapping boxes (one straddling box per pair on x=1000 boundary)
+        for (std::size_t i = 0; i < kCount / 2; ++i)
+        {
+          double const y = static_cast<double>(i) * 3.0;
+          boxes.push_back(BoundingBox3D{ { 999.0, y, 0.0 }, { 1001.0, y + 1.0, 1.0 } });
+          boxes.push_back(BoundingBox3D{ { 1000.2, y + 0.2, 0.2 }, { 1001.5, y + 1.2, 1.2 } });
+          expected.emplace_back(static_cast<EntityID>(2 * i), static_cast<EntityID>(2 * i + 1));
+        }
+
+        auto const regTree = OrthoTreeBoxND<3, false>(boxes, 5, std::nullopt, 8);
+        AssertPairsMatch(regTree.CollisionDetection(boxes), expected, true);
+        AssertPairsMatch(regTree.template CollisionDetection<ParExec>(boxes), expected, true);
+
+        auto const looseTree = OctreeBox(boxes, 5, std::nullopt, 8);
+        AssertPairsMatch(looseTree.CollisionDetection(boxes), expected, true);
+        AssertPairsMatch(looseTree.template CollisionDetection<ParExec>(boxes), expected, true);
       }
 
       // Flat zero-thickness and NaN boxes must never falsely report overlap
@@ -6018,9 +6077,20 @@ namespace GeneralTest
         auto const nanBox = BoundingBox3D{ { qnan, 0.0, 0.0 }, { 1.0, 1.0, 1.0 } };
         Assert::IsFalse(GeneralGeometryAdapterND<3>::AreBoxesOverlappedStrict(flatA, flatB, 0.0));
         Assert::IsFalse(GeneralGeometryAdapterND<3>::AreBoxesOverlappedStrict(nanBox, flatA, 0.0));
+
+        // NaN tolerance must never falsely report point or box collisions
+        vector<Point3D> const dupPts = { { 1.0, 1.0, 1.0 }, { 1.0, 1.0, 1.0 } };
+        auto const ptTree = OctreePoint(dupPts, 4, std::nullopt, 4);
+        Assert::IsTrue(ptTree.CollisionDetection(dupPts, qnan).empty());
+        Assert::IsTrue(OctreePoint::CollisionDetection(ptTree, dupPts, ptTree, dupPts, qnan).empty());
+
+        using IGM3D = detail::InternalGeometryModule<GeneralGeometryAdapterND<3>>;
+        IGM3D::Box const nanIgmBox{ { qnan, 0.0, 0.0 }, { qnan, 1.0, 1.0 } };
+        Assert::IsFalse(IGM3D::IsPointWithinBoxDistanceAD(Point3D{ 0.5, 0.5, 0.5 }, nanIgmBox, 1.0));
+        Assert::IsFalse(IGM3D::IsPointWithinBoxDistanceAD(Point3D{ 0.5, 0.5, 0.5 }, IGM3D::Box{ { 0.0, 0.0, 0.0 }, { 1.0, 1.0, 1.0 } }, qnan));
       }
 
-      // High-D (6D: exercises !STORE_INLINE_GEOMETRY indirect fallback)
+      // High-D (6D: exercises !SHOULD_CACHE_COLLISION_GEOMETRY_INLINE indirect fallback)
       {
         auto rng = std::mt19937(909);
         auto dist = std::uniform_real_distribution<double>(0.0, 4.0);
@@ -6038,26 +6108,227 @@ namespace GeneralTest
         AssertPairsMatch(bvh6D.CollisionDetection(boxes6D), expected, true);
       }
 
-      // EntityKeyed unordered_map
+      // EntityKeyed unordered_map (>= COLLISION_PARALLEL_MIN_ENTITIES to exercise parallel map path)
       {
         std::unordered_map<EntityID, BoundingBox3D> mapBoxes;
-        auto const raw = GenerateRandomBoxes3D(200, 1010);
-        for (std::size_t i = 0; i < raw.size(); ++i)
-          mapBoxes.emplace(EntityID(1000 + i * 3), raw[i]);
+        vector<std::pair<EntityID, EntityID>> expected;
+        for (std::size_t i = 0; i < 1100; ++i)
+        {
+          double const x = static_cast<double>(i) * 5.0;
+          auto const idA = EntityID(1000 + 2 * i * 3);
+          auto const idB = EntityID(1000 + (2 * i + 1) * 3);
+          mapBoxes.emplace(idA, BoundingBox3D{ { x, 0.0, 0.0 }, { x + 2.0, 2.0, 2.0 } });
+          mapBoxes.emplace(idB, BoundingBox3D{ { x + 1.0, 0.5, 0.5 }, { x + 3.0, 2.5, 2.5 } });
+          expected.emplace_back(idA, idB);
+        }
 
         auto const tree = OctreeBoxMap(mapBoxes, 5, std::nullopt, 6);
-        auto actualSeq = tree.CollisionDetection(mapBoxes);
-        auto actualPar = tree.template CollisionDetection<ParExec>(mapBoxes);
+        AssertPairsMatch(tree.CollisionDetection(mapBoxes), expected, true);
+        AssertPairsMatch(tree.template CollisionDetection<ParExec>(mapBoxes), expected, true);
+      }
 
-        vector<std::pair<EntityID, EntityID>> expected;
-        for (auto const& [k1, b1] : mapBoxes)
-          for (auto const& [k2, b2] : mapBoxes)
-            if (k1 < k2 && GeneralGeometryAdapterND<3>::AreBoxesOverlappedStrict(b1, b2, GeneralGeometryAdapterND<3>::BASE_TOLERANCE))
-              expected.emplace_back(k1, k2);
-        std::ranges::sort(expected);
+      // Non-default-constructible trivially-copyable EntityID (StrongEntityID; 8 pts -> 8*8 > 32 exercises filtered std::optional buffer)
+      {
+        using EntityAdapterFlexibilityTest::StrongEntityID;
+        using EntityAdapterFlexibilityTest::StrongIDEntityAdapter;
+        using EntityAdapterFlexibilityTest::StrongIDOctreeCore;
 
-        AssertPairsMatch(actualSeq, expected, true);
-        AssertPairsMatch(actualPar, expected, true);
+        StrongIDEntityAdapter::EntityContainer strongPts;
+        strongPts.emplace(StrongEntityID(10), Point3D{ 0.5, 0.5, 0.5 });
+        strongPts.emplace(StrongEntityID(20), Point3D{ 0.5, 0.5, 0.5 });
+        strongPts.emplace(StrongEntityID(30), Point3D{ 2.0, 0.0, 0.0 });
+        strongPts.emplace(StrongEntityID(40), Point3D{ 3.0, 0.0, 0.0 });
+        strongPts.emplace(StrongEntityID(50), Point3D{ 4.0, 0.0, 0.0 });
+        strongPts.emplace(StrongEntityID(60), Point3D{ 5.0, 0.0, 0.0 });
+        strongPts.emplace(StrongEntityID(70), Point3D{ 6.0, 0.0, 0.0 });
+        strongPts.emplace(StrongEntityID(80), Point3D{ 9.0, 9.0, 9.0 });
+
+        auto const strongTree = StrongIDOctreeCore(strongPts, 4, std::nullopt, 16);
+        auto const selfHits = strongTree.CollisionDetection(strongPts, 0.01);
+        Assert::AreEqual(std::size_t(1), selfHits.size());
+        Assert::IsTrue(selfHits[0].first == StrongEntityID(10) && selfHits[0].second == StrongEntityID(20));
+
+        auto const crossHits = StrongIDOctreeCore::CollisionDetection(strongTree, strongPts, strongTree, strongPts, 0.01);
+        Assert::AreEqual(std::size_t(10), crossHits.size());
+      }
+
+      // Custom EntityAdapter whose GetGeometry returns BoundingBox3D by value (no dangling reference UB)
+      {
+        struct ValueBoxAdapter : public BoxEntitySpanAdapter<BoundingBox3D>
+        {
+          static constexpr Geometry GetGeometry(EntityContainerView entities, EntityID entityID) noexcept { return entities[entityID]; }
+          static constexpr Geometry GetGeometry(Entity const& entity) noexcept { return entity; }
+        };
+        using ValueBoxTree = OrthoTreeBase<ValueBoxAdapter, GeneralGeometryAdapterND<3>, BoxConfiguration<true>>;
+
+        auto const boxesL = GenerateRandomBoxes3D(64, 1212);
+        auto const boxesR = GenerateRandomBoxes3D(64, 1313);
+        auto const treeL = ValueBoxTree(boxesL, 5, std::nullopt, 6);
+        auto const treeR = ValueBoxTree(boxesR, 5, std::nullopt, 6);
+
+        AssertPairsMatch(treeL.CollisionDetection(boxesL), BruteForceBoxSelf(boxesL), true);
+        AssertPairsMatch(ValueBoxTree::CollisionDetection(treeL, boxesL, treeR, boxesR), BruteForceBoxCross(boxesL, boxesR), false);
+      }
+    }
+
+    TEST_METHOD(Regression_NodeBoxRounding_OutOfSpace_NegativeTol_NullDetector_Managed)
+    {
+      // 1. GetNodeBox Min + (Max - Min) rounding shrinkage on extreme coordinates
+      {
+        vector<BoundingBox3D> const boxesL = {
+          { { -1.0e10, 0.0, 0.0 }, { 1.0e-6, 1.0, 1.0 } }
+        };
+        vector<BoundingBox3D> const boxesR = {
+          { { 1.0e-7, 0.0, 0.0 }, { 1.0, 1.0, 1.0 } }
+        };
+        auto const bvhL = StaticBVHBox3D(boxesL, 4);
+        auto const bvhR = StaticBVHBox3D(boxesR, 4);
+        auto const expected = BruteForceBoxCross(boxesL, boxesR);
+        Assert::AreEqual(std::size_t(1), expected.size());
+        AssertPairsMatch(StaticBVHBox3D::CollisionDetection(bvhL, boxesL, bvhR, boxesR), expected, false);
+
+        vector<Point3D> const ptsL = {
+          { -1.0e10, 0.0, 0.0 },
+          { 1.0e-6,  0.0, 0.0 }
+        };
+        vector<Point3D> const ptsR = {
+          { 1.0e-6, 0.0, 0.0 }
+        };
+        auto const ptBvhL = StaticBVHPoint3D(ptsL, 4);
+        auto const ptBvhR = StaticBVHPoint3D(ptsR, 4);
+        auto const expectedPt = BruteForcePointCross(ptsL, ptsR, 0.0);
+        Assert::AreEqual(std::size_t(1), expectedPt.size());
+        AssertPairsMatch(StaticBVHPoint3D::CollisionDetection(ptBvhL, ptsL, ptBvhR, ptsR, 0.0), expectedPt, false);
+      }
+
+      // 2. Out-of-space root entities with NodeGeometryStorage::MinPoint (unexpanded static root box)
+      {
+        vector<Point3D> const ptsL = {
+          { 1.0,  1.0,  1.0  },
+          { 2.0,  2.0,  2.0  },
+          { 3.0,  3.0,  3.0  },
+          { 4.0,  4.0,  4.0  },
+          { 5.0,  5.0,  5.0  },
+          { 50.0, 50.0, 50.0 } // out-of-space -> stored in root
+        };
+        vector<Point3D> const ptsR = {
+          { 41.0, 41.0, 41.0 },
+          { 42.0, 42.0, 42.0 },
+          { 43.0, 43.0, 43.0 },
+          { 44.0, 44.0, 44.0 },
+          { 45.0, 45.0, 45.0 },
+          { 50.0, 50.0, 50.0 }
+        };
+        auto const expectedPt = BruteForcePointCross(ptsL, ptsR, 0.0);
+        Assert::AreEqual(std::size_t(1), expectedPt.size());
+
+        // Single-leaf StaticOrthoTreePoint (MinPoint, unexpanded nominal root box, nB > 4 exercises leaf filter)
+        auto const staticPtL = StaticOrthoTreePointND<3>(ptsL, 4, BoundingBox3D{ { 0.0, 0.0, 0.0 }, { 10.0, 10.0, 10.0 } }, 8);
+        auto const staticPtR = StaticOrthoTreePointND<3>(ptsR, 4, BoundingBox3D{ { 40.0, 40.0, 40.0 }, { 60.0, 60.0, 60.0 } }, 8);
+        AssertPairsMatch(StaticOrthoTreePointND<3>::CollisionDetection(staticPtL, ptsL, staticPtR, ptsR, 0.0), expectedPt, false);
+
+        // Multi-level Dynamic OctreePoint (MinPoint)
+        auto const dynPtL = OctreePoint(ptsL, 4, BoundingBox3D{ { 0.0, 0.0, 0.0 }, { 10.0, 10.0, 10.0 } }, 2);
+        auto const dynPtR = OctreePoint(ptsR, 4, BoundingBox3D{ { 40.0, 40.0, 40.0 }, { 60.0, 60.0, 60.0 } }, 2);
+        AssertPairsMatch(OctreePoint::CollisionDetection(dynPtL, ptsL, dynPtR, ptsR, 0.0), expectedPt, false);
+
+        // Multi-level StaticOrthoTreeBox with NodeGeometryStorage::MinPoint (out-of-space box stored in root)
+        vector<BoundingBox3D> const oosBoxesL = {
+          { { 1.0,  1.0,  1.0  }, { 2.0,  2.0,  2.0  } },
+          { { 3.0,  3.0,  3.0  }, { 4.0,  4.0,  4.0  } },
+          { { 5.0,  5.0,  5.0  }, { 6.0,  6.0,  6.0  } },
+          { { 50.0, 50.0, 50.0 }, { 52.0, 52.0, 52.0 } } // out-of-space -> stored in root
+        };
+        vector<BoundingBox3D> const oosBoxesR = {
+          { { 41.0, 41.0, 41.0 }, { 42.0, 42.0, 42.0 } },
+          { { 43.0, 43.0, 43.0 }, { 44.0, 44.0, 44.0 } },
+          { { 51.0, 51.0, 51.0 }, { 53.0, 53.0, 53.0 } }
+        };
+        using StaticBoxMinPt = StaticOrthoTreeBoxND<3, false, double, true, NodeGeometryStorage::MinPoint>;
+        auto const staticBoxL = StaticBoxMinPt(oosBoxesL, 4, BoundingBox3D{ { 0.0, 0.0, 0.0 }, { 10.0, 10.0, 10.0 } }, 2);
+        auto const staticBoxR = StaticBoxMinPt(oosBoxesR, 4, BoundingBox3D{ { 40.0, 40.0, 40.0 }, { 60.0, 60.0, 60.0 } }, 2);
+        auto const expectedBox = BruteForceBoxCross(oosBoxesL, oosBoxesR);
+        Assert::AreEqual(std::size_t(1), expectedBox.size());
+        AssertPairsMatch(StaticBoxMinPt::CollisionDetection(staticBoxL, oosBoxesL, staticBoxR, oosBoxesR), expectedBox, false);
+      }
+
+      // 3. Negative tolerance for touching / near-touching Box trees (self and cross, BVH and non-loose Octree)
+      {
+        vector<BoundingBox3D> const boxes = {
+          { { 0.0, 0.0, 0.0 }, { 1.0, 1.0, 1.0 } },
+          { { 1.0, 0.0, 0.0 }, { 2.0, 1.0, 1.0 } }, // face-touching at x=1
+          { { 2.005, 0.0, 0.0 }, { 3.0, 1.0, 1.0 } } // separated by 0.005 < 0.01
+        };
+        constexpr double negTol = -0.01;
+        auto const expectedSelf = BruteForceBoxSelf(boxes, negTol);
+        Assert::AreEqual(std::size_t(2), expectedSelf.size());
+
+        auto const bvh = StaticBVHBox3D(boxes, 1);
+        AssertPairsMatch(bvh.CollisionDetection(boxes, negTol), expectedSelf, true);
+
+        auto const regTree = OrthoTreeBoxND<3, false>(boxes, 4, BoundingBox3D{ { 0.0, 0.0, 0.0 }, { 4.0, 4.0, 4.0 } }, 1);
+        AssertPairsMatch(regTree.CollisionDetection(boxes, negTol), expectedSelf, true);
+
+        vector<BoundingBox3D> const boxesR = {
+          { { 1.0, 0.0, 0.0 }, { 2.0, 1.0, 1.0 } }
+        };
+        auto const regTreeR = OrthoTreeBoxND<3, false>(boxesR, 4, BoundingBox3D{ { 0.0, 0.0, 0.0 }, { 4.0, 4.0, 4.0 } }, 1);
+        auto const expectedCross = BruteForceBoxCross(boxes, boxesR, negTol);
+        AssertPairsMatch(OrthoTreeBoxND<3, false>::CollisionDetection(regTree, boxes, regTreeR, boxesR, negTol), expectedCross, false);
+      }
+
+      // 4. Empty FCollisionDetector / null function pointer / std::nullopt / nullptr must never terminate, plus Managed overloads
+      {
+        auto const boxesL = GenerateRandomBoxes3D(80, 1414);
+        auto const boxesR = GenerateRandomBoxes3D(80, 1515);
+        auto const expectedSelf = BruteForceBoxSelf(boxesL);
+        auto const expectedCross = BruteForceBoxCross(boxesL, boxesR);
+        auto const tol = OctreeBox::GA::BASE_TOLERANCE;
+
+        using FnPtr = bool (*)(EntityID, EntityID);
+        FnPtr const nullFnPtr = nullptr;
+        OctreeBox::FCollisionDetector const emptyStdFn{};
+        std::optional<OctreeBox::FCollisionDetector> const engagedEmptyStdFn{ OctreeBox::FCollisionDetector{} };
+
+        auto const coreL = OctreeBox(boxesL, 5, std::nullopt, 6);
+        auto const coreR = OctreeBox(boxesR, 5, std::nullopt, 6);
+
+        AssertPairsMatch(coreL.CollisionDetection(boxesL, emptyStdFn, tol), expectedSelf, true);
+        AssertPairsMatch(coreL.CollisionDetection(boxesL, engagedEmptyStdFn, tol), expectedSelf, true);
+        AssertPairsMatch(coreL.CollisionDetection(boxesL, nullFnPtr, tol), expectedSelf, true);
+        AssertPairsMatch(coreL.CollisionDetection(boxesL, std::nullopt, tol), expectedSelf, true);
+        AssertPairsMatch(coreL.CollisionDetection(boxesL, nullptr, tol), expectedSelf, true);
+
+        AssertPairsMatch(OctreeBox::CollisionDetection(coreL, boxesL, coreR, boxesR, tol, emptyStdFn), expectedCross, false);
+        AssertPairsMatch(OctreeBox::CollisionDetection(coreL, boxesL, coreR, boxesR, tol, engagedEmptyStdFn), expectedCross, false);
+        AssertPairsMatch(OctreeBox::CollisionDetection(coreL, boxesL, coreR, boxesR, tol, nullFnPtr), expectedCross, false);
+        AssertPairsMatch(OctreeBox::CollisionDetection(coreL, boxesL, coreR, boxesR, tol, nullptr), expectedCross, false);
+
+        // OrthoTreeManaged self, cross, static cross, explicit execMode, and lambda overloads
+        auto const managedL = OctreeBoxM(boxesL, 5, std::nullopt, 6);
+        auto const managedR = OctreeBoxM(boxesR, 5, std::nullopt, 6);
+        auto const oddOnly = [](EntityID a, EntityID b) noexcept { return ((a + b) % 2) == 1; };
+
+        vector<std::pair<EntityID, EntityID>> expectedSelfFiltered;
+        for (auto const& p : expectedSelf)
+          if (oddOnly(p.first, p.second))
+            expectedSelfFiltered.push_back(p);
+
+        vector<std::pair<EntityID, EntityID>> expectedCrossFiltered;
+        for (auto const& p : expectedCross)
+          if (oddOnly(p.first, p.second))
+            expectedCrossFiltered.push_back(p);
+
+        AssertPairsMatch(managedL.CollisionDetection(tol, PAR_EXEC), expectedSelf, true);
+        AssertPairsMatch(managedL.CollisionDetection(tol, emptyStdFn), expectedSelf, true);
+        AssertPairsMatch(managedL.CollisionDetection(tol, engagedEmptyStdFn), expectedSelf, true);
+        AssertPairsMatch(managedL.CollisionDetection(tol, oddOnly, PAR_EXEC), expectedSelfFiltered, true);
+
+        AssertPairsMatch(managedL.CollisionDetection(managedR), expectedCross, false);
+        AssertPairsMatch(managedL.CollisionDetection(managedR, tol, PAR_EXEC), expectedCross, false);
+        AssertPairsMatch(managedL.CollisionDetection(managedR, tol, oddOnly, PAR_EXEC), expectedCrossFiltered, false);
+        AssertPairsMatch(OctreeBoxM::CollisionDetection(managedL, managedR, tol, PAR_EXEC), expectedCross, false);
+        AssertPairsMatch(OctreeBoxM::CollisionDetection(managedL, managedR, tol, oddOnly, PAR_EXEC), expectedCrossFiltered, false);
       }
     }
   };

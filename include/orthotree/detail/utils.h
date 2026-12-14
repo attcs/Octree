@@ -90,6 +90,58 @@ namespace OrthoTree::detail
   template<typename T>
   constexpr bool IsStdOptionalV = IsStdOptional<T>::value;
 
+  template<typename T>
+  struct IsStdFunction : std::false_type
+  {};
+
+  template<typename R, typename... Args>
+  struct IsStdFunction<std::function<R(Args...)>> : std::true_type
+  {};
+
+  template<typename T>
+  constexpr bool IsStdFunctionV = IsStdFunction<std::remove_cvref_t<T>>::value;
+
+  template<typename T>
+  constexpr bool isnan(T value) noexcept
+  {
+    if constexpr (std::is_integral_v<T>)
+    {
+      return false;
+    }
+    else
+    {
+      if (std::is_constant_evaluated())
+        return value != value;
+
+      return std::isnan(value);
+    }
+  }
+
+  template<typename T>
+  constexpr bool isfinite(T value) noexcept
+  {
+    if constexpr (std::is_integral_v<T>)
+    {
+      return true;
+    }
+    else
+    {
+      if (std::is_constant_evaluated())
+      {
+        if (value != value)
+          return false;
+        if constexpr (std::numeric_limits<T>::has_infinity)
+        {
+          auto const inf = std::numeric_limits<T>::infinity();
+          return value != inf && value != -inf;
+        }
+        return true;
+      }
+
+      return std::isfinite(value);
+    }
+  }
+
 
   template<size_t... Is, class F>
   constexpr void static_for_impl(std::index_sequence<Is...>, F&& f) noexcept
@@ -184,7 +236,6 @@ namespace OrthoTree::detail
     return std::visit(overloaded, variant);
   }
 
-  
 
   // Trait to check if TOrthoTreeCore::Create() has maxDepthID and boxSpace parameters
   template<typename TCore>
@@ -208,7 +259,6 @@ namespace OrthoTree::detail
 
   template<typename TCore>
   inline constexpr bool HasCreateSimpleV = HasCreateSimple<TCore>;
-
 
 
   template<typename TContainer, typename TKey>

@@ -27,11 +27,12 @@ SOFTWARE.
 #include "../core/types.h"
 
 #include <cassert>
+#include <cstdlib>
 #include <exception>
 #include <execution>
+#include <thread>
 #include <type_traits>
 #include <utility>
-#include <cstdlib>
 #include <version>
 
 
@@ -95,8 +96,24 @@ SOFTWARE.
 #define EXEC_POL_DEF(e) \
   (void)execMode;       \
   std::conditional_t<std::is_same_v<TExecMode, ExecutionTags::Parallel>, std::execution::parallel_unsequenced_policy, std::execution::unsequenced_policy> constexpr e
+#define EXEC_POL_PAR_DEF(e) \
+  (void)execMode;           \
+  std::conditional_t<std::is_same_v<TExecMode, ExecutionTags::Parallel>, std::execution::parallel_policy, std::execution::sequenced_policy> constexpr e
 #define EXEC_POL_ADD(e) e,
 #else
 #define EXEC_POL_DEF(e)
+#define EXEC_POL_PAR_DEF(e)
 #define EXEC_POL_ADD(e)
 #endif
+
+namespace OrthoTree::detail
+{
+  inline unsigned int GetParallelWorkerCount() noexcept
+  {
+#ifdef __cpp_lib_execution
+    return std::thread::hardware_concurrency();
+#else
+    return 1u;
+#endif
+  }
+} // namespace OrthoTree::detail
