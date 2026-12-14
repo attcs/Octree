@@ -1672,6 +1672,86 @@ namespace OrthoTree::detail
       return sizes;
     }
 
+    static constexpr bool AreBoxesOverlappingStrict(Box const& a, Box const& b) noexcept
+    {
+      for (dim_t dimensionID = 0; dimensionID < DIMENSION_NO; ++dimensionID)
+      {
+        if (!(a.Min[dimensionID] < b.Max[dimensionID]) || !(b.Min[dimensionID] < a.Max[dimensionID]))
+          return false;
+      }
+
+      return true;
+    }
+
+    static constexpr bool AreBoxesOverlappingStrictAD(TBox const& a, Box const& b) noexcept
+    {
+      for (dim_t dimensionID = 0; dimensionID < DIMENSION_NO; ++dimensionID)
+      {
+        if (!(Geometry(GA::GetBoxMinC(a, dimensionID)) < b.Max[dimensionID]) || !(b.Min[dimensionID] < Geometry(GA::GetBoxMaxC(a, dimensionID))))
+          return false;
+      }
+
+      return true;
+    }
+
+    static constexpr bool AreBoxesWithinDistance(Box const& a, Box const& b, Geometry maxDistance) noexcept
+    {
+      auto const tol = std::max(Geometry(0), maxDistance);
+      auto const tol2 = tol * tol;
+      Geometry dist2 = {};
+      for (dim_t dimensionID = 0; dimensionID < DIMENSION_NO; ++dimensionID)
+      {
+        if (!(a.Min[dimensionID] <= a.Max[dimensionID]) || !(b.Min[dimensionID] <= b.Max[dimensionID]))
+          return false;
+
+        auto const gap = std::max(a.Min[dimensionID] - b.Max[dimensionID], b.Min[dimensionID] - a.Max[dimensionID]);
+        if (gap > Geometry(0))
+        {
+          if (gap > tol)
+            return false;
+          dist2 += gap * gap;
+        }
+      }
+
+      return dist2 <= tol2;
+    }
+
+    static constexpr bool IsPointWithinBoxDistanceAD(TVector const& point, Box const& box, Geometry maxDistance) noexcept
+    {
+      auto const tol = std::max(Geometry(0), maxDistance);
+      auto const tol2 = tol * tol;
+      Geometry dist2 = {};
+      for (dim_t dimensionID = 0; dimensionID < DIMENSION_NO; ++dimensionID)
+      {
+        auto const p = Geometry(GA::GetPointC(point, dimensionID));
+        if (!(p == p))
+          return false;
+
+        auto const gap = std::max(box.Min[dimensionID] - p, p - box.Max[dimensionID]);
+        if (gap > Geometry(0))
+        {
+          if (gap > tol)
+            return false;
+          dist2 += gap * gap;
+        }
+      }
+
+      return dist2 <= tol2;
+    }
+
+    template<typename TEntityGeometry>
+    static constexpr Geometry GetEntityCenterCAD(TEntityGeometry const& entityGeometry, dim_t dimensionID) noexcept
+    {
+      using EntityGeometry = std::remove_cvref_t<TEntityGeometry>;
+      if constexpr (std::is_same_v<TVector, EntityGeometry>)
+        return Geometry(GA::GetPointC(entityGeometry, dimensionID));
+      else if constexpr (std::is_same_v<TBox, EntityGeometry>)
+        return Geometry(GA::GetBoxMinC(entityGeometry, dimensionID)) * Geometry(0.5) +
+               Geometry(GA::GetBoxMaxC(entityGeometry, dimensionID)) * Geometry(0.5);
+      else
+        static_assert(false, "Unsupported geometry type!");
+    }
+
     static bool AreBoxesOverlappingByMinPoint(
       Vector const& minPointLhs, Vector const& sizeLhs, Vector const& minPointRhs, Vector const& sizeRhs, Geometry tolerance) noexcept
     {
@@ -1981,6 +2061,39 @@ namespace OrthoTree::detail
           distance[dimensionID] = std::max(Geometry{}, centerDistance[dimensionID] - halfSize[dimensionID]);
         }
         return Size(distance);
+      }
+    }
+
+    static constexpr Geometry GetBoxExtentSum(Box const& box) noexcept
+    {
+      Geometry sum = {};
+      for (dim_t dimensionID = 0; dimensionID < DIMENSION_NO; ++dimensionID)
+        sum += box.Max[dimensionID] - box.Min[dimensionID];
+      return sum;
+    }
+
+    static constexpr Geometry GetBoxSplitCostMetric(Box const& box, [[maybe_unused]] bool useLinearMetric = false) noexcept
+    {
+      if constexpr (DIMENSION_NO == 1)
+      {
+        return box.Max[0] - box.Min[0];
+      }
+      else if constexpr (DIMENSION_NO == 2)
+      {
+        return (box.Max[0] - box.Min[0]) + (box.Max[1] - box.Min[1]);
+      }
+      else if constexpr (DIMENSION_NO == 3)
+      {
+        auto const dx = box.Max[0] - box.Min[0];
+        auto const dy = box.Max[1] - box.Min[1];
+        auto const dz = box.Max[2] - box.Min[2];
+        if (useLinearMetric)
+          return dx + dy + dz;
+        return dx * dy + dy * dz + dz * dx;
+      }
+      else
+      {
+        return GetBoxExtentSum(box);
       }
     }
 
@@ -5317,7 +5430,7 @@ namespace OrthoTree
     constexpr typename IGM::Vector CalculateNodeSize(depth_t depthID) const noexcept
       requires(CONFIG::NODE_GEOMETRY_STORAGE == NodeGeometryStorage::None)
     {
-      return IGM::Multiply(m_nominalTreeBox.size, IGM_Geometry(1) / static_cast<IGM_Geometry>(detail::pow2(depthID)));
+      return IGM::Multiply(m_nominalTreeBox.size, IGM_Geometry(CONFIG::LOOSE_FACTOR) / static_cast<IGM_Geometry>(detail::pow2(depthID)));
     }
 
   public:
@@ -7950,8 +8063,8 @@ namespace OrthoTree
           using EntitySegment = typename NodeStorage::EntitySegment;
           using NodeSegmentIndex = typename NodeStorage::NodeSegmentIndex;
 
-          nodes.nodeEntitySegment.push_back(
-            EntitySegment{ static_cast<typename EntitySegment::Begin>(nodeEntityBeginID), static_cast<typename EntitySegment::Length>(nodeEntityCount) });
+          nodes.nodeEntitySegment.push_back(EntitySegment{ static_cast<typename EntitySegment::Begin>(nodeEntityBeginID),
+                                                           static_cast<typename EntitySegment::Length>(nodeEntityCount) });
 
           // Child node segment is filled if there are child nodes. Leaf nodes' segments are not created to save space, and GetNodeChildren() returns empty view for them.
           if (childNodeCount > 0)
@@ -9407,647 +9520,1548 @@ namespace OrthoTree
     }
 
 
-  private:
-    struct SweepAndPruneDatabase
-    {
-      constexpr SweepAndPruneDatabase(EntityContainerView entities, auto const& entityIDs) noexcept
-      : m_sortedEntityIDs(entityIDs.begin(), entityIDs.end())
-      {
-        std::sort(m_sortedEntityIDs.begin(), m_sortedEntityIDs.end(), [&, this](auto const entityIDL, auto const entityIDR) {
-          if constexpr (EA::GEOMETRY_TYPE == GeometryType::Point)
-          {
-            return GA::GetPointC(EA::GetGeometry(entities, entityIDL), 0) < GA::GetPointC(EA::GetGeometry(entities, entityIDR), 0);
-          }
-          else if constexpr (EA::GEOMETRY_TYPE == GeometryType::Box)
-          {
-            return GA::GetBoxMinC(EA::GetGeometry(entities, entityIDL), 0) < GA::GetBoxMinC(EA::GetGeometry(entities, entityIDR), 0);
-          }
-          else
-          {
-            static_assert(false, "Unsupported geometry type for collision detection!");
-          }
-          ORTHOTREE_UNREACHABLE();
-        });
-      }
-
-      constexpr std::vector<EntityID> const& GetEntities() const noexcept { return m_sortedEntityIDs; }
-
-    private:
-      std::vector<EntityID> m_sortedEntityIDs;
-    };
-
   public:
     // Client-defined Collision detector based on indexes. AABB intersection is executed independently from this checker.
     using FCollisionDetector = std::function<bool(EntityID, EntityID)>;
 
   private:
-    // Collision detection: Returns all overlapping entities from the source trees.
-    static void CollisionDetection(
-      OrthoTreeQueryBase const& leftTree,
-      EntityContainerView leftEntities,
-      NodeValue leftNodeValue,
-      OrthoTreeQueryBase const& rightTree,
-      EntityContainerView rightEntities,
-      NodeValue rightNodeValue,
-      std::vector<std::pair<EntityID, EntityID>>& collidedEntities,
-      TFloatScalar tolerance,
-      std::optional<FCollisionDetector> const& collisionDetector) noexcept
+    template<typename T>
+    static constexpr bool IS_EXEC_MODE_V =
+      std::is_same_v<std::remove_cvref_t<T>, SeqExec> || std::is_same_v<std::remove_cvref_t<T>, ExecutionTags::Parallel>;
+
+    template<typename T>
+    static constexpr bool IS_COLLISION_DETECTOR_CALLABLE_V = !std::is_convertible_v<std::remove_cvref_t<T>, TFloatScalar> && !IS_EXEC_MODE_V<T> &&
+                                                             std::is_invocable_r_v<bool, std::remove_cvref_t<T> const&, EntityID, EntityID>;
+
+    using CollisionFlatIndex = serialized_size_t;
+    static constexpr CollisionFlatIndex INVALID_COLLISION_FLAT_INDEX = std::numeric_limits<CollisionFlatIndex>::max();
+
+    static constexpr std::size_t COLLISION_BUCKET_THRESHOLD = 24;
+    static constexpr int COLLISION_SAH_BIN_COUNT = 8;
+    static constexpr int COLLISION_MAX_MINI_BVH_DEPTH = 24;
+    static constexpr std::size_t COLLISION_PARALLEL_MIN_ENTITIES = 2048;
+    static constexpr std::size_t COLLISION_PARALLEL_PACK_MIN_ENTITIES = 4096;
+    static constexpr std::size_t COLLISION_LARGE_LEAF_CHUNK_SIZE = 128;
+
+    static constexpr bool COLLISION_CACHE_GEOMETRY_INLINE =
+      std::is_trivially_copyable_v<EntityGeometry> && std::is_default_constructible_v<EntityGeometry> && sizeof(EntityGeometry) <= 64;
+
+    struct CachedCollisionEntityInline
     {
-      struct NodeValueAndStatus
+      EntityGeometry geometry;
+      EntityID id;
+    };
+
+    struct CachedCollisionEntityRef
+    {
+      EntityID id;
+    };
+
+    using CachedCollisionEntity = std::conditional_t<COLLISION_CACHE_GEOMETRY_INLINE, CachedCollisionEntityInline, CachedCollisionEntityRef>;
+
+    struct FlatCollisionNode
+    {
+      typename IGM::Box box = IGM::BoxInvertedInit();
+      CollisionFlatIndex childBegin = 0;
+      uint32_t origChildCount = 0;
+      uint32_t totalChildCount = 0;
+      CollisionFlatIndex entityBegin = 0;
+      CollisionFlatIndex entityCount = 0;
+      CollisionFlatIndex subtreeEntityCount = 0;
+      bool childrenMayOverlap = false;
+    };
+
+    struct FlatCollisionTree
+    {
+      std::vector<FlatCollisionNode> nodes;
+      std::vector<CachedCollisionEntity> entities;
+
+      std::span<CachedCollisionEntity const> GetSlice(FlatCollisionNode const& node) const noexcept
       {
-        NodeValue nodeValue;
-        bool IsTraversed;
-      };
+        return std::span<CachedCollisionEntity const>(entities.data() + node.entityBegin, static_cast<std::size_t>(node.entityCount));
+      }
+    };
 
-      enum : bool
+    struct CollisionPairFrame
+    {
+      CollisionFlatIndex idxA;
+      CollisionFlatIndex idxB;
+    };
+
+    struct CollisionFlatOrigFrame
+    {
+      CollisionFlatIndex flatIdx;
+      NodeValue origNode;
+      typename IGM::Box origBox;
+    };
+
+    struct LazyCollisionCache
+    {
+      FlatCollisionTree flat;
+      std::conditional_t<std::is_integral_v<NodeValue>, std::vector<CollisionFlatIndex>, std::unordered_map<NodeValue, CollisionFlatIndex>> nodeToFlat;
+
+      CollisionFlatIndex GetOrBuild(OrthoTreeQueryBase const& tree, NodeValue nodeValue, EntityContainerView entities) noexcept
       {
-        Left,
-        Right
-      };
-
-      auto const isSameTree = &leftTree == &rightTree;
-
-      auto const trees = std::array{ &leftTree, &rightTree };
-
-      auto entitiesInOrderCache = std::array<std::unordered_map<NodeValue, SweepAndPruneDatabase>, 2>{};
-      auto const GetOrCreateEntitiesInOrder = [&](bool side, NodeValue nodeValue, EntityContainerView entities) -> std::vector<EntityID> const& {
-        if (isSameTree)
-          side = Left;
-
-        auto itKeyAndSPD = entitiesInOrderCache[side].find(nodeValue);
-        if (itKeyAndSPD == entitiesInOrderCache[side].end())
+        if constexpr (std::is_integral_v<NodeValue>)
         {
-          bool isInserted = false;
-          std::tie(itKeyAndSPD, isInserted) =
-            entitiesInOrderCache[side].emplace(nodeValue, SweepAndPruneDatabase(entities, trees[side]->GetNodeEntities(nodeValue)));
+          if (nodeToFlat.empty())
+            nodeToFlat.assign(tree.Core::GetNodeCount(), INVALID_COLLISION_FLAT_INDEX);
+
+          auto const idx = static_cast<std::size_t>(nodeValue);
+          if (nodeToFlat[idx] != INVALID_COLLISION_FLAT_INDEX)
+            return nodeToFlat[idx];
+        }
+        else
+        {
+          auto const it = nodeToFlat.find(nodeValue);
+          if (it != nodeToFlat.end())
+            return it->second;
         }
 
-        return itKeyAndSPD->second.GetEntities();
+        auto const& nodeEntities = tree.Core::GetNodeEntities(nodeValue);
+        auto const entityBegin = static_cast<CollisionFlatIndex>(flat.entities.size());
+        auto const entityCount = static_cast<CollisionFlatIndex>(nodeEntities.size());
+
+        auto leafBox = IGM::BoxInvertedInit();
+        for (auto const eid : nodeEntities)
+        {
+          auto const ce = MakeCachedCollisionEntity(entities, eid);
+          IGM::UniteInBoxAD(leafBox, GetCachedCollisionGeometry(ce, entities));
+          flat.entities.push_back(ce);
+        }
+
+        auto const flatIdx = static_cast<CollisionFlatIndex>(flat.nodes.size());
+        FlatCollisionNode leafNode{};
+        leafNode.box = leafBox;
+        leafNode.entityBegin = entityBegin;
+        leafNode.entityCount = entityCount;
+        leafNode.subtreeEntityCount = entityCount;
+        flat.nodes.push_back(leafNode);
+
+        if (entityCount > COLLISION_BUCKET_THRESHOLD)
+          SubdivideCollisionLeaf(flat, flatIdx, entities);
+
+        if constexpr (std::is_integral_v<NodeValue>)
+          nodeToFlat[static_cast<std::size_t>(nodeValue)] = flatIdx;
+        else
+          nodeToFlat.emplace(nodeValue, flatIdx);
+
+        return flatIdx;
+      }
+    };
+
+    enum class CollisionWorkKind : uint8_t
+    {
+      SelfNode,
+      PairNodes,
+      LeafSelfChunk
+    };
+
+    struct CollisionWorkItem
+    {
+      CollisionWorkKind kind = CollisionWorkKind::SelfNode;
+      CollisionFlatIndex idxA = 0;
+      CollisionFlatIndex idxB = 0;
+      CollisionFlatIndex chunkEnd = 0;
+      uint64_t weight = 0;
+
+      constexpr bool operator<(CollisionWorkItem const& other) const noexcept { return weight < other.weight; }
+    };
+
+    template<typename TDetector, typename TFn>
+    static constexpr decltype(auto) DispatchCollisionDetector(TDetector const& detector, TFn&& fn) noexcept
+    {
+      using Decayed = std::remove_cvref_t<TDetector>;
+      if constexpr (std::is_same_v<Decayed, std::monostate> || std::is_same_v<Decayed, std::nullopt_t>)
+        return fn(std::monostate{});
+      else if constexpr (detail::IsStdOptionalV<Decayed>)
+        return detector.has_value() ? fn(*detector) : fn(std::monostate{});
+      else
+        return fn(detector);
+    }
+
+    static constexpr CachedCollisionEntity MakeCachedCollisionEntity([[maybe_unused]] EntityContainerView entities, EntityID id) noexcept
+    {
+      if constexpr (COLLISION_CACHE_GEOMETRY_INLINE)
+        return CachedCollisionEntity{ EA::GetGeometry(entities, id), id };
+      else
+        return CachedCollisionEntity{ id };
+    }
+
+    static constexpr EntityGeometry const& GetCachedCollisionGeometry(CachedCollisionEntity const& e, [[maybe_unused]] EntityContainerView entities) noexcept
+    {
+      if constexpr (COLLISION_CACHE_GEOMETRY_INLINE)
+        return e.geometry;
+      else
+        return EA::GetGeometry(entities, e.id);
+    }
+
+    static constexpr typename IGM::Box GetCollisionRootBoxSafe(OrthoTreeQueryBase const& tree, NodeValue rootNodeValue) noexcept
+    {
+      if constexpr (requires {
+                      CONFIG::NODE_GEOMETRY_STORAGE;
+                      CONFIG::ALLOW_OUT_OF_SPACE_INSERTION;
+                    })
+      {
+        if constexpr (CONFIG::NODE_GEOMETRY_STORAGE == NodeGeometryStorage::None && CONFIG::ALLOW_OUT_OF_SPACE_INSERTION)
+          return IGM::GetBoxAD(tree.GetBox());
+        else
+          return tree.Core::GetNodeBox(rootNodeValue);
+      }
+      else
+      {
+        return tree.Core::GetNodeBox(rootNodeValue);
+      }
+    }
+
+    static constexpr bool AreCollisionNodeBoxesOverlapping(typename IGM::Box const& a, typename IGM::Box const& b, TFloatScalar tolerance) noexcept
+    {
+      if constexpr (EA::GEOMETRY_TYPE == GeometryType::Point)
+        return IGM::AreBoxesWithinDistance(a, b, tolerance);
+      else
+      {
+        (void)tolerance;
+        return IGM::AreBoxesOverlappingStrict(a, b);
+      }
+    }
+
+    static constexpr bool DoesCollisionEntityOverlapBox(EntityGeometry const& geom, typename IGM::Box const& box, TFloatScalar tolerance) noexcept
+    {
+      if constexpr (EA::GEOMETRY_TYPE == GeometryType::Point)
+        return IGM::IsPointWithinBoxDistanceAD(geom, box, tolerance);
+      else
+      {
+        (void)tolerance;
+        return IGM::AreBoxesOverlappingStrictAD(geom, box);
+      }
+    }
+
+    static constexpr bool AreCollisionEntitiesColliding(EntityGeometry const& a, EntityGeometry const& b, TFloatScalar tolerance) noexcept
+    {
+      if constexpr (EA::GEOMETRY_TYPE == GeometryType::Point)
+        return GA::ArePointsEqual(a, b, std::max(TFloatScalar(0), tolerance));
+      else
+        return GA::AreBoxesOverlappedStrict(a, b, tolerance);
+    }
+
+    static constexpr bool ShouldSplitCollisionA(FlatCollisionNode const& nodeA, FlatCollisionNode const& nodeB) noexcept
+    {
+      auto const extA = IGM::GetBoxExtentSum(nodeA.box);
+      auto const extB = IGM::GetBoxExtentSum(nodeB.box);
+      return extA > extB || (extA == extB && nodeA.subtreeEntityCount >= nodeB.subtreeEntityCount);
+    }
+
+    template<bool CANONICALIZE, bool SWAP_OUTPUT, typename TCollisionDetector>
+    static constexpr void EmitCollisionPair(EntityID idA, EntityID idB, TCollisionDetector const& detector, std::vector<std::pair<EntityID, EntityID>>& out) noexcept
+    {
+      if constexpr (SWAP_OUTPUT)
+        std::swap(idA, idB);
+
+      if constexpr (CANONICALIZE && std::totally_ordered<EntityID>)
+      {
+        if (idB < idA)
+          std::swap(idA, idB);
+      }
+
+      if constexpr (!std::is_same_v<TCollisionDetector, std::monostate>)
+      {
+        if (!detector(idA, idB))
+          return;
+      }
+
+      out.emplace_back(idA, idB);
+    }
+
+    // In-place binary binned-SAH bucketizer (modeled on StaticBVHLinearCore::BuildBVH)
+    static void SubdivideCollisionLeaf(FlatCollisionTree& flatTree, CollisionFlatIndex rootLeafIdx, EntityContainerView entities) noexcept
+    {
+      using IGMGeometry = typename IGM::Geometry;
+      struct BuildTask
+      {
+        CollisionFlatIndex nodeIdx;
+        int depth;
       };
 
-      auto nodePairToProceed = std::queue<std::array<NodeValueAndStatus, 2>>{};
-      nodePairToProceed.push(
-        {
-          NodeValueAndStatus{  leftNodeValue, false },
-          NodeValueAndStatus{ rightNodeValue, false }
-      });
-      while (!nodePairToProceed.empty())
+      auto const initialNodeCount = flatTree.nodes.size();
+      std::vector<BuildTask> buildStack;
+      buildStack.reserve(64);
+      buildStack.push_back({ rootLeafIdx, 0 });
+
+      while (!buildStack.empty())
       {
-        auto const parentNodePair = nodePairToProceed.front();
-        nodePairToProceed.pop();
+        auto const [nodeIdx, depth] = buildStack.back();
+        buildStack.pop_back();
 
-        // Check the current ascendant content
+        auto const begin = flatTree.nodes[nodeIdx].entityBegin;
+        auto const count = flatTree.nodes[nodeIdx].entityCount;
+        auto slice = std::span<CachedCollisionEntity>(flatTree.entities.data() + begin, static_cast<std::size_t>(count));
 
-        auto const& leftEntitiesInOrder = GetOrCreateEntitiesInOrder(Left, parentNodePair[Left].nodeValue, leftEntities);
-        auto const& rightEntitiesInOrder = GetOrCreateEntitiesInOrder(Right, parentNodePair[Right].nodeValue, rightEntities);
+        auto finalizeLeaf = [&]() noexcept {
+          auto box = IGM::BoxInvertedInit();
+          for (auto const& e : slice)
+            IGM::UniteInBoxAD(box, GetCachedCollisionGeometry(e, entities));
+          flatTree.nodes[nodeIdx].box = box;
+          flatTree.nodes[nodeIdx].subtreeEntityCount = count;
+        };
 
-        auto const rightEntityNo = rightEntitiesInOrder.size();
-        std::size_t iRightEntityBegin = 0;
-        for (auto const leftEntityID : leftEntitiesInOrder)
+        if (count <= COLLISION_BUCKET_THRESHOLD || depth >= COLLISION_MAX_MINI_BVH_DEPTH)
         {
-          auto const& leftEntityGeometry = EA::GetGeometry(leftEntities, leftEntityID);
-          for (; iRightEntityBegin < rightEntityNo; ++iRightEntityBegin)
+          finalizeLeaf();
+          continue;
+        }
+
+        typename IGM::Vector cMin, cMax;
+        cMin.fill(std::numeric_limits<IGMGeometry>::max());
+        cMax.fill(std::numeric_limits<IGMGeometry>::lowest());
+        for (auto const& e : slice)
+        {
+          auto const& geom = GetCachedCollisionGeometry(e, entities);
+          for (dim_t d = 0; d < GA::DIMENSION_NO; ++d)
           {
-            auto const& rightEntityGeometry = EA::GetGeometry(rightEntities, rightEntitiesInOrder[iRightEntityBegin]);
-            if constexpr (EA::GEOMETRY_TYPE == GeometryType::Point)
-            {
-              if (GA::GetPointC(rightEntityGeometry, 0) >= GA::GetPointC(leftEntityGeometry, 0))
-                break; // sweep and prune optimization
-            }
-            else if constexpr (EA::GEOMETRY_TYPE == GeometryType::Box)
-            {
-              if (GA::GetBoxMaxC(rightEntityGeometry, 0) >= GA::GetBoxMinC(leftEntityGeometry, 0))
-                break; // sweep and prune optimization
-            }
-            else
-            {
-              static_assert(false, "Unsupported geometry type for collision detection!");
-            }
+            auto const c = IGM::GetEntityCenterCAD(geom, d);
+            if (c < cMin[d])
+              cMin[d] = c;
+            if (c > cMax[d])
+              cMax[d] = c;
+          }
+        }
+
+        bool useLinearMetric = false;
+        if constexpr (GA::DIMENSION_NO == 3)
+        {
+          int nonDegenerateAxes = 0;
+          for (dim_t d = 0; d < 3; ++d)
+          {
+            auto const s = cMax[d] - cMin[d];
+            if (std::isfinite(s) && s > IGMGeometry(0))
+              ++nonDegenerateAxes;
+          }
+          useLinearMetric = (nonDegenerateAxes < 2);
+        }
+
+        dim_t bestAxis = 0;
+        IGMGeometry bestSplitPos = {};
+        IGMGeometry bestCost = std::numeric_limits<IGMGeometry>::max();
+        bool foundSplit = false;
+
+        auto const evaluateAxis = [&](dim_t axis) noexcept {
+          auto const axisSpan = cMax[axis] - cMin[axis];
+          auto const scaleRef = std::max<IGMGeometry>(IGMGeometry(1), std::abs(cMin[axis]) + std::abs(cMax[axis]));
+          if (!std::isfinite(axisSpan) || !(axisSpan > std::numeric_limits<IGMGeometry>::epsilon() * scaleRef))
+            return;
+
+          struct Bin
+          {
+            std::size_t count = 0;
+            typename IGM::Box bounds = IGM::BoxInvertedInit();
+          };
+          std::array<Bin, COLLISION_SAH_BIN_COUNT> bins{};
+
+          auto const invSpan = IGMGeometry(COLLISION_SAH_BIN_COUNT) / axisSpan;
+          for (auto const& e : slice)
+          {
+            auto const& geom = GetCachedCollisionGeometry(e, entities);
+            auto const c = IGM::GetEntityCenterCAD(geom, axis);
+            int binIdx = 0;
+            if (std::isfinite(c))
+              binIdx = std::clamp(static_cast<int>((c - cMin[axis]) * invSpan), 0, COLLISION_SAH_BIN_COUNT - 1);
+            ++bins[binIdx].count;
+            IGM::UniteInBoxAD(bins[binIdx].bounds, geom);
           }
 
-          for (std::size_t iRightEntity = iRightEntityBegin; iRightEntity < rightEntityNo; ++iRightEntity)
+          std::array<IGMGeometry, COLLISION_SAH_BIN_COUNT - 1> leftMetric{};
+          std::array<std::size_t, COLLISION_SAH_BIN_COUNT - 1> leftCount{};
           {
-            auto const rightEntityID = rightEntitiesInOrder[iRightEntity];
-
-            auto const& rightEntityGeometry = EA::GetGeometry(rightEntities, rightEntityID);
-            if constexpr (EA::GEOMETRY_TYPE == GeometryType::Point)
+            auto prefixBox = IGM::BoxInvertedInit();
+            std::size_t sum = 0;
+            for (int i = 0; i < COLLISION_SAH_BIN_COUNT - 1; ++i)
             {
-              if (GA::GetPointC(leftEntityGeometry, 0) < GA::GetPointC(rightEntityGeometry, 0))
-                break; // sweep and prune optimization
-
-              if (GA::ArePointEqual(leftEntityGeometry, rightEntityGeometry, tolerance))
-                if (!collisionDetector || (*collisionDetector)(leftEntityID, rightEntityID))
-                  collidedEntities.emplace_back(leftEntityID, rightEntityID);
-            }
-            else if constexpr (EA::GEOMETRY_TYPE == GeometryType::Box)
-            {
-              if (GA::GetBoxMaxC(leftEntityGeometry, 0) < GA::GetBoxMinC(rightEntityGeometry, 0))
-                break; // sweep and prune optimization
-
-              if (GA::AreBoxesOverlapped(leftEntityGeometry, rightEntityGeometry, false, false, tolerance))
-                if (!collisionDetector || (*collisionDetector)(leftEntityID, rightEntityID))
-                  collidedEntities.emplace_back(leftEntityID, rightEntityID);
-            }
-            else
-            {
-              static_assert(false, "Unsupported geometry type for collision detection!");
+              sum += bins[i].count;
+              leftCount[i] = sum;
+              if (bins[i].count > 0)
+                IGM::UniteInBoxAD(prefixBox, bins[i].bounds);
+              leftMetric[i] = sum > 0 ? IGM::GetBoxSplitCostMetric(prefixBox, useLinearMetric) : IGMGeometry(0);
             }
           }
-        }
+          {
+            auto suffixBox = IGM::BoxInvertedInit();
+            std::size_t sum = 0;
+            auto const binWidth = axisSpan / IGMGeometry(COLLISION_SAH_BIN_COUNT);
+            for (int i = COLLISION_SAH_BIN_COUNT - 1; i > 0; --i)
+            {
+              sum += bins[i].count;
+              if (bins[i].count > 0)
+                IGM::UniteInBoxAD(suffixBox, bins[i].bounds);
 
-        // Collect children
-        auto childNodes = std::array<std::vector<NodeValueAndStatus>, 2>{};
-        for (auto const sideID : { Left, Right })
+              auto const lCount = leftCount[i - 1];
+              if (lCount == 0 || sum == 0)
+                continue;
+
+              auto const cost = IGMGeometry(lCount) * leftMetric[i - 1] + IGMGeometry(sum) * IGM::GetBoxSplitCostMetric(suffixBox, useLinearMetric);
+              if (cost < bestCost)
+              {
+                bestCost = cost;
+                bestAxis = axis;
+                bestSplitPos = cMin[axis] + binWidth * IGMGeometry(i);
+                foundSplit = true;
+              }
+            }
+          }
+        };
+
+        if constexpr (GA::DIMENSION_NO <= 4)
         {
-          auto const& [nodeValue, isTraversed] = parentNodePair[sideID];
-          if (isTraversed)
-            continue;
-
-          auto const& childIDs = trees[sideID]->Core::GetNodeChildren(nodeValue);
-          childNodes[sideID].resize(childIDs.size());
-          std::transform(childIDs.begin(), childIDs.end(), childNodes[sideID].begin(), [&](NodeIDCR childNodeID) -> NodeValueAndStatus {
-            return { trees[sideID]->Core::GetNodeValue(childNodeID), false };
-          });
+          for (dim_t d = 0; d < GA::DIMENSION_NO; ++d)
+            evaluateAxis(d);
+        }
+        else
+        {
+          dim_t widestAxis = 0;
+          IGMGeometry widestSpan = IGMGeometry(-1);
+          for (dim_t d = 0; d < GA::DIMENSION_NO; ++d)
+          {
+            auto const s = cMax[d] - cMin[d];
+            if (std::isfinite(s) && s > widestSpan)
+            {
+              widestSpan = s;
+              widestAxis = d;
+            }
+          }
+          evaluateAxis(widestAxis);
         }
 
-        // Stop condition
-        if (childNodes[Left].empty() && childNodes[Right].empty())
+        if (!foundSplit)
+        {
+          finalizeLeaf();
+          continue;
+        }
+
+        auto const partIt = std::partition(slice.begin(), slice.end(), [&](CachedCollisionEntity const& e) noexcept {
+          return IGM::GetEntityCenterCAD(GetCachedCollisionGeometry(e, entities), bestAxis) < bestSplitPos;
+        });
+        auto const leftCount = static_cast<CollisionFlatIndex>(partIt - slice.begin());
+        if (leftCount == 0 || leftCount == count)
+        {
+          finalizeLeaf();
+          continue;
+        }
+
+        auto const rightCount = count - leftCount;
+        auto const childBegin = static_cast<CollisionFlatIndex>(flatTree.nodes.size());
+
+        flatTree.nodes[nodeIdx].childBegin = childBegin;
+        flatTree.nodes[nodeIdx].origChildCount = 2;
+        flatTree.nodes[nodeIdx].totalChildCount = 2;
+        flatTree.nodes[nodeIdx].entityCount = 0;
+        flatTree.nodes[nodeIdx].childrenMayOverlap = true;
+
+        FlatCollisionNode leftNode{};
+        leftNode.entityBegin = begin;
+        leftNode.entityCount = leftCount;
+        leftNode.subtreeEntityCount = leftCount;
+
+        FlatCollisionNode rightNode{};
+        rightNode.entityBegin = begin + leftCount;
+        rightNode.entityCount = rightCount;
+        rightNode.subtreeEntityCount = rightCount;
+
+        flatTree.nodes.push_back(leftNode);
+        flatTree.nodes.push_back(rightNode);
+
+        buildStack.push_back({ childBegin + 1, depth + 1 });
+        buildStack.push_back({ childBegin, depth + 1 });
+      }
+
+      auto const rollUpNode = [&](CollisionFlatIndex idx) noexcept {
+        auto& node = flatTree.nodes[idx];
+        if (node.totalChildCount == 0)
+          return;
+
+        auto mergedBox = IGM::BoxInvertedInit();
+        CollisionFlatIndex totalEntities = 0;
+        for (uint32_t c = 0; c < node.totalChildCount; ++c)
+        {
+          auto const& child = flatTree.nodes[node.childBegin + c];
+          if (child.subtreeEntityCount > 0)
+          {
+            IGM::UniteInBoxAD(mergedBox, child.box);
+            totalEntities += child.subtreeEntityCount;
+          }
+        }
+        node.box = mergedBox;
+        node.subtreeEntityCount = totalEntities;
+      };
+
+      for (std::size_t i = flatTree.nodes.size(); i-- > initialNodeCount;)
+        rollUpNode(static_cast<CollisionFlatIndex>(i));
+      rollUpNode(rootLeafIdx);
+    }
+
+    template<typename TExecMode>
+    static FlatCollisionTree BuildFlatCollisionTree(
+      OrthoTreeQueryBase const& tree, EntityContainerView entities, TFloatScalar tolerance, [[maybe_unused]] TExecMode execMode) noexcept
+    {
+      FlatCollisionTree flatTree;
+      auto const sourceNodeCount = tree.Core::GetNodeCount();
+      if (sourceNodeCount == 0 || entities.empty())
+        return flatTree;
+
+      bool const origChildrenMayOverlap = Core::AreChildNodesOverlapping() || (EA::GEOMETRY_TYPE == GeometryType::Point && tolerance > TFloatScalar(0));
+      flatTree.nodes.reserve(sourceNodeCount + sourceNodeCount / 4 + 1);
+
+      struct LeafPackTask
+      {
+        CollisionFlatIndex flatNodeIdx;
+        NodeValue sourceNode;
+        CollisionFlatIndex entityBegin;
+        CollisionFlatIndex entityCount;
+      };
+
+      struct BfsItem
+      {
+        CollisionFlatIndex flatIdx;
+        NodeValue srcNode;
+      };
+
+      std::vector<LeafPackTask> leafPacks;
+      leafPacks.reserve(sourceNodeCount);
+
+      std::vector<BfsItem> bfsQueue;
+      bfsQueue.reserve(sourceNodeCount);
+
+      flatTree.nodes.emplace_back();
+      bfsQueue.push_back({ 0, tree.Core::GetRootNodeValue() });
+
+      CollisionFlatIndex totalEntityCount = 0;
+
+      for (std::size_t qIdx = 0; qIdx < bfsQueue.size(); ++qIdx)
+      {
+        auto const flatIdx = bfsQueue[qIdx].flatIdx;
+        auto const srcNode = bfsQueue[qIdx].srcNode;
+        auto const& srcChildren = tree.Core::GetNodeChildren(srcNode);
+        auto const& srcEntities = tree.Core::GetNodeEntities(srcNode);
+
+        auto const origChildCount = static_cast<uint32_t>(srcChildren.size());
+        auto const ownEntityCount = static_cast<CollisionFlatIndex>(srcEntities.size());
+
+        if (origChildCount == 0)
+        {
+          if (ownEntityCount > 0)
+          {
+            auto const eBegin = totalEntityCount;
+            totalEntityCount += ownEntityCount;
+            flatTree.nodes[flatIdx].entityBegin = eBegin;
+            flatTree.nodes[flatIdx].entityCount = ownEntityCount;
+            flatTree.nodes[flatIdx].subtreeEntityCount = ownEntityCount;
+            leafPacks.push_back({ flatIdx, srcNode, eBegin, ownEntityCount });
+          }
+        }
+        else
+        {
+          auto const childBegin = static_cast<CollisionFlatIndex>(flatTree.nodes.size());
+          bool const hasOwnEntities = ownEntityCount > 0;
+          uint32_t const totalChildCount = origChildCount + (hasOwnEntities ? 1u : 0u);
+
+          flatTree.nodes[flatIdx].childBegin = childBegin;
+          flatTree.nodes[flatIdx].origChildCount = origChildCount;
+          flatTree.nodes[flatIdx].totalChildCount = totalChildCount;
+          flatTree.nodes[flatIdx].childrenMayOverlap = origChildrenMayOverlap;
+
+          for (NodeIDCR childID : srcChildren)
+          {
+            auto const childFlatIdx = static_cast<CollisionFlatIndex>(flatTree.nodes.size());
+            flatTree.nodes.emplace_back();
+            bfsQueue.push_back({ childFlatIdx, tree.Core::GetNodeValue(childID) });
+          }
+
+          if (hasOwnEntities)
+          {
+            auto const ownIdx = static_cast<CollisionFlatIndex>(flatTree.nodes.size());
+            auto const eBegin = totalEntityCount;
+            totalEntityCount += ownEntityCount;
+
+            FlatCollisionNode ownLeaf{};
+            ownLeaf.entityBegin = eBegin;
+            ownLeaf.entityCount = ownEntityCount;
+            ownLeaf.subtreeEntityCount = ownEntityCount;
+            flatTree.nodes.push_back(ownLeaf);
+            leafPacks.push_back({ ownIdx, srcNode, eBegin, ownEntityCount });
+          }
+        }
+      }
+
+      if (totalEntityCount == 0)
+        return flatTree;
+
+      flatTree.entities.resize(static_cast<std::size_t>(totalEntityCount));
+
+      auto const packLeaf = [&](LeafPackTask const& task) noexcept {
+        auto const& srcEntities = tree.Core::GetNodeEntities(task.sourceNode);
+        auto leafBox = IGM::BoxInvertedInit();
+        auto writePos = static_cast<std::size_t>(task.entityBegin);
+        for (auto const eid : srcEntities)
+        {
+          auto const ce = MakeCachedCollisionEntity(entities, eid);
+          IGM::UniteInBoxAD(leafBox, GetCachedCollisionGeometry(ce, entities));
+          flatTree.entities[writePos++] = ce;
+        }
+        flatTree.nodes[task.flatNodeIdx].box = leafBox;
+      };
+
+#ifdef __cpp_lib_execution
+      if constexpr (std::is_same_v<TExecMode, ExecutionTags::Parallel>)
+      {
+        if (totalEntityCount >= COLLISION_PARALLEL_PACK_MIN_ENTITIES && leafPacks.size() >= 8)
+        {
+          EXEC_POL_DEF(eppack);
+          std::for_each(EXEC_POL_ADD(eppack) leafPacks.begin(), leafPacks.end(), packLeaf);
+        }
+        else
+        {
+          for (auto const& task : leafPacks)
+            packLeaf(task);
+        }
+      }
+      else
+#endif
+      {
+        for (auto const& task : leafPacks)
+          packLeaf(task);
+      }
+
+      auto const initialNodeCount = flatTree.nodes.size();
+      for (auto const& task : leafPacks)
+      {
+        if (task.entityCount > COLLISION_BUCKET_THRESHOLD)
+          SubdivideCollisionLeaf(flatTree, task.flatNodeIdx, entities);
+      }
+
+      for (std::size_t i = initialNodeCount; i-- > 0;)
+      {
+        auto& node = flatTree.nodes[i];
+        if (node.totalChildCount == 0)
           continue;
 
-        // Add parent if it has any element
-        for (auto const sideID : { Left, Right })
-          if (!trees[sideID]->IsNodeEntitiesEmpty(parentNodePair[sideID].nodeValue))
-            childNodes[sideID].push_back({ parentNodePair[sideID].nodeValue, true });
-
-
-        // Cartesian product of childNodes left and right
-        for (auto const& leftChildNode : childNodes[Left])
-          for (auto const& rightChildNode : childNodes[Right])
-            if (!(leftChildNode.nodeValue == parentNodePair[Left].nodeValue && rightChildNode.nodeValue == parentNodePair[Right].nodeValue))
-              if (IGM::AreBoxesOverlappingByMinPoint(
-                    trees[Left]->GetNodeMinPoint(leftChildNode.nodeValue),
-                    trees[Left]->GetNodeSize(leftChildNode.nodeValue),
-                    trees[Right]->GetNodeMinPoint(rightChildNode.nodeValue),
-                    trees[Right]->GetNodeSize(rightChildNode.nodeValue),
-                    tolerance))
-                nodePairToProceed.emplace(std::array{ leftChildNode, rightChildNode });
+        auto mergedBox = IGM::BoxInvertedInit();
+        CollisionFlatIndex subCount = 0;
+        for (uint32_t c = 0; c < node.totalChildCount; ++c)
+        {
+          auto const& child = flatTree.nodes[node.childBegin + c];
+          if (child.subtreeEntityCount > 0)
+          {
+            IGM::UniteInBoxAD(mergedBox, child.box);
+            subCount += child.subtreeEntityCount;
+          }
+        }
+        node.box = mergedBox;
+        node.subtreeEntityCount = subCount;
       }
+
+      return flatTree;
+    }
+
+    template<typename TCollisionDetector>
+    static void TestCollisionLeafSelf(
+      std::span<CachedCollisionEntity const> slice,
+      EntityContainerView entities,
+      TFloatScalar tolerance,
+      TCollisionDetector const& detector,
+      std::vector<std::pair<EntityID, EntityID>>& out,
+      std::size_t iBegin = 0,
+      std::size_t iEnd = std::numeric_limits<std::size_t>::max()) noexcept
+    {
+      auto const n = slice.size();
+      auto const end = std::min(iEnd, n);
+      for (std::size_t i = iBegin; i < end; ++i)
+      {
+        auto const& gA = GetCachedCollisionGeometry(slice[i], entities);
+        auto const idA = slice[i].id;
+        for (std::size_t j = i + 1; j < n; ++j)
+        {
+          if (AreCollisionEntitiesColliding(gA, GetCachedCollisionGeometry(slice[j], entities), tolerance))
+            EmitCollisionPair<true, false>(idA, slice[j].id, detector, out);
+        }
+      }
+    }
+
+    template<typename TItem>
+    static constexpr EntityID GetCollisionItemID(TItem const& item) noexcept
+    {
+      if constexpr (std::is_same_v<TItem, EntityID>)
+        return item;
+      else
+        return item.id;
+    }
+
+    template<typename TItem>
+    static constexpr EntityGeometry const& GetCollisionItemGeometry(TItem const& item, EntityContainerView entities) noexcept
+    {
+      if constexpr (std::is_same_v<TItem, EntityID>)
+        return EA::GetGeometry(entities, item);
+      else
+        return GetCachedCollisionGeometry(item, entities);
+    }
+
+    template<typename TItem>
+    static constexpr CachedCollisionEntity ToCachedCollisionEntity(TItem const& item, EntityContainerView entities) noexcept
+    {
+      if constexpr (std::is_same_v<TItem, EntityID>)
+        return MakeCachedCollisionEntity(entities, item);
+      else
+        return item;
+    }
+
+    template<bool CANONICALIZE, bool SWAP_OUTPUT, typename TItemA, typename TItemB, typename TCollisionDetector>
+    static void TestCollisionLeafCross(
+      std::span<TItemA const> sliceA,
+      typename IGM::Box const& boxA,
+      EntityContainerView entitiesA,
+      std::span<TItemB const> sliceB,
+      typename IGM::Box const& boxB,
+      EntityContainerView entitiesB,
+      TFloatScalar tolerance,
+      TCollisionDetector const& detector,
+      std::vector<std::pair<EntityID, EntityID>>& out) noexcept
+    {
+      auto const nA = sliceA.size();
+      auto const nB = sliceB.size();
+      if (nA == 0 || nB == 0)
+        return;
+
+      if (nA > nB)
+      {
+        TestCollisionLeafCross<CANONICALIZE, !SWAP_OUTPUT>(sliceB, boxB, entitiesB, sliceA, boxA, entitiesA, tolerance, detector, out);
+        return;
+      }
+
+      if (nA * nB <= 32 || nA > COLLISION_BUCKET_THRESHOLD)
+      {
+        for (auto const& a : sliceA)
+        {
+          auto const& gA = GetCollisionItemGeometry(a, entitiesA);
+          if (nB > 4 && !DoesCollisionEntityOverlapBox(gA, boxB, tolerance))
+            continue;
+
+          auto const idA = GetCollisionItemID(a);
+          for (auto const& b : sliceB)
+          {
+            if (AreCollisionEntitiesColliding(gA, GetCollisionItemGeometry(b, entitiesB), tolerance))
+              EmitCollisionPair<CANONICALIZE, SWAP_OUTPUT>(idA, GetCollisionItemID(b), detector, out);
+          }
+        }
+        return;
+      }
+
+      std::array<CachedCollisionEntity, COLLISION_BUCKET_THRESHOLD> filtA;
+      std::size_t countA = 0;
+      auto tightA = IGM::BoxInvertedInit();
+
+      for (auto const& a : sliceA)
+      {
+        auto const& gA = GetCollisionItemGeometry(a, entitiesA);
+        if (DoesCollisionEntityOverlapBox(gA, boxB, tolerance))
+        {
+          filtA[countA++] = ToCachedCollisionEntity(a, entitiesA);
+          IGM::UniteInBoxAD(tightA, gA);
+        }
+      }
+
+      if (countA == 0)
+        return;
+
+      if (countA == 1)
+      {
+        auto const& gA = GetCachedCollisionGeometry(filtA[0], entitiesA);
+        auto const idA = filtA[0].id;
+        for (auto const& b : sliceB)
+        {
+          if (AreCollisionEntitiesColliding(gA, GetCollisionItemGeometry(b, entitiesB), tolerance))
+            EmitCollisionPair<CANONICALIZE, SWAP_OUTPUT>(idA, GetCollisionItemID(b), detector, out);
+        }
+        return;
+      }
+
+      for (auto const& b : sliceB)
+      {
+        auto const& gB = GetCollisionItemGeometry(b, entitiesB);
+        if (!DoesCollisionEntityOverlapBox(gB, tightA, tolerance))
+          continue;
+
+        auto const idB = GetCollisionItemID(b);
+        for (std::size_t i = 0; i < countA; ++i)
+        {
+          if (AreCollisionEntitiesColliding(GetCachedCollisionGeometry(filtA[i], entitiesA), gB, tolerance))
+            EmitCollisionPair<CANONICALIZE, SWAP_OUTPUT>(filtA[i].id, idB, detector, out);
+        }
+      }
+    }
+
+    template<bool CANONICALIZE, bool SWAP_OUTPUT, typename TCollisionDetector>
+    static void CollidePairFlat(
+      FlatCollisionTree const& treeA,
+      EntityContainerView entitiesA,
+      FlatCollisionTree const& treeB,
+      EntityContainerView entitiesB,
+      CollisionFlatIndex rootA,
+      CollisionFlatIndex rootB,
+      TFloatScalar tolerance,
+      TCollisionDetector const& detector,
+      std::vector<CollisionPairFrame>& pairStack,
+      std::vector<std::pair<EntityID, EntityID>>& out) noexcept
+    {
+      auto const& startA = treeA.nodes[rootA];
+      auto const& startB = treeB.nodes[rootB];
+      if (startA.subtreeEntityCount == 0 || startB.subtreeEntityCount == 0 || !AreCollisionNodeBoxesOverlapping(startA.box, startB.box, tolerance))
+        return;
+
+      auto const stackBase = pairStack.size();
+      pairStack.push_back({ rootA, rootB });
+
+      while (pairStack.size() > stackBase)
+      {
+        auto const [idxA, idxB] = pairStack.back();
+        pairStack.pop_back();
+
+        auto const& nodeA = treeA.nodes[idxA];
+        auto const& nodeB = treeB.nodes[idxB];
+        bool const leafA = (nodeA.totalChildCount == 0);
+        bool const leafB = (nodeB.totalChildCount == 0);
+
+        if (leafA && leafB)
+        {
+          TestCollisionLeafCross<CANONICALIZE, SWAP_OUTPUT>(
+            treeA.GetSlice(nodeA), nodeA.box, entitiesA, treeB.GetSlice(nodeB), nodeB.box, entitiesB, tolerance, detector, out);
+        }
+        else if (!leafA && (leafB || ShouldSplitCollisionA(nodeA, nodeB)))
+        {
+          for (uint32_t c = 0; c < nodeA.totalChildCount; ++c)
+          {
+            auto const cIdx = nodeA.childBegin + c;
+            auto const& childA = treeA.nodes[cIdx];
+            if (childA.subtreeEntityCount > 0 && AreCollisionNodeBoxesOverlapping(childA.box, nodeB.box, tolerance))
+              pairStack.push_back({ cIdx, idxB });
+          }
+        }
+        else
+        {
+          for (uint32_t c = 0; c < nodeB.totalChildCount; ++c)
+          {
+            auto const cIdx = nodeB.childBegin + c;
+            auto const& childB = treeB.nodes[cIdx];
+            if (childB.subtreeEntityCount > 0 && AreCollisionNodeBoxesOverlapping(nodeA.box, childB.box, tolerance))
+              pairStack.push_back({ idxA, cIdx });
+          }
+        }
+      }
+    }
+
+    template<typename TCollisionDetector>
+    static void CollideSelfFlat(
+      FlatCollisionTree const& tree,
+      EntityContainerView entities,
+      CollisionFlatIndex rootIdx,
+      TFloatScalar tolerance,
+      TCollisionDetector const& detector,
+      std::vector<CollisionFlatIndex>& selfStack,
+      std::vector<CollisionPairFrame>& pairStack,
+      std::vector<std::pair<EntityID, EntityID>>& out) noexcept
+    {
+      auto const stackBase = selfStack.size();
+      selfStack.push_back(rootIdx);
+
+      while (selfStack.size() > stackBase)
+      {
+        auto const idx = selfStack.back();
+        selfStack.pop_back();
+
+        auto const& node = tree.nodes[idx];
+        if (node.subtreeEntityCount <= 1)
+          continue;
+
+        if (node.totalChildCount == 0)
+        {
+          TestCollisionLeafSelf(tree.GetSlice(node), entities, tolerance, detector, out);
+          continue;
+        }
+
+        if (node.totalChildCount > node.origChildCount)
+        {
+          auto const ownIdx = node.childBegin + node.origChildCount;
+          auto const& ownNode = tree.nodes[ownIdx];
+          if (ownNode.subtreeEntityCount > 0)
+          {
+            for (uint32_t i = 0; i < node.origChildCount; ++i)
+            {
+              auto const cIdx = node.childBegin + i;
+              auto const& cNode = tree.nodes[cIdx];
+              if (cNode.subtreeEntityCount > 0 && AreCollisionNodeBoxesOverlapping(ownNode.box, cNode.box, tolerance))
+                CollidePairFlat<true, false>(tree, entities, tree, entities, ownIdx, cIdx, tolerance, detector, pairStack, out);
+            }
+          }
+        }
+
+        if (node.childrenMayOverlap)
+        {
+          for (uint32_t i = 0; i < node.origChildCount; ++i)
+          {
+            auto const c1 = node.childBegin + i;
+            auto const& n1 = tree.nodes[c1];
+            if (n1.subtreeEntityCount == 0)
+              continue;
+
+            for (uint32_t j = i + 1; j < node.origChildCount; ++j)
+            {
+              auto const c2 = node.childBegin + j;
+              auto const& n2 = tree.nodes[c2];
+              if (n2.subtreeEntityCount > 0 && AreCollisionNodeBoxesOverlapping(n1.box, n2.box, tolerance))
+                CollidePairFlat<true, false>(tree, entities, tree, entities, c1, c2, tolerance, detector, pairStack, out);
+            }
+          }
+        }
+
+        for (uint32_t c = 0; c < node.totalChildCount; ++c)
+        {
+          auto const cIdx = node.childBegin + c;
+          if (tree.nodes[cIdx].subtreeEntityCount > 1)
+            selfStack.push_back(cIdx);
+        }
+      }
+    }
+
+    template<bool SWAP_OUTPUT, typename TCollisionDetector>
+    static void CollideFlatVsOriginal(
+      LazyCollisionCache const& flatCache,
+      CollisionFlatIndex rootFlatIdx,
+      EntityContainerView flatEntities,
+      OrthoTreeQueryBase const& origTree,
+      LazyCollisionCache& origCache,
+      NodeValue rootOrigNode,
+      typename IGM::Box const& rootOrigBox,
+      EntityContainerView origEntities,
+      TFloatScalar tolerance,
+      TCollisionDetector const& detector,
+      std::vector<CollisionFlatOrigFrame>& flatOrigStack,
+      std::vector<CollisionPairFrame>& pairStack,
+      std::vector<std::pair<EntityID, EntityID>>& out) noexcept
+    {
+      auto const& startFlat = flatCache.flat.nodes[rootFlatIdx];
+      if (startFlat.subtreeEntityCount == 0 || !AreCollisionNodeBoxesOverlapping(startFlat.box, rootOrigBox, tolerance))
+        return;
+
+      auto const stackBase = flatOrigStack.size();
+      flatOrigStack.push_back({ rootFlatIdx, rootOrigNode, rootOrigBox });
+
+      while (flatOrigStack.size() > stackBase)
+      {
+        auto const [fIdx, oNode, oBox] = flatOrigStack.back();
+        flatOrigStack.pop_back();
+
+        auto const& fNode = flatCache.flat.nodes[fIdx];
+        auto const& oChildren = origTree.Core::GetNodeChildren(oNode);
+        bool const fLeaf = (fNode.totalChildCount == 0);
+        bool const oLeaf = oChildren.empty();
+
+        if (fLeaf && oLeaf)
+        {
+          auto const& oEntities = origTree.Core::GetNodeEntities(oNode);
+          if (!oEntities.empty())
+          {
+            if (fNode.entityCount <= COLLISION_BUCKET_THRESHOLD || oEntities.size() <= COLLISION_BUCKET_THRESHOLD)
+            {
+              TestCollisionLeafCross<false, SWAP_OUTPUT>(
+                flatCache.flat.GetSlice(fNode),
+                fNode.box,
+                flatEntities,
+                std::span<EntityID const>(oEntities.data(), oEntities.size()),
+                oBox,
+                origEntities,
+                tolerance,
+                detector,
+                out);
+            }
+            else
+            {
+              auto const oFlatIdx = origCache.GetOrBuild(origTree, oNode, origEntities);
+              CollidePairFlat<false, SWAP_OUTPUT>(
+                flatCache.flat, flatEntities, origCache.flat, origEntities, fIdx, oFlatIdx, tolerance, detector, pairStack, out);
+            }
+          }
+        }
+        else if (!fLeaf && (oLeaf || IGM::GetBoxExtentSum(fNode.box) >= IGM::GetBoxExtentSum(oBox)))
+        {
+          for (uint32_t c = 0; c < fNode.totalChildCount; ++c)
+          {
+            auto const cIdx = fNode.childBegin + c;
+            auto const& childF = flatCache.flat.nodes[cIdx];
+            if (childF.subtreeEntityCount > 0 && AreCollisionNodeBoxesOverlapping(childF.box, oBox, tolerance))
+              flatOrigStack.push_back({ cIdx, oNode, oBox });
+          }
+        }
+        else
+        {
+          auto const& oEntities = origTree.Core::GetNodeEntities(oNode);
+          if (!oEntities.empty())
+          {
+            if (fLeaf && (fNode.entityCount <= COLLISION_BUCKET_THRESHOLD || oEntities.size() <= COLLISION_BUCKET_THRESHOLD))
+            {
+              TestCollisionLeafCross<false, SWAP_OUTPUT>(
+                flatCache.flat.GetSlice(fNode),
+                fNode.box,
+                flatEntities,
+                std::span<EntityID const>(oEntities.data(), oEntities.size()),
+                oBox,
+                origEntities,
+                tolerance,
+                detector,
+                out);
+            }
+            else
+            {
+              auto const oFlatIdx = origCache.GetOrBuild(origTree, oNode, origEntities);
+              CollidePairFlat<false, SWAP_OUTPUT>(
+                flatCache.flat, flatEntities, origCache.flat, origEntities, fIdx, oFlatIdx, tolerance, detector, pairStack, out);
+            }
+          }
+
+          for (NodeIDCR childID : oChildren)
+          {
+            auto const childVal = origTree.Core::GetNodeValue(childID);
+            auto const childBox = origTree.Core::GetNodeBox(childVal);
+            if (AreCollisionNodeBoxesOverlapping(fNode.box, childBox, tolerance))
+              flatOrigStack.push_back({ fIdx, childVal, childBox });
+          }
+        }
+      }
+    }
+
+    template<typename TCollisionDetector>
+    static std::vector<std::pair<EntityID, EntityID>> CollideCrossLazy(
+      OrthoTreeQueryBase const& leftTree,
+      EntityContainerView leftEntities,
+      OrthoTreeQueryBase const& rightTree,
+      EntityContainerView rightEntities,
+      TFloatScalar tolerance,
+      TCollisionDetector const& detector) noexcept
+    {
+      std::vector<std::pair<EntityID, EntityID>> collidedEntities;
+      if (leftTree.Core::GetNodeCount() == 0 || rightTree.Core::GetNodeCount() == 0 || leftEntities.empty() || rightEntities.empty())
+        return collidedEntities;
+
+      auto const rootL = leftTree.Core::GetRootNodeValue();
+      auto const rootR = rightTree.Core::GetRootNodeValue();
+      auto const rootBoxL = GetCollisionRootBoxSafe(leftTree, rootL);
+      auto const rootBoxR = GetCollisionRootBoxSafe(rightTree, rootR);
+      if (!AreCollisionNodeBoxesOverlapping(rootBoxL, rootBoxR, tolerance))
+        return collidedEntities;
+
+      collidedEntities.reserve(std::max<std::size_t>(64, std::min(leftEntities.size(), rightEntities.size()) / 10));
+
+      LazyCollisionCache cacheL;
+      LazyCollisionCache cacheR;
+
+      struct OrigPairFrame
+      {
+        NodeValue nodeL;
+        typename IGM::Box boxL;
+        NodeValue nodeR;
+        typename IGM::Box boxR;
+      };
+
+      std::vector<OrigPairFrame> stack;
+      stack.reserve(128);
+      stack.push_back({ rootL, rootBoxL, rootR, rootBoxR });
+
+      std::vector<CollisionFlatOrigFrame> flatOrigStack;
+      flatOrigStack.reserve(64);
+
+      std::vector<CollisionPairFrame> pairStack;
+      pairStack.reserve(128);
+
+      while (!stack.empty())
+      {
+        auto const [nodeL, boxL, nodeR, boxR] = stack.back();
+        stack.pop_back();
+
+        auto const& childrenL = leftTree.Core::GetNodeChildren(nodeL);
+        auto const& childrenR = rightTree.Core::GetNodeChildren(nodeR);
+        bool const leafL = childrenL.empty();
+        bool const leafR = childrenR.empty();
+
+        if (leafL && leafR)
+        {
+          auto const& eL = leftTree.Core::GetNodeEntities(nodeL);
+          auto const& eR = rightTree.Core::GetNodeEntities(nodeR);
+          if (!eL.empty() && !eR.empty())
+          {
+            if (eL.size() <= COLLISION_BUCKET_THRESHOLD || eR.size() <= COLLISION_BUCKET_THRESHOLD)
+            {
+              TestCollisionLeafCross<false, false>(
+                std::span<EntityID const>(eL.data(), eL.size()),
+                boxL,
+                leftEntities,
+                std::span<EntityID const>(eR.data(), eR.size()),
+                boxR,
+                rightEntities,
+                tolerance,
+                detector,
+                collidedEntities);
+            }
+            else
+            {
+              auto const flatL = cacheL.GetOrBuild(leftTree, nodeL, leftEntities);
+              auto const flatR = cacheR.GetOrBuild(rightTree, nodeR, rightEntities);
+              CollidePairFlat<false, false>(
+                cacheL.flat, leftEntities, cacheR.flat, rightEntities, flatL, flatR, tolerance, detector, pairStack, collidedEntities);
+            }
+          }
+        }
+        else if (!leafL && (leafR || IGM::GetBoxExtentSum(boxL) >= IGM::GetBoxExtentSum(boxR)))
+        {
+          if (!leftTree.Core::IsNodeEntitiesEmpty(nodeL))
+          {
+            auto const flatL = cacheL.GetOrBuild(leftTree, nodeL, leftEntities);
+            CollideFlatVsOriginal<false>(
+              cacheL, flatL, leftEntities, rightTree, cacheR, nodeR, boxR, rightEntities, tolerance, detector, flatOrigStack, pairStack, collidedEntities);
+          }
+
+          for (NodeIDCR childID : childrenL)
+          {
+            auto const childVal = leftTree.Core::GetNodeValue(childID);
+            auto const childBox = leftTree.Core::GetNodeBox(childVal);
+            if (AreCollisionNodeBoxesOverlapping(childBox, boxR, tolerance))
+              stack.push_back({ childVal, childBox, nodeR, boxR });
+          }
+        }
+        else
+        {
+          if (!rightTree.Core::IsNodeEntitiesEmpty(nodeR))
+          {
+            auto const flatR = cacheR.GetOrBuild(rightTree, nodeR, rightEntities);
+            CollideFlatVsOriginal<true>(
+              cacheR, flatR, rightEntities, leftTree, cacheL, nodeL, boxL, leftEntities, tolerance, detector, flatOrigStack, pairStack, collidedEntities);
+          }
+
+          for (NodeIDCR childID : childrenR)
+          {
+            auto const childVal = rightTree.Core::GetNodeValue(childID);
+            auto const childBox = rightTree.Core::GetNodeBox(childVal);
+            if (AreCollisionNodeBoxesOverlapping(boxL, childBox, tolerance))
+              stack.push_back({ nodeL, boxL, childVal, childBox });
+          }
+        }
+      }
+
+      return collidedEntities;
+    }
+
+#ifdef __cpp_lib_execution
+    template<typename TExecMode, typename TWorkExecutor>
+    static std::vector<std::pair<EntityID, EntityID>> ExecuteCollisionTasksParallel(
+      std::vector<CollisionWorkItem> const& readyTasks, TWorkExecutor const& executeWorkItem, [[maybe_unused]] TExecMode execMode) noexcept
+    {
+      std::vector<std::pair<EntityID, EntityID>> collidedEntities;
+      if (readyTasks.empty())
+        return collidedEntities;
+
+      if (readyTasks.size() == 1)
+      {
+        executeWorkItem(readyTasks[0], collidedEntities);
+        return collidedEntities;
+      }
+
+      struct TaskState
+      {
+        CollisionWorkItem work;
+        std::vector<std::pair<EntityID, EntityID>> hits;
+      };
+
+      std::vector<TaskState> tasks(readyTasks.size());
+      for (std::size_t i = 0; i < readyTasks.size(); ++i)
+        tasks[i].work = readyTasks[i];
+
+      EXEC_POL_DEF(epcd);
+      std::for_each(EXEC_POL_ADD(epcd) tasks.begin(), tasks.end(), [&](TaskState& task) noexcept { executeWorkItem(task.work, task.hits); });
+
+      std::size_t totalHits = 0;
+      for (auto const& task : tasks)
+        totalHits += task.hits.size();
+
+      collidedEntities.reserve(totalHits);
+      for (auto const& task : tasks)
+        collidedEntities.insert(collidedEntities.end(), task.hits.begin(), task.hits.end());
+
+      return collidedEntities;
+    }
+
+    static std::vector<CollisionWorkItem> BuildCollisionFrontier(
+      FlatCollisionTree const& treeA, FlatCollisionTree const& treeB, bool isSelfMode, TFloatScalar tolerance, std::size_t targetTasks) noexcept
+    {
+      std::priority_queue<CollisionWorkItem> splittable;
+      std::vector<CollisionWorkItem> readyTasks;
+      readyTasks.reserve(targetTasks * 2);
+
+      auto const enqueueSelf = [&](CollisionFlatIndex idx) noexcept {
+        auto const& n = treeA.nodes[idx];
+        if (n.subtreeEntityCount <= 1)
+          return;
+        if (n.totalChildCount == 0 && n.entityCount < COLLISION_LARGE_LEAF_CHUNK_SIZE * 2)
+          readyTasks.push_back({ CollisionWorkKind::SelfNode, idx, 0, 0, static_cast<uint64_t>(n.subtreeEntityCount) });
+        else
+          splittable.push({ CollisionWorkKind::SelfNode, idx, 0, 0, static_cast<uint64_t>(n.subtreeEntityCount) });
+      };
+
+      auto const enqueuePair = [&](CollisionFlatIndex idxA, CollisionFlatIndex idxB) noexcept {
+        auto const& nA = treeA.nodes[idxA];
+        auto const& nB = treeB.nodes[idxB];
+        if (nA.subtreeEntityCount == 0 || nB.subtreeEntityCount == 0 || !AreCollisionNodeBoxesOverlapping(nA.box, nB.box, tolerance))
+          return;
+
+        auto const w = static_cast<uint64_t>(nA.subtreeEntityCount) + static_cast<uint64_t>(nB.subtreeEntityCount);
+        if (nA.totalChildCount == 0 && nB.totalChildCount == 0)
+          readyTasks.push_back({ CollisionWorkKind::PairNodes, idxA, idxB, 0, w });
+        else
+          splittable.push({ CollisionWorkKind::PairNodes, idxA, idxB, 0, w });
+      };
+
+      if (isSelfMode)
+        enqueueSelf(0);
+      else
+        enqueuePair(0, 0);
+
+      while (!splittable.empty() && (splittable.size() + readyTasks.size()) < targetTasks)
+      {
+        auto const item = splittable.top();
+        splittable.pop();
+
+        if (item.kind == CollisionWorkKind::SelfNode)
+        {
+          auto const& node = treeA.nodes[item.idxA];
+          if (node.totalChildCount == 0)
+          {
+            for (CollisionFlatIndex b = 0; b < node.entityCount; b += static_cast<CollisionFlatIndex>(COLLISION_LARGE_LEAF_CHUNK_SIZE))
+            {
+              auto const e = std::min<CollisionFlatIndex>(node.entityCount, b + static_cast<CollisionFlatIndex>(COLLISION_LARGE_LEAF_CHUNK_SIZE));
+              readyTasks.push_back({ CollisionWorkKind::LeafSelfChunk, item.idxA, b, e, static_cast<uint64_t>(e - b) });
+            }
+          }
+          else
+          {
+            for (uint32_t c = 0; c < node.totalChildCount; ++c)
+              enqueueSelf(node.childBegin + c);
+
+            if (node.totalChildCount > node.origChildCount)
+            {
+              auto const ownIdx = node.childBegin + node.origChildCount;
+              for (uint32_t i = 0; i < node.origChildCount; ++i)
+                enqueuePair(ownIdx, node.childBegin + i);
+            }
+
+            if (node.childrenMayOverlap)
+            {
+              for (uint32_t i = 0; i < node.origChildCount; ++i)
+                for (uint32_t j = i + 1; j < node.origChildCount; ++j)
+                  enqueuePair(node.childBegin + i, node.childBegin + j);
+            }
+          }
+        }
+        else
+        {
+          auto const& nodeA = treeA.nodes[item.idxA];
+          auto const& nodeB = treeB.nodes[item.idxB];
+          bool const leafA = (nodeA.totalChildCount == 0);
+          bool const leafB = (nodeB.totalChildCount == 0);
+
+          if (!leafA && (leafB || ShouldSplitCollisionA(nodeA, nodeB)))
+          {
+            for (uint32_t c = 0; c < nodeA.totalChildCount; ++c)
+              enqueuePair(nodeA.childBegin + c, item.idxB);
+          }
+          else
+          {
+            for (uint32_t c = 0; c < nodeB.totalChildCount; ++c)
+              enqueuePair(item.idxA, nodeB.childBegin + c);
+          }
+        }
+      }
+
+      while (!splittable.empty())
+      {
+        readyTasks.push_back(splittable.top());
+        splittable.pop();
+      }
+
+      return readyTasks;
+    }
+#endif
+
+    template<typename TExecMode, typename TCollisionDetector>
+    static std::vector<std::pair<EntityID, EntityID>> CollideSelfImpl(
+      OrthoTreeQueryBase const& tree,
+      EntityContainerView entities,
+      TFloatScalar tolerance,
+      TCollisionDetector const& detector,
+      [[maybe_unused]] TExecMode execMode) noexcept
+    {
+      if (tree.Core::GetNodeCount() == 0 || entities.size() <= 1)
+        return {};
+
+      auto const flatTree = BuildFlatCollisionTree(tree, entities, tolerance, execMode);
+      if (flatTree.nodes.empty() || flatTree.nodes[0].subtreeEntityCount <= 1)
+        return {};
+
+#ifdef __cpp_lib_execution
+      if constexpr (std::is_same_v<TExecMode, ExecutionTags::Parallel>)
+      {
+        auto const hwThreads = std::thread::hardware_concurrency();
+        if (hwThreads > 1 && flatTree.nodes[0].subtreeEntityCount >= COLLISION_PARALLEL_MIN_ENTITIES)
+        {
+          auto const targetTasks = std::max<std::size_t>(16, static_cast<std::size_t>(hwThreads) * 8);
+          auto const readyTasks = BuildCollisionFrontier(flatTree, flatTree, true, tolerance, targetTasks);
+          return ExecuteCollisionTasksParallel(
+            readyTasks,
+            [&](CollisionWorkItem const& w, std::vector<std::pair<EntityID, EntityID>>& hits) noexcept {
+              if (w.kind == CollisionWorkKind::LeafSelfChunk)
+              {
+                TestCollisionLeafSelf(
+                  flatTree.GetSlice(flatTree.nodes[w.idxA]),
+                  entities,
+                  tolerance,
+                  detector,
+                  hits,
+                  static_cast<std::size_t>(w.idxB),
+                  static_cast<std::size_t>(w.chunkEnd));
+              }
+              else if (w.kind == CollisionWorkKind::SelfNode)
+              {
+                std::vector<CollisionFlatIndex> selfStack;
+                selfStack.reserve(64);
+                std::vector<CollisionPairFrame> pairStack;
+                pairStack.reserve(64);
+                CollideSelfFlat(flatTree, entities, w.idxA, tolerance, detector, selfStack, pairStack, hits);
+              }
+              else
+              {
+                std::vector<CollisionPairFrame> pairStack;
+                pairStack.reserve(64);
+                CollidePairFlat<true, false>(flatTree, entities, flatTree, entities, w.idxA, w.idxB, tolerance, detector, pairStack, hits);
+              }
+            },
+            execMode);
+        }
+      }
+#endif
+
+      std::vector<std::pair<EntityID, EntityID>> collidedEntities;
+      collidedEntities.reserve(std::max<std::size_t>(64, static_cast<std::size_t>(flatTree.nodes[0].subtreeEntityCount) / 10));
+      std::vector<CollisionFlatIndex> selfStack;
+      selfStack.reserve(128);
+      std::vector<CollisionPairFrame> pairStack;
+      pairStack.reserve(128);
+      CollideSelfFlat(flatTree, entities, 0, tolerance, detector, selfStack, pairStack, collidedEntities);
+      return collidedEntities;
+    }
+
+    template<typename TExecMode, typename TCollisionDetector>
+    static std::vector<std::pair<EntityID, EntityID>> CollideCrossImpl(
+      OrthoTreeQueryBase const& leftTree,
+      EntityContainerView leftEntities,
+      OrthoTreeQueryBase const& rightTree,
+      EntityContainerView rightEntities,
+      TFloatScalar tolerance,
+      TCollisionDetector const& detector,
+      [[maybe_unused]] TExecMode execMode) noexcept
+    {
+      if (leftTree.Core::GetNodeCount() == 0 || rightTree.Core::GetNodeCount() == 0 || leftEntities.empty() || rightEntities.empty())
+        return {};
+
+      auto const rootL = leftTree.Core::GetRootNodeValue();
+      auto const rootR = rightTree.Core::GetRootNodeValue();
+      auto const rootBoxL = GetCollisionRootBoxSafe(leftTree, rootL);
+      auto const rootBoxR = GetCollisionRootBoxSafe(rightTree, rootR);
+      if (!AreCollisionNodeBoxesOverlapping(rootBoxL, rootBoxR, tolerance))
+        return {};
+
+#ifdef __cpp_lib_execution
+      if constexpr (std::is_same_v<TExecMode, ExecutionTags::Parallel>)
+      {
+        auto const hwThreads = std::thread::hardware_concurrency();
+        if (hwThreads > 1 && std::min(leftEntities.size(), rightEntities.size()) >= COLLISION_PARALLEL_MIN_ENTITIES / 2)
+        {
+          // Quick overlap probe so sparse/tiny-overlap trees stay lazy instead of flattening both full trees
+          struct ProbeFrame
+          {
+            NodeValue nodeL;
+            typename IGM::Box boxL;
+            NodeValue nodeR;
+            typename IGM::Box boxR;
+          };
+          std::queue<ProbeFrame> probeQ;
+          probeQ.push({ rootL, rootBoxL, rootR, rootBoxR });
+          std::size_t leafHits = 0;
+          std::size_t steps = 0;
+          bool hasFatNodeOverlap = false;
+          constexpr std::size_t MAX_PROBE_STEPS = 24;
+          while (!probeQ.empty() && probeQ.size() < static_cast<std::size_t>(hwThreads) * 2 && steps < MAX_PROBE_STEPS)
+          {
+            auto const cur = probeQ.front();
+            probeQ.pop();
+            ++steps;
+
+            if (leftTree.Core::GetNodeEntities(cur.nodeL).size() > COLLISION_BUCKET_THRESHOLD * 4 || rightTree.Core::GetNodeEntities(cur.nodeR).size() > COLLISION_BUCKET_THRESHOLD * 4)
+            {
+              hasFatNodeOverlap = true;
+              break;
+            }
+
+            auto const& chL = leftTree.Core::GetNodeChildren(cur.nodeL);
+            auto const& chR = rightTree.Core::GetNodeChildren(cur.nodeR);
+            bool const lLeaf = chL.empty();
+            bool const rLeaf = chR.empty();
+            if (lLeaf && rLeaf)
+            {
+              ++leafHits;
+              continue;
+            }
+            if (!lLeaf && (rLeaf || IGM::GetBoxExtentSum(cur.boxL) >= IGM::GetBoxExtentSum(cur.boxR)))
+            {
+              for (NodeIDCR cid : chL)
+              {
+                auto const cv = leftTree.Core::GetNodeValue(cid);
+                auto const cb = leftTree.Core::GetNodeBox(cv);
+                if (AreCollisionNodeBoxesOverlapping(cb, cur.boxR, tolerance))
+                  probeQ.push({ cv, cb, cur.nodeR, cur.boxR });
+              }
+            }
+            else
+            {
+              for (NodeIDCR cid : chR)
+              {
+                auto const cv = rightTree.Core::GetNodeValue(cid);
+                auto const cb = rightTree.Core::GetNodeBox(cv);
+                if (AreCollisionNodeBoxesOverlapping(cur.boxL, cb, tolerance))
+                  probeQ.push({ cur.nodeL, cur.boxL, cv, cb });
+              }
+            }
+          }
+
+          if (hasFatNodeOverlap || probeQ.size() + leafHits >= static_cast<std::size_t>(hwThreads))
+          {
+            auto const flatL = BuildFlatCollisionTree(leftTree, leftEntities, tolerance, execMode);
+            auto const flatR = BuildFlatCollisionTree(rightTree, rightEntities, tolerance, execMode);
+            if (flatL.nodes.empty() || flatR.nodes.empty() || flatL.nodes[0].subtreeEntityCount == 0 || flatR.nodes[0].subtreeEntityCount == 0)
+              return {};
+            if (!AreCollisionNodeBoxesOverlapping(flatL.nodes[0].box, flatR.nodes[0].box, tolerance))
+              return {};
+
+            auto const targetTasks = std::max<std::size_t>(16, static_cast<std::size_t>(hwThreads) * 8);
+            auto const readyTasks = BuildCollisionFrontier(flatL, flatR, false, tolerance, targetTasks);
+            return ExecuteCollisionTasksParallel(
+              readyTasks,
+              [&](CollisionWorkItem const& w, std::vector<std::pair<EntityID, EntityID>>& hits) noexcept {
+                std::vector<CollisionPairFrame> pairStack;
+                pairStack.reserve(64);
+                CollidePairFlat<false, false>(flatL, leftEntities, flatR, rightEntities, w.idxA, w.idxB, tolerance, detector, pairStack, hits);
+              },
+              execMode);
+          }
+        }
+      }
+#endif
+
+      return CollideCrossLazy(leftTree, leftEntities, rightTree, rightEntities, tolerance, detector);
     }
 
   public:
     // Collision detection: Returns all overlapping entities from the source trees.
+    template<typename TExecMode = SeqExec, typename TCollisionDetector = std::optional<FCollisionDetector>>
+      requires(!IS_EXEC_MODE_V<TCollisionDetector>)
     static std::vector<std::pair<EntityID, EntityID>> CollisionDetection(
       OrthoTreeQueryBase const& leftTree,
       EntityContainerView leftEntities,
       OrthoTreeQueryBase const& rightTree,
       EntityContainerView rightEntities,
       TFloatScalar tolerance = GA::BASE_TOLERANCE,
-      std::optional<FCollisionDetector> const& collisionDetector = std::nullopt) noexcept
+      TCollisionDetector const& collisionDetector = std::nullopt,
+      TExecMode execMode = {}) noexcept
     {
-      std::vector<std::pair<EntityID, EntityID>> collidedEntities;
-      collidedEntities.reserve(leftEntities.size() / 10);
-
-      CollisionDetection(
-        leftTree,
-        leftEntities,
-        leftTree.GetNodeValue(Core::GetRootNodeID()),
-        rightTree,
-        rightEntities,
-        rightTree.GetNodeValue(Core::GetRootNodeID()),
-        collidedEntities,
-        tolerance,
-        collisionDetector);
-
-      return collidedEntities;
+      static_assert(IS_EXEC_MODE_V<TExecMode>, "Invalid execution tag!");
+      return DispatchCollisionDetector(collisionDetector, [&](auto const& unwrappedDetector) noexcept {
+        return CollideCrossImpl(leftTree, leftEntities, rightTree, rightEntities, tolerance, unwrappedDetector, execMode);
+      });
     }
 
+    // Collision detection between source trees with explicit execution mode
+    template<typename TExecMode>
+      requires(IS_EXEC_MODE_V<TExecMode>)
+    static std::vector<std::pair<EntityID, EntityID>> CollisionDetection(
+      OrthoTreeQueryBase const& leftTree,
+      EntityContainerView leftEntities,
+      OrthoTreeQueryBase const& rightTree,
+      EntityContainerView rightEntities,
+      TFloatScalar tolerance,
+      TExecMode execMode) noexcept
+    {
+      return CollideCrossImpl(leftTree, leftEntities, rightTree, rightEntities, tolerance, std::monostate{}, execMode);
+    }
 
-    // Collision detection: Returns all overlapping boxes from the source trees.
+    // Collision detection: Returns all overlapping entities from the source trees.
+    template<typename TExecMode = SeqExec, typename TCollisionDetector = std::optional<FCollisionDetector>>
+      requires(!IS_EXEC_MODE_V<TCollisionDetector>)
     std::vector<std::pair<EntityID, EntityID>> CollisionDetection(
       EntityContainerView const& boxes,
       OrthoTreeQueryBase const& otherTree,
       EntityContainerView const& otherBoxes,
       TFloatScalar tolerance = GA::BASE_TOLERANCE,
-      std::optional<FCollisionDetector> const& collisionDetector = std::nullopt) const noexcept
+      TCollisionDetector const& collisionDetector = std::nullopt,
+      TExecMode execMode = {}) const noexcept
     {
-      return CollisionDetection(*this, boxes, otherTree, otherBoxes, tolerance, collisionDetector);
+      return CollisionDetection<TExecMode>(*this, boxes, otherTree, otherBoxes, tolerance, collisionDetector, execMode);
+    }
+
+    // Collision detection with another tree with explicit execution mode
+    template<typename TExecMode>
+      requires(IS_EXEC_MODE_V<TExecMode>)
+    std::vector<std::pair<EntityID, EntityID>> CollisionDetection(
+      EntityContainerView const& boxes,
+      OrthoTreeQueryBase const& otherTree,
+      EntityContainerView const& otherBoxes,
+      TFloatScalar tolerance,
+      TExecMode execMode) const noexcept
+    {
+      return CollisionDetection<TExecMode>(*this, boxes, otherTree, otherBoxes, tolerance, std::monostate{}, execMode);
     }
 
   private:
-    struct NodeCollisionContext
-    {
-      NodeValue nodeValue;
-      IGM::Box Box;
-      std::vector<EntityID> EntityIDs;
-    };
-
-    constexpr void FillNodeCollisionContext(NodeValue nodeValue, NodeCollisionContext& nodeContext, auto const& comparator) const noexcept
-    {
-      auto const& nodeEntities = Core::GetNodeEntities(nodeValue);
-
-      nodeContext.nodeValue = nodeValue;
-      nodeContext.EntityIDs.clear();
-      nodeContext.EntityIDs.assign(nodeEntities.begin(), nodeEntities.end());
-      std::ranges::sort(nodeContext.EntityIDs, comparator);
-      nodeContext.Box = Core::GetNodeBox(nodeValue);
-    }
-
-    constexpr void InsertCollidedEntitiesInsideNode(
-      EntityContainerView entities,
-      NodeCollisionContext const& context,
-      std::vector<std::pair<EntityID, EntityID>>& collidedEntities,
-      TFloatScalar tolerance,
-      std::optional<FCollisionDetector> const& collisionDetector) const noexcept
-    {
-      auto const& entityIDs = context.EntityIDs;
-      auto const entityNo = entityIDs.size();
-      for (std::size_t i = 0; i < entityNo; ++i)
-      {
-        auto const entityIDI = entityIDs[i];
-        auto const& entityBoxI = EA::GetGeometry(entities, entityIDI);
-
-        for (std::size_t j = i + 1; j < entityNo; ++j)
-        {
-          auto const entityIDJ = entityIDs[j];
-          auto const& entityBoxJ = EA::GetGeometry(entities, entityIDJ);
-
-          if constexpr (EA::GEOMETRY_TYPE == GeometryType::Point)
-          {
-            if (GA::GetPointC(entityBoxI, 0) < GA::GetPointC(entityBoxJ, 0))
-              break; // sweep and prune optimization
-
-            if (GA::ArePointsEqual(entityBoxI, entityBoxJ, tolerance))
-              if (!collisionDetector || (*collisionDetector)(entityIDI, entityIDJ))
-                collidedEntities.emplace_back(entityIDI, entityIDJ);
-          }
-          else if constexpr (EA::GEOMETRY_TYPE == GeometryType::Box)
-          {
-            if (GA::GetBoxMaxC(entityBoxI, 0) < GA::GetBoxMinC(entityBoxJ, 0))
-              break; // sweep and prune optimization
-
-            if (GA::AreBoxesOverlappedStrict(entityBoxI, entityBoxJ, tolerance))
-              if (!collisionDetector || (*collisionDetector)(entityIDI, entityIDJ))
-                collidedEntities.emplace_back(entityIDI, entityIDJ);
-          }
-          else
-          {
-            static_assert(false, "Unsupported geometry type for collision detection!");
-          }
-        }
-      }
-    }
-
-    constexpr void InsertCollidedEntitiesWithParents(
-      EntityContainerView entities,
-      std::vector<NodeCollisionContext> const& nodeContextStack,
-      std::vector<std::pair<EntityID, EntityID>>& collidedEntities,
-      TFloatScalar tolerance,
-      std::optional<FCollisionDetector> const& collisionDetector) const noexcept
-    {
-      auto const& nodeContext = nodeContextStack.back();
-      auto const& nodeMinPoint = nodeContext.Box.Min;
-      auto const& nodeSize = Core::GetNodeSize(nodeContext.nodeValue);
-      auto const& entityIDs = nodeContext.EntityIDs;
-
-      auto const entityNo = entityIDs.size();
-      auto const depthNo = nodeContextStack.size();
-      for (depth_t parentDepthID = 0; parentDepthID < depthNo - 1; ++parentDepthID)
-      {
-        auto const& [pParentNodeValue, parentBox, parenEntityIDs] = nodeContextStack[parentDepthID];
-
-        auto iEntityBegin = std::size_t{};
-        for (auto const parenEntityID : parenEntityIDs)
-        {
-          auto const& parentEntityGeometry = EA::GetGeometry(entities, parenEntityID);
-          if constexpr (EA::GEOMETRY_TYPE == GeometryType::Point)
-          {
-            if (GA::GetPointC(parentEntityGeometry, 0) > nodeContext.Box.Max[0])
-              break;
-          }
-          else if constexpr (EA::GEOMETRY_TYPE == GeometryType::Box)
-          {
-            if (GA::GetBoxMinC(parentEntityGeometry, 0) > nodeContext.Box.Max[0])
-              break;
-          }
-          else
-          {
-            static_assert(false, "Unsupported geometry type for collision detection!");
-          }
-
-          auto const parentEntityMinPoint = IGM::GetBoxMinPointAD(parentEntityGeometry);
-          auto const parentEntitySize = IGM::GetBoxSizeAD(parentEntityGeometry);
-          if (!IGM::AreBoxesOverlappingByMinPoint(nodeMinPoint, nodeSize, parentEntityMinPoint, parentEntitySize, tolerance))
-            continue;
-
-          for (; iEntityBegin < entityNo; ++iEntityBegin)
-          {
-            if constexpr (EA::GEOMETRY_TYPE == GeometryType::Point)
-            {
-              if (GA::GetPointC(EA::GetGeometry(entities, entityIDs[iEntityBegin]), 0) >= GA::GetPointC(parentEntityGeometry, 0))
-                break; // sweep and prune optimization
-            }
-            else if constexpr (EA::GEOMETRY_TYPE == GeometryType::Box)
-            {
-              if (GA::GetBoxMaxC(EA::GetGeometry(entities, entityIDs[iEntityBegin]), 0) >= GA::GetBoxMinC(parentEntityGeometry, 0))
-                break; // sweep and prune optimization
-            }
-            else
-            {
-              static_assert(false, "Unsupported geometry type for collision detection!");
-            }
-          }
-
-          for (std::size_t iEntity = iEntityBegin; iEntity < entityNo; ++iEntity)
-          {
-            auto const entityID = entityIDs[iEntity];
-            auto const& entityGeometry = EA::GetGeometry(entities, entityID);
-
-            if constexpr (EA::GEOMETRY_TYPE == GeometryType::Point)
-            {
-              if (GA::GetPointC(parentEntityGeometry, 0) < GA::GetPointC(entityGeometry, 0))
-                break; // sweep and prune optimization
-
-              if (GA::ArePointsEqual(parentEntityGeometry, entityGeometry, tolerance))
-                if (!collisionDetector || (*collisionDetector)(entityID, parenEntityID))
-                  collidedEntities.emplace_back(entityID, parenEntityID);
-            }
-            else if constexpr (EA::GEOMETRY_TYPE == GeometryType::Box)
-            {
-              if (GA::GetBoxMaxC(parentEntityGeometry, 0) < GA::GetBoxMinC(entityGeometry, 0))
-                break; // sweep and prune optimization
-
-              if (GA::AreBoxesOverlappedStrict(entityGeometry, parentEntityGeometry, tolerance))
-                if (!collisionDetector || (*collisionDetector)(entityID, parenEntityID))
-                  collidedEntities.emplace_back(entityID, parenEntityID);
-            }
-            else
-            {
-              static_assert(false, "Unsupported geometry type for collision detection!");
-            }
-          }
-        }
-      }
-    }
-
-    void InsertCollidedEntitiesInSubtree(
-      EntityContainerView entities,
-      auto const& comparator,
-      NodeValue nodeValue,
-      std::vector<NodeCollisionContext>& nodeContextStack,
-      std::vector<std::pair<EntityID, EntityID>>& collidedEntities,
-      TFloatScalar tolerance,
-      std::optional<FCollisionDetector> const& collisionDetector) const noexcept
-    {
-      auto& nodeContext = nodeContextStack.emplace_back();
-      FillNodeCollisionContext(nodeValue, nodeContext, comparator);
-      InsertCollidedEntitiesInsideNode(entities, nodeContext, collidedEntities, tolerance, collisionDetector);
-      InsertCollidedEntitiesWithParents(entities, nodeContextStack, collidedEntities, tolerance, collisionDetector);
-
-      for (NodeIDCR childKey : Core::GetNodeChildren(nodeValue))
-        InsertCollidedEntitiesInSubtree(entities, comparator, Core::GetNodeValue(childKey), nodeContextStack, collidedEntities, tolerance, collisionDetector);
-
-      // Pairwise sub-tree collision detection for tree with overlapping child nodes
-      if constexpr (Core::AreChildNodesOverlapping())
-      {
-        auto const& childNodeIDs = Core::GetNodeChildren(nodeValue);
-        for (auto it1 = childNodeIDs.begin(); it1 != childNodeIDs.end(); ++it1)
-        {
-          for (auto it2 = it1 + 1; it2 != childNodeIDs.end(); ++it2)
-          {
-            CollisionDetection(
-              *this, entities, Core::GetNodeValue(*it1), *this, entities, Core::GetNodeValue(*it2), collidedEntities, tolerance, collisionDetector);
-          }
-        }
-      }
-
-      nodeContextStack.pop_back();
-    }
-
-    // Collision detection between the stored entities from bottom to top logic
-    template<typename TExecMode = SeqExec>
+    // Collision detection between the stored entities
+    template<typename TExecMode = SeqExec, typename TCollisionDetector = std::monostate>
     std::vector<std::pair<EntityID, EntityID>> CollectCollidedEntities(
       EntityContainerView entities,
-      TFloatScalar tolerance = EA::GEOMETRY_TYPE == GeometryType::Point ? GA::BASE_TOLERANCE : 0,
-      std::optional<FCollisionDetector> const& collisionDetector = std::nullopt,
+      TFloatScalar tolerance = GA::BASE_TOLERANCE,
+      TCollisionDetector const& collisionDetector = {},
       TExecMode execMode = {}) const noexcept
     {
-      static_assert(std::is_same_v<TExecMode, SeqExec> || std::is_same_v<TExecMode, ExecutionTags::Parallel>, "Invalid execution tag!");
-
-      auto const comparator = [&entities](EntityID entityID1, EntityID entityID2) {
-        if constexpr (EA::GEOMETRY_TYPE == GeometryType::Point)
-        {
-          auto const x1 = GA::GetPointC(EA::GetGeometry(entities, entityID1), 0);
-          auto const x2 = GA::GetPointC(EA::GetGeometry(entities, entityID2), 0);
-          return x1 < x2 || (x1 == x2 && entityID1 < entityID2);
-        }
-        else if constexpr (EA::GEOMETRY_TYPE == GeometryType::Box)
-        {
-          auto const x1 = GA::GetBoxMinC(EA::GetGeometry(entities, entityID1), 0);
-          auto const x2 = GA::GetBoxMinC(EA::GetGeometry(entities, entityID2), 0);
-          return x1 < x2 || (x1 == x2 && entityID1 < entityID2);
-        }
-        else
-        {
-          static_assert(false, "Unsupported geometry type for collision detection!");
-        }
-      };
-
-      auto const entityNo = entities.size();
-      auto collidedEntities = std::vector<std::pair<EntityID, EntityID>>{};
-      collidedEntities.reserve(std::max<std::size_t>(100, entityNo / 10));
-
-      // non-parallel execution
-      if constexpr (std::is_same_v<TExecMode, SeqExec>)
-      {
-        auto nodeContextStack = std::vector<NodeCollisionContext>{};
-        nodeContextStack.reserve(Core::GetDepthNo());
-        InsertCollidedEntitiesInSubtree(
-          entities, comparator, Core::GetNodeValue(Core::GetRootNodeID()), nodeContextStack, collidedEntities, tolerance, collisionDetector);
-
-        return collidedEntities;
-      }
-      else
-      {
-        // maybe parallel execution
-
-        auto const threadNum = uint32_t(std::thread::hardware_concurrency());
-        auto const isSingleThreadMoreEffective = Core::GetNodeCount() < threadNum * 3;
-        if (isSingleThreadMoreEffective)
-        {
-          auto nodeContextStack = std::vector<NodeCollisionContext>();
-          nodeContextStack.reserve(Core::GetDepthNo());
-          InsertCollidedEntitiesInSubtree(
-            entities, comparator, Core::GetNodeValue(Core::GetRootNodeID()), nodeContextStack, collidedEntities, tolerance, collisionDetector);
-
-          return collidedEntities;
-        }
-
-        constexpr uint32_t INVALID_INDEX = std::numeric_limits<uint32_t>::max();
-        struct NodeData
-        {
-          NodeValue nodeValue;
-          uint32_t parentID = INVALID_INDEX;
-          uint32_t contextID = INVALID_INDEX;
-        };
-
-        auto nodeQueue = std::vector<NodeData>{};
-        nodeQueue.reserve(threadNum * 2);
-        nodeQueue.push_back(NodeData{ Core::GetNodeValue(Core::GetRootNodeID()), INVALID_INDEX, INVALID_INDEX });
-
-        auto nodeContextMap = std::vector<NodeCollisionContext>{};
-
-        uint32_t nodeQueueNum = 1;
-        uint32_t childNodeAddedParentNum = 0;
-        for (uint32_t i = 0; 0 < nodeQueueNum && nodeQueueNum < threadNum - 2; --nodeQueueNum, ++i)
-        {
-          ++childNodeAddedParentNum;
-          auto& [nodeValue, parentID, contextID] = nodeQueue[i];
-          contextID = static_cast<uint32_t>(nodeContextMap.size());
-          auto& nodeContext = nodeContextMap.emplace_back();
-          FillNodeCollisionContext(nodeValue, nodeContext, comparator);
-
-          for (NodeIDCR childNodeID : Core::GetNodeChildren(nodeValue))
-          {
-            nodeQueue.push_back(NodeData{ Core::GetNodeValue(childNodeID), i, INVALID_INDEX });
-            ++nodeQueueNum;
-          }
-        }
-
-        if (nodeQueueNum < threadNum)
-        {
-          auto nodeContextStack = std::vector<NodeCollisionContext>();
-          nodeContextStack.reserve(Core::GetDepthNo());
-          InsertCollidedEntitiesInSubtree(
-            entities, comparator, Core::GetNodeValue(Core::GetRootNodeID()), nodeContextStack, collidedEntities, tolerance, collisionDetector);
-
-          return collidedEntities;
-        }
-
-        // parallel execution
-
-        struct TaskContext
-        {
-          NodeValue nodeValue;
-          NodeValue nodeValueSecondary;
-          uint32_t parentID;
-          uint32_t contextID;
-          std::vector<std::pair<EntityID, EntityID>> collidedEntities;
-        };
-
-        auto const nodeQueueAllNo = nodeQueue.size();
-        auto const nodeQueueBegin = nodeQueueAllNo - nodeQueueNum;
-        auto taskContexts = std::vector<TaskContext>(nodeQueueNum);
-        for (std::size_t taskID = 0; taskID < nodeQueueNum; ++taskID)
-        {
-          auto const& [nodeValue, parentID, contextID] = nodeQueue[nodeQueueBegin + taskID];
-          taskContexts[taskID].nodeValue = nodeValue;
-          taskContexts[taskID].parentID = parentID;
-          taskContexts[taskID].contextID = contextID;
-        }
-
-        EXEC_POL_DEF(epcd); // GCC 11.3
-        std::for_each(EXEC_POL_ADD(epcd) taskContexts.begin(), taskContexts.end(), [&, this](auto& taskContext) {
-          auto const& [nodeValue, nvs_, parentID, contextID, ce_] = taskContext;
-
-          auto nodeContextStack = std::vector<NodeCollisionContext>();
-          nodeContextStack.reserve(Core::GetDepthNo());
-
-          auto parentID_ = parentID;
-          while (parentID_ != INVALID_INDEX)
-          {
-            auto const& parentNodeData = nodeQueue[parentID_];
-            nodeContextStack.push_back(nodeContextMap[parentNodeData.contextID]);
-            parentID_ = parentNodeData.parentID;
-          }
-
-          std::ranges::reverse(nodeContextStack);
-          InsertCollidedEntitiesInSubtree(entities, comparator, nodeValue, nodeContextStack, taskContext.collidedEntities, tolerance, collisionDetector);
-        });
-
-        if constexpr (Core::AreChildNodesOverlapping())
-        {
-          for (std::size_t i = 0; i < childNodeAddedParentNum; ++i)
-          {
-            auto const& childNodeIDs = Core::GetNodeChildren(nodeQueue[i].nodeValue);
-            for (auto it1 = childNodeIDs.begin(); it1 != childNodeIDs.end(); ++it1)
-            {
-              for (auto it2 = it1 + 1; it2 != childNodeIDs.end(); ++it2)
-              {
-                taskContexts.push_back(
-                  { .nodeValue = Core::GetNodeValue(*it1),
-                    .nodeValueSecondary = Core::GetNodeValue(*it2),
-                    .parentID = INVALID_INDEX,
-                    .contextID = INVALID_INDEX,
-                    .collidedEntities = {} });
-              }
-            }
-          }
-
-          EXEC_POL_DEF(epst); // GCC 11.3
-          std::for_each(EXEC_POL_ADD(epst) taskContexts.begin() + nodeQueueNum, taskContexts.end(), [&, this](auto& taskContext) {
-            CollisionDetection(
-              *this, entities, taskContext.nodeValue, *this, entities, taskContext.nodeValueSecondary, taskContext.collidedEntities, tolerance, collisionDetector);
-          });
-        }
-        auto collidedEntitiesInParents = std::vector<std::pair<EntityID, EntityID>>{};
-        auto nodeContextStack = std::vector<NodeCollisionContext>();
-        auto usedContextsStack = std::vector<NodeCollisionContext*>{};
-        std::for_each(nodeQueue.begin(), nodeQueue.end() - nodeQueueNum, [&, this](auto const& nodeData) {
-          {
-            usedContextsStack.emplace_back(&nodeContextMap[nodeData.contextID]);
-            auto parentID = nodeData.parentID;
-            while (parentID != INVALID_INDEX)
-            {
-              auto const& parentData = nodeQueue[parentID];
-              usedContextsStack.emplace_back(&nodeContextMap[parentData.contextID]);
-              parentID = parentData.parentID;
-            }
-
-            for (auto it = usedContextsStack.rbegin(); it != usedContextsStack.rend(); ++it)
-              nodeContextStack.emplace_back(std::move(*(*it)));
-          }
-
-          InsertCollidedEntitiesInsideNode(entities, nodeContextStack.back(), collidedEntitiesInParents, tolerance, collisionDetector);
-          InsertCollidedEntitiesWithParents(entities, nodeContextStack, collidedEntitiesInParents, tolerance, collisionDetector);
-
-          {
-            auto i = 0;
-            for (auto it = usedContextsStack.rbegin(); it != usedContextsStack.rend(); ++it, ++i)
-              *(*it) = std::move(nodeContextStack[i]);
-            usedContextsStack.clear();
-            nodeContextStack.clear();
-          }
-        });
-
-        auto const collisionNo =
-          std::transform_reduce(taskContexts.begin(), taskContexts.end(), collidedEntitiesInParents.size(), std::plus{}, [](auto const& taskContext) {
-            return taskContext.collidedEntities.size();
-          });
-
-        collidedEntities.reserve(collisionNo);
-        collidedEntities.insert(collidedEntities.end(), collidedEntitiesInParents.begin(), collidedEntitiesInParents.end());
-        for (auto const& taskContext : taskContexts)
-          collidedEntities.insert(collidedEntities.end(), taskContext.collidedEntities.begin(), taskContext.collidedEntities.end());
-
-        return collidedEntities;
-      }
+      static_assert(IS_EXEC_MODE_V<TExecMode>, "Invalid execution tag!");
+      return DispatchCollisionDetector(collisionDetector, [&](auto const& unwrappedDetector) noexcept {
+        return CollideSelfImpl(*this, entities, tolerance, unwrappedDetector, execMode);
+      });
     }
 
   public:
-    // Collision detection between the stored entities from bottom to top logic
+    // Collision detection between the stored entities
     template<typename TExecMode = SeqExec>
     std::vector<std::pair<EntityID, EntityID>> CollisionDetection(
       EntityContainerView entities, TFloatScalar tolerance = GA::BASE_TOLERANCE, TExecMode execMode = {}) const noexcept
     {
-      return CollectCollidedEntities(entities, tolerance, std::nullopt, execMode);
+      return CollectCollidedEntities(entities, tolerance, std::monostate{}, execMode);
     }
 
-    // Collision detection between the stored entities from bottom to top logic
-    template<typename TExecMode = SeqExec>
+    // Collision detection between the stored entities with custom collision detector
+    template<typename TExecMode = SeqExec, typename TCollisionDetector = FCollisionDetector>
+      requires(IS_COLLISION_DETECTOR_CALLABLE_V<TCollisionDetector>)
     std::vector<std::pair<EntityID, EntityID>> CollisionDetection(
-      EntityContainerView entities, FCollisionDetector&& collisionDetector, TFloatScalar tolerance = GA::BASE_TOLERANCE, TExecMode execMode = {}) const noexcept
+      EntityContainerView entities, TCollisionDetector&& collisionDetector, TFloatScalar tolerance = GA::BASE_TOLERANCE, TExecMode execMode = {}) const noexcept
     {
-      return CollectCollidedEntities(entities, tolerance, std::forward<FCollisionDetector>(collisionDetector), execMode);
+      return CollectCollidedEntities(entities, tolerance, collisionDetector, execMode);
     }
 
   public:
@@ -10662,7 +11676,15 @@ namespace OrthoTree
 
     static constexpr bool AreBoxesOverlappedStrict(Box const& e1, Box const& e2, FloatScalar tolerance) noexcept
     {
-      return GetBoxRelation(e1, e2, tolerance) == EBoxRelation::Overlapped;
+      for (dim_t dimensionID = 0; dimensionID < DIMENSION_NO; ++dimensionID)
+      {
+        if (
+          !IsLessS(Base::GetBoxMinC(e1, dimensionID), Base::GetBoxMaxC(e2, dimensionID), tolerance) ||
+          !IsLessS(Base::GetBoxMinC(e2, dimensionID), Base::GetBoxMaxC(e1, dimensionID), tolerance))
+          return false;
+      }
+
+      return true;
     }
 
     static constexpr bool AreBoxesOverlapped(
@@ -10682,11 +11704,11 @@ namespace OrthoTree
       }
       else
       {
+        if (!fOverlapPtTouchAllowed)
+          return AreBoxesOverlappedStrict(e1, e2, tolerance);
+
         auto const rel = GetBoxRelation(e1, e2, tolerance);
-        if (fOverlapPtTouchAllowed)
-          return rel == EBoxRelation::Adjecent || rel == EBoxRelation::Overlapped;
-        else
-          return rel == EBoxRelation::Overlapped;
+        return rel == EBoxRelation::Adjecent || rel == EBoxRelation::Overlapped;
       }
     }
 
@@ -11422,35 +12444,83 @@ namespace OrthoTree
     using FCollisionDetector = typename TOrthoTreeCore::FCollisionDetector;
 
     // Collision detection between the contained elements
-    template<typename TExecMode = SeqExec>
+    template<typename TExecMode = SeqExec, typename TCollisionDetector = std::optional<FCollisionDetector>>
+      requires(
+        !std::is_same_v<std::remove_cvref_t<TCollisionDetector>, SeqExec> &&
+        !std::is_same_v<std::remove_cvref_t<TCollisionDetector>, ExecutionTags::Parallel>)
     std::vector<std::pair<EntityID, EntityID>> CollisionDetection(
-      TFloatScalar tolerance = GA::BASE_TOLERANCE,
-      std::optional<FCollisionDetector> const& collisionDetector = std::nullopt,
-      TExecMode execMode = {}) const noexcept
+      TFloatScalar tolerance = GA::BASE_TOLERANCE, TCollisionDetector const& collisionDetector = std::nullopt, TExecMode execMode = {}) const noexcept
     {
-      if (collisionDetector)
-        return m_tree.CollisionDetection(m_entities, FCollisionDetector(*collisionDetector), tolerance, execMode);
+      using Decayed = std::remove_cvref_t<TCollisionDetector>;
+      if constexpr (std::is_same_v<Decayed, std::monostate> || std::is_same_v<Decayed, std::nullopt_t>)
+      {
+        return m_tree.template CollisionDetection<TExecMode>(m_entities, tolerance, execMode);
+      }
+      else if constexpr (detail::IsStdOptionalV<Decayed>)
+      {
+        if (collisionDetector.has_value())
+          return m_tree.template CollisionDetection<TExecMode>(m_entities, *collisionDetector, tolerance, execMode);
+        else
+          return m_tree.template CollisionDetection<TExecMode>(m_entities, tolerance, execMode);
+      }
       else
-        return m_tree.template CollisionDetection<TExecMode>(m_entities, tolerance);
+      {
+        return m_tree.template CollisionDetection<TExecMode>(m_entities, collisionDetector, tolerance, execMode);
+      }
+    }
+
+    // Collision detection between the contained elements with explicit execution mode
+    template<typename TExecMode>
+      requires(std::is_same_v<TExecMode, SeqExec> || std::is_same_v<TExecMode, ExecutionTags::Parallel>)
+    std::vector<std::pair<EntityID, EntityID>> CollisionDetection(TFloatScalar tolerance, TExecMode execMode) const noexcept
+    {
+      return m_tree.template CollisionDetection<TExecMode>(m_entities, tolerance, execMode);
     }
 
     // Collision detection with another tree
+    template<typename TExecMode = SeqExec, typename TCollisionDetector = std::optional<FCollisionDetector>>
+      requires(
+        !std::is_same_v<std::remove_cvref_t<TCollisionDetector>, SeqExec> &&
+        !std::is_same_v<std::remove_cvref_t<TCollisionDetector>, ExecutionTags::Parallel>)
     std::vector<std::pair<EntityID, EntityID>> CollisionDetection(
       OrthoTreeManaged const& otherTree,
       TFloatScalar tolerance = GA::BASE_TOLERANCE,
-      std::optional<FCollisionDetector> const& collisionDetector = std::nullopt) const noexcept
+      TCollisionDetector const& collisionDetector = std::nullopt,
+      TExecMode execMode = {}) const noexcept
     {
-      return m_tree.CollisionDetection(m_tree, m_entities, otherTree.m_tree, otherTree.m_entities, tolerance, collisionDetector);
+      return m_tree.template CollisionDetection<TExecMode>(m_tree, m_entities, otherTree.m_tree, otherTree.m_entities, tolerance, collisionDetector, execMode);
+    }
+
+    // Collision detection with another tree with explicit execution mode
+    template<typename TExecMode>
+      requires(std::is_same_v<TExecMode, SeqExec> || std::is_same_v<TExecMode, ExecutionTags::Parallel>)
+    std::vector<std::pair<EntityID, EntityID>> CollisionDetection(OrthoTreeManaged const& otherTree, TFloatScalar tolerance, TExecMode execMode) const noexcept
+    {
+      return m_tree.template CollisionDetection<TExecMode>(m_tree, m_entities, otherTree.m_tree, otherTree.m_entities, tolerance, execMode);
     }
 
     // Collision detection between trees
+    template<typename TExecMode = SeqExec, typename TCollisionDetector = std::optional<FCollisionDetector>>
+      requires(
+        !std::is_same_v<std::remove_cvref_t<TCollisionDetector>, SeqExec> &&
+        !std::is_same_v<std::remove_cvref_t<TCollisionDetector>, ExecutionTags::Parallel>)
     static std::vector<std::pair<EntityID, EntityID>> CollisionDetection(
       OrthoTreeManaged const& leftTree,
       OrthoTreeManaged const& rightTree,
       TFloatScalar tolerance = GA::BASE_TOLERANCE,
-      std::optional<FCollisionDetector> const& collisionDetector = std::nullopt) noexcept
+      TCollisionDetector const& collisionDetector = std::nullopt,
+      TExecMode execMode = {}) noexcept
     {
-      return leftTree.CollisionDetection(rightTree, tolerance, collisionDetector);
+      return leftTree.template CollisionDetection<TExecMode>(rightTree, tolerance, collisionDetector, execMode);
+    }
+
+    // Collision detection between trees with explicit execution mode
+    template<typename TExecMode>
+      requires(std::is_same_v<TExecMode, SeqExec> || std::is_same_v<TExecMode, ExecutionTags::Parallel>)
+    static std::vector<std::pair<EntityID, EntityID>> CollisionDetection(
+      OrthoTreeManaged const& leftTree, OrthoTreeManaged const& rightTree, TFloatScalar tolerance, TExecMode execMode) noexcept
+    {
+      return leftTree.template CollisionDetection<TExecMode>(rightTree, tolerance, execMode);
     }
 
 

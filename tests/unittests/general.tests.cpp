@@ -5719,4 +5719,347 @@ namespace GeneralTest
     }
   };
 
+  TEST_CLASS(CollisionDetectionTests)
+  {
+    template<dim_t N>
+    static vector<std::pair<EntityID, EntityID>> BruteForceBoxSelf(vector<BoundingBoxND<N>> const& boxes, double tolerance = GeneralGeometryAdapterND<N>::BASE_TOLERANCE)
+    {
+      using GA = GeneralGeometryAdapterND<N>;
+      vector<std::pair<EntityID, EntityID>> expected;
+      auto const n = static_cast<EntityID>(boxes.size());
+      for (EntityID i = 0; i < n; ++i)
+        for (EntityID j = i + 1; j < n; ++j)
+          if (GA::AreBoxesOverlappedStrict(boxes[i], boxes[j], tolerance))
+            expected.emplace_back(i, j);
+      return expected;
+    }
+
+    template<dim_t N>
+    static vector<std::pair<EntityID, EntityID>> BruteForceBoxCross(
+      vector<BoundingBoxND<N>> const& boxesL,
+      vector<BoundingBoxND<N>> const& boxesR,
+      double tolerance = GeneralGeometryAdapterND<N>::BASE_TOLERANCE)
+    {
+      using GA = GeneralGeometryAdapterND<N>;
+      vector<std::pair<EntityID, EntityID>> expected;
+      auto const nL = static_cast<EntityID>(boxesL.size());
+      auto const nR = static_cast<EntityID>(boxesR.size());
+      for (EntityID i = 0; i < nL; ++i)
+        for (EntityID j = 0; j < nR; ++j)
+          if (GA::AreBoxesOverlappedStrict(boxesL[i], boxesR[j], tolerance))
+            expected.emplace_back(i, j);
+      return expected;
+    }
+
+    template<dim_t N>
+    static vector<std::pair<EntityID, EntityID>> BruteForcePointSelf(vector<PointND<N>> const& points, double tolerance)
+    {
+      using GA = GeneralGeometryAdapterND<N>;
+      vector<std::pair<EntityID, EntityID>> expected;
+      auto const n = static_cast<EntityID>(points.size());
+      for (EntityID i = 0; i < n; ++i)
+        for (EntityID j = i + 1; j < n; ++j)
+          if (GA::ArePointsEqual(points[i], points[j], tolerance))
+            expected.emplace_back(i, j);
+      return expected;
+    }
+
+    template<dim_t N>
+    static vector<std::pair<EntityID, EntityID>> BruteForcePointCross(
+      vector<PointND<N>> const& pointsL, vector<PointND<N>> const& pointsR, double tolerance)
+    {
+      using GA = GeneralGeometryAdapterND<N>;
+      vector<std::pair<EntityID, EntityID>> expected;
+      auto const nL = static_cast<EntityID>(pointsL.size());
+      auto const nR = static_cast<EntityID>(pointsR.size());
+      for (EntityID i = 0; i < nL; ++i)
+        for (EntityID j = 0; j < nR; ++j)
+          if (GA::ArePointsEqual(pointsL[i], pointsR[j], tolerance))
+            expected.emplace_back(i, j);
+      return expected;
+    }
+
+    static vector<BoundingBox3D> GenerateRandomBoxes3D(std::size_t count, uint32_t seed, double spaceMax = 10.0, double sizeMax = 1.2)
+    {
+      auto rng = std::mt19937(seed);
+      auto posDist = std::uniform_real_distribution<double>(0.0, spaceMax - 0.1);
+      auto sizeDist = std::uniform_real_distribution<double>(0.05, sizeMax);
+      vector<BoundingBox3D> boxes(count);
+      for (std::size_t i = 0; i < count; ++i)
+      {
+        for (dim_t d = 0; d < 3; ++d)
+        {
+          boxes[i].Min[d] = posDist(rng);
+          boxes[i].Max[d] = std::min(boxes[i].Min[d] + sizeDist(rng), spaceMax);
+        }
+      }
+      return boxes;
+    }
+
+    static void AssertPairsMatch(vector<std::pair<EntityID, EntityID>> actual, vector<std::pair<EntityID, EntityID>> const& expected, bool expectCanonical)
+    {
+      if (expectCanonical)
+      {
+        for (auto const& [a, b] : actual)
+          Assert::IsTrue(a < b);
+      }
+      std::ranges::sort(actual);
+      Assert::AreEqual(expected.size(), actual.size());
+      Assert::IsTrue(actual == expected);
+    }
+
+  public:
+    TEST_METHOD(StaticBVH_2AryAnd8Ary_SelfAndCross_SeqAndPar)
+    {
+      auto const boxesL = GenerateRandomBoxes3D(2200, 101, 20.0, 1.0);
+      auto const boxesR = GenerateRandomBoxes3D(2200, 202, 20.0, 1.0);
+      auto const expectedSelf = BruteForceBoxSelf(boxesL);
+      auto const expectedCross = BruteForceBoxCross(boxesL, boxesR);
+
+      // Binary BVH (CHILD_NUM = 2)
+      {
+        auto const bvhL = StaticBVHBox3D(boxesL, 8);
+        auto const bvhR = StaticBVHBox3D(boxesR, 8);
+
+        AssertPairsMatch(bvhL.CollisionDetection(boxesL), expectedSelf, true);
+        AssertPairsMatch(bvhL.template CollisionDetection<ParExec>(boxesL), expectedSelf, true);
+        AssertPairsMatch(StaticBVHBox3D::CollisionDetection(bvhL, boxesL, bvhR, boxesR), expectedCross, false);
+        AssertPairsMatch(StaticBVHBox3D::template CollisionDetection<ParExec>(bvhL, boxesL, bvhR, boxesR), expectedCross, false);
+
+        // Zero-overhead lambda detector filter
+        auto const evenOnly = [](EntityID a, EntityID b) noexcept { return ((a + b) % 2) == 0; };
+        vector<std::pair<EntityID, EntityID>> expectedFiltered;
+        for (auto const& p : expectedSelf)
+          if (evenOnly(p.first, p.second))
+            expectedFiltered.push_back(p);
+        AssertPairsMatch(bvhL.CollisionDetection(boxesL, evenOnly), expectedFiltered, true);
+        AssertPairsMatch(bvhL.CollisionDetection(boxesL, evenOnly, StaticBVHBox3D::GA::BASE_TOLERANCE, PAR_EXEC), expectedFiltered, true);
+      }
+
+      // 8-ary BVH (CHILD_NUM = 8)
+      {
+        auto const bvhL = StaticBVHNBoxND<3, 8>(boxesL, 12);
+        auto const bvhR = StaticBVHNBoxND<3, 8>(boxesR, 12);
+
+        AssertPairsMatch(bvhL.CollisionDetection(boxesL), expectedSelf, true);
+        AssertPairsMatch(bvhL.template CollisionDetection<ParExec>(boxesL), expectedSelf, true);
+        AssertPairsMatch(StaticBVHNBoxND<3, 8>::CollisionDetection(bvhL, boxesL, bvhR, boxesR), expectedCross, false);
+        AssertPairsMatch(StaticBVHNBoxND<3, 8>::template CollisionDetection<ParExec>(bvhL, boxesL, bvhR, boxesR), expectedCross, false);
+      }
+    }
+
+    TEST_METHOD(LooseAndRegularOctrees_AllStorageModes_SelfAndCross)
+    {
+      auto const boxesL = GenerateRandomBoxes3D(600, 303);
+      auto const boxesR = GenerateRandomBoxes3D(600, 404);
+      auto const expectedSelf = BruteForceBoxSelf(boxesL);
+      auto const expectedCross = BruteForceBoxCross(boxesL, boxesR);
+
+      auto const testTreeType = [&]<typename TTree>(depth_t maxDepth, std::size_t maxElem) {
+        auto const treeL = TTree(boxesL, maxDepth, std::nullopt, maxElem);
+        auto const treeR = TTree(boxesR, maxDepth, std::nullopt, maxElem);
+
+        AssertPairsMatch(treeL.CollisionDetection(boxesL), expectedSelf, true);
+        AssertPairsMatch(treeL.template CollisionDetection<ParExec>(boxesL), expectedSelf, true);
+        AssertPairsMatch(TTree::CollisionDetection(treeL, boxesL, treeR, boxesR), expectedCross, false);
+        AssertPairsMatch(TTree::template CollisionDetection<ParExec>(treeL, boxesL, treeR, boxesR), expectedCross, false);
+      };
+
+      // Dynamic Loose: MBR, MinPoint, None
+      testTreeType.template operator()<OrthoTreeBoxND<3, true, double, true, NodeGeometryStorage::MBR>>(6, 8);
+      testTreeType.template operator()<OrthoTreeBoxND<3, true, double, true, NodeGeometryStorage::MinPoint>>(6, 8);
+      testTreeType.template operator()<OrthoTreeBoxND<3, true, double, true, NodeGeometryStorage::None>>(6, 8);
+
+      // Dynamic Regular (exercises fat internal nodes -> in-place mini-BVH bucketizing)
+      testTreeType.template operator()<OrthoTreeBoxND<3, false, double, true, NodeGeometryStorage::MBR>>(4, 8);
+      testTreeType.template operator()<OrthoTreeBoxND<3, false, double, true, NodeGeometryStorage::MinPoint>>(4, 8);
+
+      // Static Loose & Regular
+      testTreeType.template operator()<StaticOrthoTreeBoxND<3, true, double, true, NodeGeometryStorage::MBR>>(6, 8);
+      testTreeType.template operator()<StaticOrthoTreeBoxND<3, true, double, true, NodeGeometryStorage::MinPoint>>(6, 8);
+      testTreeType.template operator()<StaticOrthoTreeBoxND<3, false, double, true, NodeGeometryStorage::MBR>>(4, 8);
+    }
+
+    TEST_METHOD(DynamicLooseOctree_PostErase_StaleMBR)
+    {
+      auto boxes = GenerateRandomBoxes3D(300, 505);
+      auto tree = OctreeBoxM(boxes, 6, std::nullopt, 6);
+      for (std::size_t i = 0; i < 150; ++i)
+        Assert::IsTrue(tree.Erase(EntityID(0)));
+
+      auto const expected = BruteForceBoxSelf(tree.GetData());
+      AssertPairsMatch(tree.CollisionDetection(), expected, true);
+      AssertPairsMatch(tree.template CollisionDetection<ParExec>(), expected, true);
+    }
+
+    TEST_METHOD(PointTrees_ZeroAndPositiveTolerance_BoundaryAndBVH)
+    {
+      // Includes identical points and points straddling x=0.5 / y=0.5 / z=0.5 octree splitting planes within tolerance
+      vector<Point3D> pointsL = {
+        { 0.5 - 0.004, 0.5,         0.5 },
+        { 0.5 + 0.004, 0.5,         0.5 },
+        { 0.2,         0.5 - 0.003, 0.2 },
+        { 0.2,         0.5 + 0.003, 0.2 },
+        { 0.75,        0.75,        0.75 },
+        { 0.75,        0.75,        0.75 }, // exact duplicate
+        { 0.0,         0.0,         0.0 },
+        { 1.0,         1.0,         1.0 },
+      };
+      auto rng = std::mt19937(606);
+      auto dist = std::uniform_real_distribution<double>(0.0, 1.0);
+      for (int i = 0; i < 600; ++i)
+        pointsL.push_back({ dist(rng), dist(rng), dist(rng) });
+
+      vector<Point3D> pointsR = {
+        { 0.5 + 0.001, 0.5,  0.5 },
+        { 0.75,        0.75, 0.75 },
+        { 0.2,         0.5,  0.2 },
+      };
+      for (int i = 0; i < 300; ++i)
+        pointsR.push_back({ dist(rng), dist(rng), dist(rng) });
+
+      for (double tol : { 0.0, 0.01, 0.05 })
+      {
+        auto const expectedSelf = BruteForcePointSelf(pointsL, tol);
+        auto const expectedCross = BruteForcePointCross(pointsL, pointsR, tol);
+
+        // Regular Dynamic OctreePoint
+        {
+          auto const treeL = OctreePoint(pointsL, 6, std::nullopt, 4);
+          auto const treeR = OctreePoint(pointsR, 6, std::nullopt, 4);
+          AssertPairsMatch(treeL.CollisionDetection(pointsL, tol), expectedSelf, true);
+          AssertPairsMatch(treeL.CollisionDetection(pointsL, tol, PAR_EXEC), expectedSelf, true);
+          AssertPairsMatch(OctreePoint::CollisionDetection(treeL, pointsL, treeR, pointsR, tol), expectedCross, false);
+          AssertPairsMatch(OctreePoint::CollisionDetection(treeL, pointsL, treeR, pointsR, tol, PAR_EXEC), expectedCross, false);
+        }
+
+        // Static OrthoTreePoint
+        {
+          auto const treeL = StaticOrthoTreePointND<3>(pointsL, 6, std::nullopt, 4);
+          auto const treeR = StaticOrthoTreePointND<3>(pointsR, 6, std::nullopt, 4);
+          AssertPairsMatch(treeL.CollisionDetection(pointsL, tol), expectedSelf, true);
+          AssertPairsMatch(treeL.CollisionDetection(pointsL, tol, PAR_EXEC), expectedSelf, true);
+          AssertPairsMatch(StaticOrthoTreePointND<3>::CollisionDetection(treeL, pointsL, treeR, pointsR, tol), expectedCross, false);
+        }
+
+        // StaticBVHPoint
+        {
+          auto const bvhL = StaticBVHPoint3D(pointsL, 4);
+          auto const bvhR = StaticBVHPoint3D(pointsR, 4);
+          AssertPairsMatch(bvhL.CollisionDetection(pointsL, tol), expectedSelf, true);
+          AssertPairsMatch(bvhL.CollisionDetection(pointsL, tol, PAR_EXEC), expectedSelf, true);
+          AssertPairsMatch(StaticBVHPoint3D::CollisionDetection(bvhL, pointsL, bvhR, pointsR, tol), expectedCross, false);
+          AssertPairsMatch(StaticBVHPoint3D::CollisionDetection(bvhL, pointsL, bvhR, pointsR, tol, PAR_EXEC), expectedCross, false);
+        }
+      }
+    }
+
+    TEST_METHOD(EmptySingleAndDisjointTrees)
+    {
+      vector<BoundingBox3D> const emptyBoxes;
+      vector<BoundingBox3D> const singleBox = { { { 0.0, 0.0, 0.0 }, { 1.0, 1.0, 1.0 } } };
+
+      // Empty default-constructed & empty-created trees must not crash
+      {
+        StaticBVHBox3D emptyBvh;
+        Assert::IsTrue(emptyBvh.CollisionDetection(emptyBoxes).empty());
+        Assert::IsTrue(emptyBvh.template CollisionDetection<ParExec>(emptyBoxes).empty());
+        Assert::IsTrue(StaticBVHBox3D::CollisionDetection(emptyBvh, emptyBoxes, emptyBvh, emptyBoxes).empty());
+
+        StaticOrthoTreeBoxND<3> emptyStaticOt;
+        Assert::IsTrue(emptyStaticOt.CollisionDetection(emptyBoxes).empty());
+        Assert::IsTrue(StaticOrthoTreeBoxND<3>::CollisionDetection(emptyStaticOt, emptyBoxes, emptyStaticOt, emptyBoxes).empty());
+
+        OctreeBox emptyDynOt;
+        Assert::IsTrue(emptyDynOt.CollisionDetection(emptyBoxes).empty());
+        Assert::IsTrue(OctreeBox::CollisionDetection(emptyDynOt, emptyBoxes, emptyDynOt, emptyBoxes).empty());
+
+        StaticBVHBox3D singleBvh(singleBox);
+        Assert::IsTrue(singleBvh.CollisionDetection(singleBox).empty());
+        Assert::IsTrue(StaticBVHBox3D::CollisionDetection(emptyBvh, emptyBoxes, singleBvh, singleBox).empty());
+      }
+
+      // Disjoint trees early-exit cleanly
+      {
+        auto boxesL = GenerateRandomBoxes3D(600, 707, 10.0, 1.0);
+        auto boxesR = GenerateRandomBoxes3D(600, 808, 10.0, 1.0);
+        for (auto& b : boxesR)
+        {
+          for (dim_t d = 0; d < 3; ++d)
+          {
+            b.Min[d] += 100.0;
+            b.Max[d] += 100.0;
+          }
+        }
+        auto const bvhL = StaticBVHBox3D(boxesL);
+        auto const bvhR = StaticBVHBox3D(boxesR);
+        Assert::IsTrue(StaticBVHBox3D::CollisionDetection(bvhL, boxesL, bvhR, boxesR).empty());
+        Assert::IsTrue(StaticBVHBox3D::template CollisionDetection<ParExec>(bvhL, boxesL, bvhR, boxesR).empty());
+      }
+    }
+
+    TEST_METHOD(CoincidentCluster_HighDim_AndMapKeyed)
+    {
+      // Unsplittable coincident cluster >= PARALLEL_MIN_ENTITIES (exercises LeafSelfChunk under ParExec)
+      {
+        constexpr std::size_t N = 520;
+        vector<BoundingBox3D> coincident(N, BoundingBox3D{ { 1.0, 1.0, 1.0 }, { 2.0, 2.0, 2.0 } });
+        auto const expectedCount = N * (N - 1) / 2;
+        auto const bvh = StaticBVHBox3D(coincident, 16);
+        Assert::AreEqual(expectedCount, bvh.CollisionDetection(coincident).size());
+        Assert::AreEqual(expectedCount, bvh.template CollisionDetection<ParExec>(coincident).size());
+      }
+
+      // Flat zero-thickness and NaN boxes must never falsely report overlap
+      {
+        auto const qnan = std::numeric_limits<double>::quiet_NaN();
+        auto const flatA = BoundingBox3D{ { 0.0, 0.0, 0.0 }, { 1.0, 1.0, 0.0 } };
+        auto const flatB = BoundingBox3D{ { 0.5, 0.5, 0.0 }, { 1.5, 1.5, 0.0 } };
+        auto const nanBox = BoundingBox3D{ { qnan, 0.0, 0.0 }, { 1.0, 1.0, 1.0 } };
+        Assert::IsFalse(GeneralGeometryAdapterND<3>::AreBoxesOverlappedStrict(flatA, flatB, 0.0));
+        Assert::IsFalse(GeneralGeometryAdapterND<3>::AreBoxesOverlappedStrict(nanBox, flatA, 0.0));
+      }
+
+      // High-D (6D: exercises !STORE_INLINE_GEOMETRY indirect fallback)
+      {
+        auto rng = std::mt19937(909);
+        auto dist = std::uniform_real_distribution<double>(0.0, 4.0);
+        vector<BoundingBoxND<6>> boxes6D(120);
+        for (auto& b : boxes6D)
+        {
+          for (dim_t d = 0; d < 6; ++d)
+          {
+            b.Min[d] = dist(rng);
+            b.Max[d] = b.Min[d] + 1.5;
+          }
+        }
+        auto const expected = BruteForceBoxSelf(boxes6D);
+        auto const bvh6D = StaticBVHBoxND<6>(boxes6D, 8);
+        AssertPairsMatch(bvh6D.CollisionDetection(boxes6D), expected, true);
+      }
+
+      // EntityKeyed unordered_map
+      {
+        std::unordered_map<EntityID, BoundingBox3D> mapBoxes;
+        auto const raw = GenerateRandomBoxes3D(200, 1010);
+        for (std::size_t i = 0; i < raw.size(); ++i)
+          mapBoxes.emplace(EntityID(1000 + i * 3), raw[i]);
+
+        auto const tree = OctreeBoxMap(mapBoxes, 5, std::nullopt, 6);
+        auto actualSeq = tree.CollisionDetection(mapBoxes);
+        auto actualPar = tree.template CollisionDetection<ParExec>(mapBoxes);
+
+        vector<std::pair<EntityID, EntityID>> expected;
+        for (auto const& [k1, b1] : mapBoxes)
+          for (auto const& [k2, b2] : mapBoxes)
+            if (k1 < k2 && GeneralGeometryAdapterND<3>::AreBoxesOverlappedStrict(b1, b2, GeneralGeometryAdapterND<3>::BASE_TOLERANCE))
+              expected.emplace_back(k1, k2);
+        std::ranges::sort(expected);
+
+        AssertPairsMatch(actualSeq, expected, true);
+        AssertPairsMatch(actualPar, expected, true);
+      }
+    }
+  };
+
 } // namespace GeneralTest

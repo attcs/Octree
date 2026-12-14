@@ -162,7 +162,7 @@ namespace OrthoTree
     constexpr typename IGM::Vector CalculateNodeSize(depth_t depthID) const noexcept
       requires(CONFIG::NODE_GEOMETRY_STORAGE == NodeGeometryStorage::None)
     {
-      return IGM::Multiply(m_nominalTreeBox.size, IGM_Geometry(1) / static_cast<IGM_Geometry>(detail::pow2(depthID)));
+      return IGM::Multiply(m_nominalTreeBox.size, IGM_Geometry(CONFIG::LOOSE_FACTOR) / static_cast<IGM_Geometry>(detail::pow2(depthID)));
     }
 
   public:

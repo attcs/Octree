@@ -696,35 +696,86 @@ namespace OrthoTree
     using FCollisionDetector = typename TOrthoTreeCore::FCollisionDetector;
 
     // Collision detection between the contained elements
-    template<typename TExecMode = SeqExec>
+    template<typename TExecMode = SeqExec, typename TCollisionDetector = std::optional<FCollisionDetector>>
+      requires(
+        !std::is_same_v<std::remove_cvref_t<TCollisionDetector>, SeqExec> &&
+        !std::is_same_v<std::remove_cvref_t<TCollisionDetector>, ExecutionTags::Parallel>)
     std::vector<std::pair<EntityID, EntityID>> CollisionDetection(
       TFloatScalar tolerance = GA::BASE_TOLERANCE,
-      std::optional<FCollisionDetector> const& collisionDetector = std::nullopt,
+      TCollisionDetector const& collisionDetector = std::nullopt,
       TExecMode execMode = {}) const noexcept
     {
-      if (collisionDetector)
-        return m_tree.CollisionDetection(m_entities, FCollisionDetector(*collisionDetector), tolerance, execMode);
+      using Decayed = std::remove_cvref_t<TCollisionDetector>;
+      if constexpr (std::is_same_v<Decayed, std::monostate> || std::is_same_v<Decayed, std::nullopt_t>)
+      {
+        return m_tree.template CollisionDetection<TExecMode>(m_entities, tolerance, execMode);
+      }
+      else if constexpr (detail::IsStdOptionalV<Decayed>)
+      {
+        if (collisionDetector.has_value())
+          return m_tree.template CollisionDetection<TExecMode>(m_entities, *collisionDetector, tolerance, execMode);
+        else
+          return m_tree.template CollisionDetection<TExecMode>(m_entities, tolerance, execMode);
+      }
       else
-        return m_tree.template CollisionDetection<TExecMode>(m_entities, tolerance);
+      {
+        return m_tree.template CollisionDetection<TExecMode>(m_entities, collisionDetector, tolerance, execMode);
+      }
+    }
+
+    // Collision detection between the contained elements with explicit execution mode
+    template<typename TExecMode>
+      requires(std::is_same_v<TExecMode, SeqExec> || std::is_same_v<TExecMode, ExecutionTags::Parallel>)
+    std::vector<std::pair<EntityID, EntityID>> CollisionDetection(TFloatScalar tolerance, TExecMode execMode) const noexcept
+    {
+      return m_tree.template CollisionDetection<TExecMode>(m_entities, tolerance, execMode);
     }
 
     // Collision detection with another tree
+    template<typename TExecMode = SeqExec, typename TCollisionDetector = std::optional<FCollisionDetector>>
+      requires(
+        !std::is_same_v<std::remove_cvref_t<TCollisionDetector>, SeqExec> &&
+        !std::is_same_v<std::remove_cvref_t<TCollisionDetector>, ExecutionTags::Parallel>)
     std::vector<std::pair<EntityID, EntityID>> CollisionDetection(
       OrthoTreeManaged const& otherTree,
       TFloatScalar tolerance = GA::BASE_TOLERANCE,
-      std::optional<FCollisionDetector> const& collisionDetector = std::nullopt) const noexcept
+      TCollisionDetector const& collisionDetector = std::nullopt,
+      TExecMode execMode = {}) const noexcept
     {
-      return m_tree.CollisionDetection(m_tree, m_entities, otherTree.m_tree, otherTree.m_entities, tolerance, collisionDetector);
+      return m_tree.template CollisionDetection<TExecMode>(m_tree, m_entities, otherTree.m_tree, otherTree.m_entities, tolerance, collisionDetector, execMode);
+    }
+
+    // Collision detection with another tree with explicit execution mode
+    template<typename TExecMode>
+      requires(std::is_same_v<TExecMode, SeqExec> || std::is_same_v<TExecMode, ExecutionTags::Parallel>)
+    std::vector<std::pair<EntityID, EntityID>> CollisionDetection(
+      OrthoTreeManaged const& otherTree, TFloatScalar tolerance, TExecMode execMode) const noexcept
+    {
+      return m_tree.template CollisionDetection<TExecMode>(m_tree, m_entities, otherTree.m_tree, otherTree.m_entities, tolerance, execMode);
     }
 
     // Collision detection between trees
+    template<typename TExecMode = SeqExec, typename TCollisionDetector = std::optional<FCollisionDetector>>
+      requires(
+        !std::is_same_v<std::remove_cvref_t<TCollisionDetector>, SeqExec> &&
+        !std::is_same_v<std::remove_cvref_t<TCollisionDetector>, ExecutionTags::Parallel>)
     static std::vector<std::pair<EntityID, EntityID>> CollisionDetection(
       OrthoTreeManaged const& leftTree,
       OrthoTreeManaged const& rightTree,
       TFloatScalar tolerance = GA::BASE_TOLERANCE,
-      std::optional<FCollisionDetector> const& collisionDetector = std::nullopt) noexcept
+      TCollisionDetector const& collisionDetector = std::nullopt,
+      TExecMode execMode = {}) noexcept
     {
-      return leftTree.CollisionDetection(rightTree, tolerance, collisionDetector);
+      return leftTree.template CollisionDetection<TExecMode>(rightTree, tolerance, collisionDetector, execMode);
+    }
+
+    // Collision detection between trees with explicit execution mode
+    template<typename TExecMode>
+      requires(std::is_same_v<TExecMode, SeqExec> || std::is_same_v<TExecMode, ExecutionTags::Parallel>)
+    static std::vector<std::pair<EntityID, EntityID>> CollisionDetection(
+      OrthoTreeManaged const& leftTree, OrthoTreeManaged const& rightTree, TFloatScalar tolerance, TExecMode execMode) noexcept
+    {
+      return leftTree.template CollisionDetection<TExecMode>(rightTree, tolerance, execMode);
     }
 
 

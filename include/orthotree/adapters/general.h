@@ -289,7 +289,15 @@ namespace OrthoTree
 
     static constexpr bool AreBoxesOverlappedStrict(Box const& e1, Box const& e2, FloatScalar tolerance) noexcept
     {
-      return GetBoxRelation(e1, e2, tolerance) == EBoxRelation::Overlapped;
+      for (dim_t dimensionID = 0; dimensionID < DIMENSION_NO; ++dimensionID)
+      {
+        if (
+          !IsLessS(Base::GetBoxMinC(e1, dimensionID), Base::GetBoxMaxC(e2, dimensionID), tolerance) ||
+          !IsLessS(Base::GetBoxMinC(e2, dimensionID), Base::GetBoxMaxC(e1, dimensionID), tolerance))
+          return false;
+      }
+
+      return true;
     }
 
     static constexpr bool AreBoxesOverlapped(
@@ -309,11 +317,11 @@ namespace OrthoTree
       }
       else
       {
+        if (!fOverlapPtTouchAllowed)
+          return AreBoxesOverlappedStrict(e1, e2, tolerance);
+
         auto const rel = GetBoxRelation(e1, e2, tolerance);
-        if (fOverlapPtTouchAllowed)
-          return rel == EBoxRelation::Adjecent || rel == EBoxRelation::Overlapped;
-        else
-          return rel == EBoxRelation::Overlapped;
+        return rel == EBoxRelation::Adjecent || rel == EBoxRelation::Overlapped;
       }
     }
 

@@ -145,6 +145,86 @@ namespace OrthoTree::detail
       return sizes;
     }
 
+    static constexpr bool AreBoxesOverlappingStrict(Box const& a, Box const& b) noexcept
+    {
+      for (dim_t dimensionID = 0; dimensionID < DIMENSION_NO; ++dimensionID)
+      {
+        if (!(a.Min[dimensionID] < b.Max[dimensionID]) || !(b.Min[dimensionID] < a.Max[dimensionID]))
+          return false;
+      }
+
+      return true;
+    }
+
+    static constexpr bool AreBoxesOverlappingStrictAD(TBox const& a, Box const& b) noexcept
+    {
+      for (dim_t dimensionID = 0; dimensionID < DIMENSION_NO; ++dimensionID)
+      {
+        if (!(Geometry(GA::GetBoxMinC(a, dimensionID)) < b.Max[dimensionID]) || !(b.Min[dimensionID] < Geometry(GA::GetBoxMaxC(a, dimensionID))))
+          return false;
+      }
+
+      return true;
+    }
+
+    static constexpr bool AreBoxesWithinDistance(Box const& a, Box const& b, Geometry maxDistance) noexcept
+    {
+      auto const tol = std::max(Geometry(0), maxDistance);
+      auto const tol2 = tol * tol;
+      Geometry dist2 = {};
+      for (dim_t dimensionID = 0; dimensionID < DIMENSION_NO; ++dimensionID)
+      {
+        if (!(a.Min[dimensionID] <= a.Max[dimensionID]) || !(b.Min[dimensionID] <= b.Max[dimensionID]))
+          return false;
+
+        auto const gap = std::max(a.Min[dimensionID] - b.Max[dimensionID], b.Min[dimensionID] - a.Max[dimensionID]);
+        if (gap > Geometry(0))
+        {
+          if (gap > tol)
+            return false;
+          dist2 += gap * gap;
+        }
+      }
+
+      return dist2 <= tol2;
+    }
+
+    static constexpr bool IsPointWithinBoxDistanceAD(TVector const& point, Box const& box, Geometry maxDistance) noexcept
+    {
+      auto const tol = std::max(Geometry(0), maxDistance);
+      auto const tol2 = tol * tol;
+      Geometry dist2 = {};
+      for (dim_t dimensionID = 0; dimensionID < DIMENSION_NO; ++dimensionID)
+      {
+        auto const p = Geometry(GA::GetPointC(point, dimensionID));
+        if (!(p == p))
+          return false;
+
+        auto const gap = std::max(box.Min[dimensionID] - p, p - box.Max[dimensionID]);
+        if (gap > Geometry(0))
+        {
+          if (gap > tol)
+            return false;
+          dist2 += gap * gap;
+        }
+      }
+
+      return dist2 <= tol2;
+    }
+
+    template<typename TEntityGeometry>
+    static constexpr Geometry GetEntityCenterCAD(TEntityGeometry const& entityGeometry, dim_t dimensionID) noexcept
+    {
+      using EntityGeometry = std::remove_cvref_t<TEntityGeometry>;
+      if constexpr (std::is_same_v<TVector, EntityGeometry>)
+        return Geometry(GA::GetPointC(entityGeometry, dimensionID));
+      else if constexpr (std::is_same_v<TBox, EntityGeometry>)
+        return Geometry(GA::GetBoxMinC(entityGeometry, dimensionID)) * Geometry(0.5) +
+               Geometry(GA::GetBoxMaxC(entityGeometry, dimensionID)) * Geometry(0.5);
+      else
+        static_assert(false, "Unsupported geometry type!");
+    }
+
     static bool AreBoxesOverlappingByMinPoint(
       Vector const& minPointLhs, Vector const& sizeLhs, Vector const& minPointRhs, Vector const& sizeRhs, Geometry tolerance) noexcept
     {
@@ -454,6 +534,39 @@ namespace OrthoTree::detail
           distance[dimensionID] = std::max(Geometry{}, centerDistance[dimensionID] - halfSize[dimensionID]);
         }
         return Size(distance);
+      }
+    }
+
+    static constexpr Geometry GetBoxExtentSum(Box const& box) noexcept
+    {
+      Geometry sum = {};
+      for (dim_t dimensionID = 0; dimensionID < DIMENSION_NO; ++dimensionID)
+        sum += box.Max[dimensionID] - box.Min[dimensionID];
+      return sum;
+    }
+
+    static constexpr Geometry GetBoxSplitCostMetric(Box const& box, [[maybe_unused]] bool useLinearMetric = false) noexcept
+    {
+      if constexpr (DIMENSION_NO == 1)
+      {
+        return box.Max[0] - box.Min[0];
+      }
+      else if constexpr (DIMENSION_NO == 2)
+      {
+        return (box.Max[0] - box.Min[0]) + (box.Max[1] - box.Min[1]);
+      }
+      else if constexpr (DIMENSION_NO == 3)
+      {
+        auto const dx = box.Max[0] - box.Min[0];
+        auto const dy = box.Max[1] - box.Min[1];
+        auto const dz = box.Max[2] - box.Min[2];
+        if (useLinearMetric)
+          return dx + dy + dz;
+        return dx * dy + dy * dz + dz * dx;
+      }
+      else
+      {
+        return GetBoxExtentSum(box);
       }
     }
 
