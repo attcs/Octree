@@ -31,25 +31,25 @@ jobs:
       - name: Install dependencies on ubuntu
         run: |
           sudo apt-get update
-          sudo apt install libtbb-dev
-          sudo apt-get install ninja-build cmake
+          sudo apt-get install -y ninja-build cmake libtbb-dev libgtest-dev libboost-dev libeigen3-dev libglm-dev libcgal-dev
           ninja --version
           cmake --version
-          gcc --version
+          g++ --version
       - name: Configure
         shell: bash
         run: |
-          mkdir build
-          mkdir instdir
-          cmake ${{env.CMAKE_FILE_PATH}} -B build
+          cmake -S ${{env.CMAKE_FILE_PATH}} -B build_gcc -G Ninja
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=${{env.BUILD_CONFIGURATION}} -DORTHOTREE_BUILD_TESTS=ON
       - name: Build
         shell: bash
         run: |
-          make -C build
+          cmake --build build_gcc
+          cmake --build build --parallel
       - name: Run
         shell: bash
         run: |
-          ./build/octree
+          ./build_gcc/octree
+          ctest --test-dir build --output-on-failure
   msvc_build_and_test:
     strategy:
       matrix:
@@ -59,6 +59,8 @@ jobs:
 
     steps:
     - uses: actions/checkout@v4
+      with:
+        submodules: recursive
 
     - name: Set up Python
       uses: actions/setup-python@v5
@@ -71,6 +73,12 @@ jobs:
     - name: Add MSBuild to PATH
       uses: microsoft/setup-msbuild@v1.0.2
 
+    - name: Cache NuGet packages
+      uses: actions/cache@v4
+      with:
+        path: tests/unittests/packages
+        key: ${{ runner.os }}-nuget-${{ hashFiles('tests/unittests/packages.config') }}
+
     - name: Restore NuGet packages
       working-directory: ${{env.GITHUB_WORKSPACE}}
       run: nuget restore ${{env.SOLUTION_FILE_PATH}}
@@ -81,8 +89,5 @@ jobs:
       # See https://docs.microsoft.com/visualstudio/msbuild/msbuild-command-line-reference
       run: msbuild /m /p:Configuration=${{env.BUILD_CONFIGURATION}} ${{env.SOLUTION_FILE_PATH}} /p:Platform=${{matrix.targetplatform}}
                 
-    - name: Setup VSTest Path
-      uses: darenm/Setup-VSTest@v1
-      
-    - name: VSTest
-      run: vstest.console.exe /Platform:${{matrix.targetplatform}} ./tests/unittests/!bin/${{matrix.targetplatform}}/${{env.BUILD_CONFIGURATION}}/unittests.dll
+    - name: Run Tests
+      run: ./tests/unittests/!bin/${{matrix.targetplatform}}/${{env.BUILD_CONFIGURATION}}/unittests.exe

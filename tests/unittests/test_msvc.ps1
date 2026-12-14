@@ -23,13 +23,6 @@ if (-not $msbuild) {
 }
 Write-Host "Found MSBuild: $msbuild" -ForegroundColor Green
 
-# Find VSTest.console
-$vstest = & $vswhere -latest -products * -find **\vstest.console.exe | Select-Object -First 1
-if (-not $vstest) {
-  Write-Error "vstest.console.exe not found. Make sure you have the 'Desktop development with C++' workload."
-  return
-}
-Write-Host "Found VSTest: $vstest" -ForegroundColor Green
 
 # Find NuGet
 $nuget = Get-Command nuget -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source
@@ -60,21 +53,20 @@ if ($LASTEXITCODE -ne 0) {
 
 # 3. Test
 Write-Host "`nStep 3: Running tests..." -ForegroundColor Cyan
-# Path from msbuild.yml: ./tests/unittests/!bin/${matrix.targetplatform}/${env.BUILD_CONFIGURATION}/unittests.dll
 # Fix for Win32 vs x86 (msbuild uses Win32 for x86 platform in this solution)
 $platformPath = if ($Platform -eq "x86") { "Win32" } else { $Platform }
-$testDll = "./tests/unittests/!bin/$Platform/$Configuration/unittests.dll"
+$testExe = "./tests/unittests/!bin/$Platform/$Configuration/unittests.exe"
 
-if (-not (Test-Path $testDll)) {
+if (-not (Test-Path $testExe)) {
   # Check alternative path if msbuild output differs
-  $testDll = "./tests/unittests/$platformPath/$Configuration/unittests.dll"
+  $testExe = "./tests/unittests/$platformPath/$Configuration/unittests.exe"
 }
 
-if (Test-Path $testDll) {
-  Write-Host "Running tests in: $testDll" -ForegroundColor Yellow
-  & $vstest /Platform:$Platform /logger:"console;verbosity=detailed" $testDll
+if (Test-Path $testExe) {
+  Write-Host "Running tests in: $testExe" -ForegroundColor Yellow
+  & $testExe
 }
 else {
-  Write-Error "Test DLL not found at expected locations! Checked: ./tests/unittests/!bin/$Platform/$Configuration/unittests.dll"
+  Write-Error "Test EXE not found at expected locations! Checked: ./tests/unittests/!bin/$Platform/$Configuration/unittests.exe"
   return
 }

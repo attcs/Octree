@@ -169,8 +169,8 @@ namespace OrthoTree
       auto const box = Core::GetNodeBox(nodeValue);
       TBox outBox = {};
       detail::static_for<GA::DIMENSION_NO>([&, this](auto dimensionID) {
-        GA::SetBoxMinC(outBox, dimensionID, box.Min[dimensionID]);
-        GA::SetBoxMaxC(outBox, dimensionID, box.Max[dimensionID]);
+        GA::SetBoxMinC(outBox, dimensionID, static_cast<TScalar>(box.Min[dimensionID]));
+        GA::SetBoxMaxC(outBox, dimensionID, static_cast<TScalar>(box.Max[dimensionID]));
       });
 
       return outBox;

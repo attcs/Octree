@@ -116,8 +116,8 @@ namespace OrthoTree
       auto const rootBox = GetNodeBox(GetRootNodeID());
       auto box = GA::MakeBox();
       detail::static_for<GA::DIMENSION_NO>([&](auto d) {
-        GA::SetBoxMinC(box, d, rootBox.Min[d]);
-        GA::SetBoxMaxC(box, d, rootBox.Max[d]);
+        GA::SetBoxMinC(box, d, static_cast<TScalar>(rootBox.Min[d]));
+        GA::SetBoxMaxC(box, d, static_cast<TScalar>(rootBox.Max[d]));
       });
       return box;
     }
