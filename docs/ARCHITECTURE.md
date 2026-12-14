@@ -28,7 +28,7 @@ flowchart TD
 
   subgraph Foundation["Policies & Primitives"]
     Policies["Adapters & Config (entity_adapter, configuration, concepts, general)"]
-    Detail["detail/ (si_morton, si_grid, internal_geometry_module, memory_resource)"]
+    Detail["detail/ (si_morton, si_grid, memory_resource)"]
     Policies --> Detail
   end
 
@@ -73,7 +73,7 @@ flowchart TB
 ```
 
 - **Core inheritance vs. standalone**: `DynamicHashOrthoTreeCore` and `StaticLinearOrthoTreeCore` publicly inherit `OrthoTreeCoreBase`. `StaticBVHLinearCore` does **not** inherit `OrthoTreeCoreBase`; it implements the `OrthoTreeCoreView` interface directly.
-- **`OrthoTreeCoreView` concept** (`include/orthotree/core/ot_query.h`): defines the required interface for any spatial tree core (`NodeID`, `NodeIDCR`, `NodeValue`, `EA`, `GA`, `CONFIG`, `IGM`, `GetRootNodeID()`, `GetRootNodeValue()`, `GetNodeValue(nodeID)`, `GetNodeChildren(nodeValue)`, `GetNodeEntities(nodeValue)`, `GetNodeBox(nodeValue)`, `GetNodeMinPoint(nodeValue)`, `GetNodeSize(nodeValue)`, `AreChildNodesOverlapping()`, `IsNodeEntitiesEmpty(nodeValue)`, `GetNodeCount()`).
+- **`OrthoTreeCoreView` concept** (`include/orthotree/core/ot_query.h`): defines the required interface for any spatial tree core (`NodeID`, `NodeIDCR`, `NodeValue`, `EA`, `GA`, `CONFIG`, `FloatGA`, `GetRootNodeID()`, `GetRootNodeValue()`, `GetNodeValue(nodeID)`, `GetNodeChildren(nodeValue)`, `GetNodeEntities(nodeValue)`, `GetNodeBox(nodeValue)`, `GetNodeMinPoint(nodeValue)`, `GetNodeSize(nodeValue)`, `AreChildNodesOverlapping()`, `IsNodeEntitiesEmpty(nodeValue)`, `GetNodeCount()`).
 - **`OrthoTreeQueryBase<TOrthoTreeCore>`** (`include/orthotree/core/ot_query.h`): uses **compile-time mixin inheritance** (`class OrthoTreeQueryBase : public TOrthoTreeCore`) to produce the three public Core aliases (`DynamicOrthoTreeBase`, `StaticOrthoTreeBase`, `StaticBVHLinearBase`) and provides spatial queries uniformly across all cores:
   - `RangeSearch`, `PickSearch`, `GetNearestNeighbors` (kNN for points and boxes)
   - `RayIntersectedFirst`, `RayIntersectedAll`
@@ -98,7 +98,7 @@ flowchart TB
 
 - **Grid Rasterization (`detail/si_grid.h` — `GridSpaceIndexing<GA>`)**:
   - Maps `[boxSpace.Min, boxSpace.Max]` onto integer grid coordinates `[0, 2^maxDepthID - 1]`.
-  - When `IGM::Geometry` is `float` and `maxDepthID >= 16`, automatically selects `ForcedDoubleRasterizationFactors` (`double`) via `std::variant` to prevent precision loss at deep subdivisions; otherwise uses `NativeRasterizationFactors`.
+  - When `FloatGA::FloatScalar` is `float` and `maxDepthID >= 16`, automatically selects `ForcedDoubleRasterizationFactors` (`double`) via `std::variant` to prevent precision loss at deep subdivisions; otherwise uses `NativeRasterizationFactors`.
 - **Morton Encoding (`detail/si_morton.h` — `MortonSpaceIndexing<DIMENSION_NO, MAX_ALLOWED_DEPTH_ID>`)**:
   - `IS_32BIT_LOCATION`: `DIM <= 2` (or `DIM <= 3` when `ORTHOTREE__LOCATIONCODE_32` is defined) → `uint32_t`.
   - `IS_64BIT_LOCATION`: `!IS_32BIT_LOCATION && DIM < 15` → `uint64_t`.
@@ -155,9 +155,9 @@ flowchart TB
 
 ## 6. Geometry & Entity Adaptation
 
-- **Geometry Adapters** (`adapters/concepts.h`, `detail/internal_geometry_module.h`):
+- **Geometry Adapters** (`adapters/concepts.h`, `adapters/general.h`):
   - Adapters satisfy `BaseGeometryAdapterConcept` (types `Scalar`, `FloatScalar`, `Vector`, `Box`, `Ray`, `Plane`; constants `DIMENSION_NO`, `BASE_TOLERANCE`; coordinate/ray/plane accessors) and `GeometryAdapterConcept` (containment, overlap, plane relation).
-  - `InternalGeometryModule<GA>` executes internal geometric math in `GA::FloatScalar` with `GA::BASE_TOLERANCE`. Plane convention is `origo_distance = dot(normal, any_point_on_plane)`.
+  - `GeneralGeometryAdapter` provides all geometric primitives, box/plane/distance/ray-hit math, and resolves an internal floating-point node/working adapter via `FloatGeometryAdapterOf<GA>` (automatically reusing `GA` with zero conversion whenever `GA::Scalar` is floating-point and `GA::Vector`/`GA::Box` are default-constructible, copy-constructible/assignable, and trivially copyable; otherwise falling back to `GeneralGeometryAdapterND<DIMENSION_NO, FloatScalar>`, or using an explicit `GA::FloatGeometryAdapter`). Plane convention is `origo_distance = dot(normal, any_point_on_plane)`.
 - **Entity Adapters** (`core/entity_adapter.h`):
   - `EntityAdapterDefault` decouples `EntityContainer` (owned by `OrthoTreeManaged`) from `EntityContainerView` (passed to `Core`).
   - `EntityIdStrategy`:

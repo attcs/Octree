@@ -12,7 +12,6 @@
 #include "orthotree/detail/bitset_arithmetic.h"
 #include "orthotree/detail/common.h"
 #include "orthotree/detail/inplace_vector.h"
-#include "orthotree/detail/internal_geometry_module.h"
 #include "orthotree/detail/memory_resource.h"
 #include "orthotree/detail/partitioning.h"
 #include "orthotree/detail/sequence_view.h"

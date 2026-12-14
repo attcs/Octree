@@ -40,7 +40,9 @@ namespace OrthoTree::detail
   public:
     using TVector = typename TGeometryAdapter::Vector;
     using TBox = typename TGeometryAdapter::Box;
-    using IGM = InternalGeometryModule<TGeometryAdapter>;
+    using FloatGA = FloatGeometryAdapterOf<TGeometryAdapter>;
+    using FloatVector = typename FloatGA::Vector;
+    using FloatBox = typename FloatGA::Box;
 
   public:
     constexpr MortonGridSpaceIndexing() = default;
@@ -48,7 +50,13 @@ namespace OrthoTree::detail
     template<typename TArchive, typename TGA, bool ALLOW_OUT_SPACE, double LOOSE, depth_t MAX_DP>
     friend void serialize(TArchive& ar, MortonGridSpaceIndexing<TGA, ALLOW_OUT_SPACE, LOOSE, MAX_DP>& si);
 
-    constexpr MortonGridSpaceIndexing(depth_t maxDepthID, typename IGM::Box const& boxSpace) noexcept
+    constexpr MortonGridSpaceIndexing(depth_t maxDepthID, FloatBox const& boxSpace) noexcept
+    : m_grid(GridSpaceIndexing<TGeometryAdapter>(maxDepthID, boxSpace))
+    , m_maxDepthID(maxDepthID)
+    {}
+
+    constexpr MortonGridSpaceIndexing(depth_t maxDepthID, TBox const& boxSpace) noexcept
+      requires(!std::is_same_v<FloatGA, TGeometryAdapter>)
     : m_grid(GridSpaceIndexing<TGeometryAdapter>(maxDepthID, boxSpace))
     , m_maxDepthID(maxDepthID)
     {}
@@ -120,7 +128,7 @@ namespace OrthoTree::detail
 
     constexpr decltype(auto) GetSize() const noexcept { return m_grid.GetSize(); }
 
-    constexpr IGM::Vector CalculateNodeCenter(SI::NodeIDCR nodeID) const noexcept
+    constexpr FloatVector CalculateNodeCenter(SI::NodeIDCR nodeID) const noexcept
     {
       return m_grid.CalculateGridCellCenter(SI::Decode(nodeID, m_maxDepthID), m_maxDepthID - SI::GetDepthID(nodeID));
     }

@@ -25,6 +25,7 @@ SOFTWARE.
 #pragma once
 
 #undef ORTHOTREE_LOOPIVDEP
+#undef ORTHOTREE_FORCEINLINE
 #ifdef CRASH_UNDEF
 #undef CRASH_UNDEF
 #undef CRASH

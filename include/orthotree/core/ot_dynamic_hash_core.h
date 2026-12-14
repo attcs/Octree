@@ -27,7 +27,6 @@ SOFTWARE.
 #include "../detail/bitset_arithmetic.h"
 #include "../detail/common.h"
 #include "../detail/inplace_vector.h"
-#include "../detail/internal_geometry_module.h"
 #include "../detail/memory_resource.h"
 #include "../detail/partitioning.h"
 #include "../detail/si_morton.h"
@@ -106,7 +105,7 @@ namespace OrthoTree
       }
     };
 
-    template<std::size_t CHILD_NO, typename NodeID, typename ChildID, typename EntityID, typename Geometry>
+    template<std::size_t CHILD_NO, typename NodeID, typename ChildID, typename EntityID, typename Geometry, typename TFloatGA = void>
     class OrthoTreeNodeData
     {
     private:
@@ -130,8 +129,8 @@ namespace OrthoTree
     private:
       static constexpr uint32_t SERIALIZED_VERSION_ID = 0;
 
-      template<typename TArchive, std::size_t CHILD_NO2, typename NodeID2, typename ChildID2, typename EntityID2, typename Geometry2>
-      friend void serialize(TArchive& ar, OrthoTreeNodeData<CHILD_NO2, NodeID2, ChildID2, EntityID2, Geometry2>& node);
+      template<typename TArchive, std::size_t CHILD_NO2, typename NodeID2, typename ChildID2, typename EntityID2, typename Geometry2, typename TFloatGA2>
+      friend void serialize(TArchive& ar, OrthoTreeNodeData<CHILD_NO2, NodeID2, ChildID2, EntityID2, Geometry2, TFloatGA2>& node);
 
       template<typename TArchive, typename T, typename TNodes>
       friend void serialize(TArchive& ar, MemoryResource<T>& memoryResource, TNodes& nodes);
@@ -292,7 +291,7 @@ namespace OrthoTree
 
     using NodeGeometry = std::conditional_t<CONFIG::NODE_GEOMETRY_STORAGE == NodeGeometryStorage::None, std::monostate, typename Base::NodeGeometry>;
 
-    using Node = detail::OrthoTreeNodeData<SI::CHILD_NO, NodeID, typename SI::ChildID, EntityID, NodeGeometry>;
+    using Node = detail::OrthoTreeNodeData<SI::CHILD_NO, NodeID, typename SI::ChildID, EntityID, NodeGeometry, FloatGA>;
 
     template<typename TData>
     using LinearNodeContainer = typename CONFIG::template UMapNodeContainer<NodeID, TData, detail::SentinelMortonHash<NodeID>>;
@@ -341,7 +340,7 @@ namespace OrthoTree
       std::size_t maxElementNo = CONFIG::DEFAULT_TARGET_ELEMENT_NUM_IN_NODES,
       std::size_t estimatedEntityNo = detail::MemoryResource<EntityID>::DEFAULT_PAGE_SIZE) noexcept
     {
-      InitBase(IGM::GetBoxAD(boxSpace), maxDepthID, maxElementNo, estimatedEntityNo);
+      InitBase(detail::ConvertBox<FloatGA, GA>(boxSpace), maxDepthID, maxElementNo, estimatedEntityNo);
     }
 
     // Initialize the base octree structure with entity collection
@@ -445,8 +444,9 @@ namespace OrthoTree
       }();
 
       detail::static_for<GA::DIMENSION_NO>([&](auto dimensionID) {
-        GA::SetBoxMinC(box, dimensionID, static_cast<TScalar>(minPoint[dimensionID]));
-        GA::SetBoxMaxC(box, dimensionID, static_cast<TScalar>(minPoint[dimensionID] + size[dimensionID]));
+        auto const minC = FloatGA::GetPointC(minPoint, dimensionID);
+        GA::SetBoxMinC(box, dimensionID, static_cast<TScalar>(minC));
+        GA::SetBoxMaxC(box, dimensionID, static_cast<TScalar>(minC + FloatGA::GetPointC(size, dimensionID)));
       });
 
       return box;
@@ -496,7 +496,7 @@ namespace OrthoTree
         auto const depthID = SI::GetDepthID(nodeValue->first);
         auto const& nodeHalfSize = Base::GetNodeSize(depthID + 1);
 
-        return IGM::Sub(nodeCenter, nodeHalfSize);
+        return FloatGA::Subtract(nodeCenter, nodeHalfSize);
       }
       else if constexpr (CONFIG::NODE_GEOMETRY_STORAGE == NodeGeometryStorage::MinPoint)
         return nodeValue->second.GetGeometry();
@@ -522,10 +522,10 @@ namespace OrthoTree
     constexpr decltype(auto) GetNodeChildren(NodeValue nodeValue) const noexcept { return nodeValue->second.GetChildren(); }
 
     // Get Node box
-    constexpr IGM::Box GetNodeBox(NodeValue nodeValue) const noexcept
+    constexpr NodeBox GetNodeBox(NodeValue nodeValue) const noexcept
     {
       auto const& minPoint = GetNodeMinPoint(nodeValue);
-      return { .Min = minPoint, .Max = IGM::Add(minPoint, GetNodeSize(nodeValue)) };
+      return FloatGA::MakeBox(minPoint, FloatGA::Add(minPoint, GetNodeSize(nodeValue)));
     }
 
     // Is the node has any entity
@@ -568,11 +568,14 @@ namespace OrthoTree
         auto const depthID = SI::GetDepthID(nodeValue->first);
         auto const& nodeHalfSize = Base::GetNodeSize(depthID + 1);
 
-        nodeValue->second.GetGeometry() = IGM::Sub(nodeCenter, nodeHalfSize);
+        nodeValue->second.GetGeometry() = FloatGA::Subtract(nodeCenter, nodeHalfSize);
       }
       else if constexpr (CONFIG::NODE_GEOMETRY_STORAGE == NodeGeometryStorage::MBR)
       {
-        nodeValue->second.GetGeometry() = NodeGeometry{ .minPoint = { std::numeric_limits<IGM_Geometry>::max() }, .size = {} };
+        nodeValue->second.GetGeometry() = NodeGeometry{
+          .minPoint = FloatGA::MakePointFilled(std::numeric_limits<TFloatScalar>::max()),
+          .size = FloatGA::MakePoint()
+        };
       }
     }
 
@@ -581,7 +584,7 @@ namespace OrthoTree
       if constexpr (CONFIG::NODE_GEOMETRY_STORAGE == NodeGeometryStorage::MBR)
       {
         auto& [minPoint, _] = nodeGeometry;
-        return minPoint[0] != std::numeric_limits<IGM_Geometry>::max();
+        return FloatGA::GetPointC(minPoint, 0) != std::numeric_limits<TFloatScalar>::max();
       }
       else
       {
@@ -609,7 +612,7 @@ namespace OrthoTree
 
   private:
     constexpr void InitBase(
-      IGM::Box const& boxSpace,
+      NodeBox const& boxSpace,
       depth_t maxDepthID,
       std::size_t maxElementNo,
       std::size_t estimatedEntityNo = detail::MemoryResource<EntityID>::DEFAULT_PAGE_SIZE) noexcept
@@ -633,7 +636,7 @@ namespace OrthoTree
       std::size_t maxElementNo = 11,
       std::size_t estimatedEntityNo = detail::MemoryResource<EntityID>::DEFAULT_PAGE_SIZE) noexcept
     {
-      InitBase(IGM::GetBoxAD(box), maxDepthID, maxElementNo, estimatedEntityNo);
+      InitBase(detail::ConvertBox<FloatGA, GA>(box), maxDepthID, maxElementNo, estimatedEntityNo);
     }
 
   private: // Build
@@ -756,7 +759,7 @@ namespace OrthoTree
       std::size_t maxElementNoInNode = CONFIG::DEFAULT_TARGET_ELEMENT_NUM_IN_NODES,
       TExecMode execMode = {}) noexcept
     {
-      auto const boxSpace = boxSpaceOptional ? IGM::GetBoxAD(*boxSpaceOptional) : IGM::template GetBoundingBoxAD<EA>(entities);
+      auto const boxSpace = boxSpaceOptional ? detail::ConvertBox<FloatGA, GA>(*boxSpaceOptional) : Base::ComputeBoundingBox(entities);
 
       auto const entityNo = entities.size();
       auto const maxDepthID = (!maxDepthIn || maxDepthIn == depth_t{})
@@ -956,32 +959,32 @@ namespace OrthoTree
           bool const isInitialized = IsNodeGeometryInitialized(nodeGeometry);
 
           bool nodeChanged = false;
-          typename IGM::Box nodeBox;
+          NodeBox nodeBox = FloatGA::MakeBox();
           if (isInitialized)
           {
             auto const& [minPoint, size] = nodeGeometry;
-            nodeBox = typename IGM::Box{ minPoint, IGM::Add(minPoint, size) };
+            nodeBox = FloatGA::MakeBox(minPoint, FloatGA::Add(minPoint, size));
           }
           else
           {
-            nodeBox = IGM::BoxInvertedInit();
+            nodeBox = FloatGA::MakeBoxInverted();
             nodeChanged = true;
           }
 
           auto const nodeBoxOriginal = nodeBox;
           for (auto it = std::next(entityIDs.begin(), beginID); it != entityIDs.end(); ++it)
-            IGM::UniteInBoxAD(nodeBox, getNewEntityGeometry(*it));
+            detail::UniteInBox<FloatGA, GA>(nodeBox, getNewEntityGeometry(*it));
 
           // it is possible that it is a new Parent node (LCA), it should update by all children
           for (auto const& childNodeID : GetNodeChildren(&*nodeIt))
-            IGM::UniteInBoxAD(nodeBox, GetNodeBox(GetNodeValue(childNodeID)));
+            FloatGA::UniteBoxes(nodeBox, GetNodeBox(GetNodeValue(childNodeID)));
 
-          nodeChanged = nodeChanged || (nodeBoxOriginal.Min != nodeBox.Min || nodeBoxOriginal.Max != nodeBox.Max);
+          nodeChanged = nodeChanged || !FloatGA::AreBoxesEqualExact(nodeBoxOriginal, nodeBox);
           if (nodeChanged)
-            nodeIt->second.GetGeometry() = { nodeBox.Min, IGM::Sub(nodeBox.Max, nodeBox.Min) };
+            nodeIt->second.GetGeometry() = { FloatGA::GetBoxMinPoint(nodeBox), FloatGA::GetBoxSize(nodeBox) };
 
           NodeID workingNodeID = nodeID;
-          typename IGM::Box workingBox = nodeBox;
+          NodeBox workingBox = nodeBox;
           while (nodeChanged && workingNodeID != GetRootNodeID())
           {
             auto parentNodeIt = GetParentIt(m_nodes, workingNodeID);
@@ -989,11 +992,11 @@ namespace OrthoTree
             auto parentNodeBox = GetNodeBox(&*parentNodeIt);
             auto const parentNodeBoxOriginal = parentNodeBox;
 
-            IGM::UniteInBoxAD(parentNodeBox, workingBox);
-            nodeChanged = (parentNodeBoxOriginal.Min != parentNodeBox.Min || parentNodeBoxOriginal.Max != parentNodeBox.Max);
+            FloatGA::UniteBoxes(parentNodeBox, workingBox);
+            nodeChanged = !FloatGA::AreBoxesEqualExact(parentNodeBoxOriginal, parentNodeBox);
 
             if (nodeChanged)
-              parentNodeIt->second.GetGeometry() = { parentNodeBox.Min, IGM::Sub(parentNodeBox.Max, parentNodeBox.Min) };
+              parentNodeIt->second.GetGeometry() = { FloatGA::GetBoxMinPoint(parentNodeBox), FloatGA::GetBoxSize(parentNodeBox) };
 
             if (parentNodeID == lcaNodeID || SI::GetDepthID(parentNodeID) < SI::GetDepthID(lcaNodeID))
               break;
@@ -1422,25 +1425,25 @@ namespace OrthoTree
       }
     }
 
-    IGM::Box InitializeSubtreeMinimalNodeGeometry(MutableNodeValue nodeValue, EntityContainerView entities)
+    NodeBox InitializeSubtreeMinimalNodeGeometry(MutableNodeValue nodeValue, EntityContainerView entities)
     {
       if constexpr (CONFIG::NODE_GEOMETRY_STORAGE == NodeGeometryStorage::MBR)
       {
-        auto nodeBox = IGM::BoxInvertedInit();
+        auto nodeBox = FloatGA::MakeBoxInverted();
 
         // Union with all children
         for (auto const& childNodeID : GetNodeChildren(nodeValue))
         {
           auto childNodeValue = GetMutableNodeValue(childNodeID);
           auto childNodeBox = InitializeSubtreeMinimalNodeGeometry(childNodeValue, entities);
-          IGM::UniteInBoxAD(nodeBox, childNodeBox);
+          FloatGA::UniteBoxes(nodeBox, childNodeBox);
         }
 
         // Union with all entities
         for (auto const& entityID : GetNodeEntities(nodeValue))
-          IGM::UniteInBoxAD(nodeBox, EA::GetGeometry(entities, entityID));
+          detail::UniteInBox<FloatGA, GA>(nodeBox, EA::GetGeometry(entities, entityID));
 
-        nodeValue->second.GetGeometry() = { nodeBox.Min, IGM::Sub(nodeBox.Max, nodeBox.Min) };
+        nodeValue->second.GetGeometry() = { FloatGA::GetBoxMinPoint(nodeBox), FloatGA::GetBoxSize(nodeBox) };
         return nodeBox;
       }
       else
@@ -1451,7 +1454,7 @@ namespace OrthoTree
 
     // Cascade update of node geometry by a new geometry
     template<bool IS_ROOT_UPDATE = false>
-    void UpdateMinimalNodeGeometry(MutableNodeValue nodeValue, IGM::Box const& newGeometryBox)
+    void UpdateMinimalNodeGeometry(MutableNodeValue nodeValue, NodeBox const& newGeometryBox)
     {
       if constexpr (CONFIG::NODE_GEOMETRY_STORAGE == NodeGeometryStorage::MBR)
       {
@@ -1463,35 +1466,39 @@ namespace OrthoTree
         {
           isChanged = true;
 
-          auto nodeBox = IGM::BoxInvertedInit();
-          IGM::UniteInBoxAD(nodeBox, newGeometryBox);
+          auto nodeBox = FloatGA::MakeBoxInverted();
+          FloatGA::UniteBoxes(nodeBox, newGeometryBox);
 
           // it is possible that it is a new Parent node (LCA), it should update by all children
           for (auto const& childNodeID : GetNodeChildren(nodeValue))
-            IGM::UniteInBoxAD(nodeBox, GetNodeBox(GetNodeValue(childNodeID)));
+            FloatGA::UniteBoxes(nodeBox, GetNodeBox(GetNodeValue(childNodeID)));
 
-          minPoint = nodeBox.Min;
-          size = IGM::Sub(nodeBox.Max, nodeBox.Min);
+          minPoint = FloatGA::GetBoxMinPoint(nodeBox);
+          size = FloatGA::GetBoxSize(nodeBox);
         }
         else
         {
           for (dim_t d = 0; d < GA::DIMENSION_NO; ++d)
           {
-            auto maxPoint = minPoint[d] + size[d];
+            auto minVal = FloatGA::GetPointC(minPoint, d);
+            auto maxVal = minVal + FloatGA::GetPointC(size, d);
 
-            if (newGeometryBox.Min[d] < minPoint[d])
+            auto const newMinVal = FloatGA::GetBoxMinC(newGeometryBox, d);
+            if (newMinVal < minVal)
             {
-              minPoint[d] = newGeometryBox.Min[d];
+              minVal = newMinVal;
+              FloatGA::SetPointC(minPoint, d, minVal);
               isChanged = true;
             }
 
-            if (newGeometryBox.Max[d] > maxPoint)
+            auto const newMaxVal = FloatGA::GetBoxMaxC(newGeometryBox, d);
+            if (newMaxVal > maxVal)
             {
-              maxPoint = newGeometryBox.Max[d];
+              maxVal = newMaxVal;
               isChanged = true;
             }
 
-            size[d] = maxPoint - minPoint[d];
+            FloatGA::SetPointC(size, d, maxVal - minVal);
           }
         }
 
@@ -1506,24 +1513,25 @@ namespace OrthoTree
       {
         assert(nodeValue == GetMutableRootNodeValue());
         auto nodeBox = GetNodeBox(nodeValue);
-        IGM::UniteInBoxAD(nodeBox, newGeometryBox);
+        FloatGA::UniteBoxes(nodeBox, newGeometryBox);
 
-        Base::SetTreeSize(IGM::Sub(nodeBox.Max, nodeBox.Min));
+        Base::SetTreeSize(FloatGA::GetBoxSize(nodeBox));
+        auto const nodeMin = FloatGA::GetBoxMinPoint(nodeBox);
         if constexpr (CONFIG::NODE_GEOMETRY_STORAGE == NodeGeometryStorage::MinPoint)
-          nodeValue->second.GetGeometry() = nodeBox.Min;
+          nodeValue->second.GetGeometry() = nodeMin;
         else
-          Base::SetRealTreeMinPoint(nodeBox.Min);
+          Base::SetRealTreeMinPoint(nodeMin);
       }
     }
 
     // Cascade initialization of node geometry
-    void InitializeMinimalNodeGeometry(MutableNodeValue nodeValue, bool isCascadeMode = false, std::optional<typename IGM::Box> entityBox = std::nullopt)
+    void InitializeMinimalNodeGeometry(MutableNodeValue nodeValue, bool isCascadeMode = false, std::optional<NodeBox> entityBox = std::nullopt)
     {
       if constexpr (CONFIG::NODE_GEOMETRY_STORAGE == NodeGeometryStorage::MBR)
       {
-        auto nodeBox = IGM::BoxInvertedInit();
+        auto nodeBox = FloatGA::MakeBoxInverted();
         if (entityBox)
-          IGM::UniteInBoxAD(nodeBox, *entityBox);
+          FloatGA::UniteBoxes(nodeBox, *entityBox);
 
         // Union with all children
         auto const& children = GetNodeChildren(nodeValue);
@@ -1537,11 +1545,11 @@ namespace OrthoTree
           }
 
           const auto childBox = GetNodeBox(childNodeValue);
-          IGM::UniteInBoxAD(nodeBox, childBox);
+          FloatGA::UniteBoxes(nodeBox, childBox);
         }
 
         // Initialize geometry
-        nodeValue->second.GetGeometry() = { nodeBox.Min, IGM::Sub(nodeBox.Max, nodeBox.Min) };
+        nodeValue->second.GetGeometry() = { FloatGA::GetBoxMinPoint(nodeBox), FloatGA::GetBoxSize(nodeBox) };
 
         if (isCascadeMode)
         {
@@ -1559,12 +1567,12 @@ namespace OrthoTree
     {
       if constexpr (CONFIG::NODE_GEOMETRY_STORAGE == NodeGeometryStorage::MBR)
       {
-        auto nodeBox = IGM::BoxInvertedInit();
+        auto nodeBox = FloatGA::MakeBoxInverted();
 
         // Union with all entities
         auto const& entityIDs = GetNodeEntities(nodeValue);
         for (auto const& entityID : entityIDs)
-          IGM::UniteInBoxAD(nodeBox, EA::GetGeometry(entities, entityID));
+          detail::UniteInBox<FloatGA, GA>(nodeBox, EA::GetGeometry(entities, entityID));
 
         InitializeMinimalNodeGeometry(nodeValue, isCascadeMode, nodeBox);
       }
@@ -1581,21 +1589,21 @@ namespace OrthoTree
       {
         auto nodeBox = GetNodeBox(rootNodeValue);
         if (!IsNodeGeometryInitialized(rootNodeValue->second.GetGeometry()))
-          nodeBox = IGM::BoxInvertedInit();
+          nodeBox = FloatGA::MakeBoxInverted();
 
         auto const& entityIDs = GetNodeEntities(rootNodeValue);
         for (auto const& entityID : entityIDs)
-          IGM::UniteInBoxAD(nodeBox, EA::GetGeometry(entities, entityID));
+          detail::UniteInBox<FloatGA, GA>(nodeBox, EA::GetGeometry(entities, entityID));
 
         if constexpr (CONFIG::NODE_GEOMETRY_STORAGE == NodeGeometryStorage::None)
         {
-          Base::SetRealTreeMinPoint(nodeBox.Min);
-          Base::SetTreeSize(IGM::Sub(nodeBox.Max, nodeBox.Min));
+          Base::SetRealTreeMinPoint(FloatGA::GetBoxMinPoint(nodeBox));
+          Base::SetTreeSize(FloatGA::GetBoxSize(nodeBox));
         }
         else if constexpr (CONFIG::NODE_GEOMETRY_STORAGE == NodeGeometryStorage::MinPoint)
         {
-          rootNodeValue->second.GetGeometry() = nodeBox.Min;
-          Base::SetTreeSize(IGM::Sub(nodeBox.Max, nodeBox.Min));
+          rootNodeValue->second.GetGeometry() = FloatGA::GetBoxMinPoint(nodeBox);
+          Base::SetTreeSize(FloatGA::GetBoxSize(nodeBox));
         }
       }
     }
@@ -1676,7 +1684,7 @@ namespace OrthoTree
         {
           auto nodeValue = GetMutableNodeValue(GetRootNodeID());
           AddNodeEntity(nodeValue, entityID);
-          UpdateMinimalNodeGeometry<true>(nodeValue, IGM::GetBoxAD(entityGeometry));
+          UpdateMinimalNodeGeometry<true>(nodeValue, detail::ConvertEntityToBox<FloatGA, GA>(entityGeometry));
           return OutOfSpaceInsertionResult::InsertedIntoRoot;
         }
         else
@@ -1729,7 +1737,7 @@ namespace OrthoTree
       }
 
       AddNodeEntity(&*nodeIt, entityID);
-      UpdateMinimalNodeGeometry(&*nodeIt, IGM::GetBoxAD(entityGeometry));
+      UpdateMinimalNodeGeometry(&*nodeIt, detail::ConvertEntityToBox<FloatGA, GA>(entityGeometry));
 
 #ifdef ORTHOTREE__DEBUG_CHECKS
       assert(IsEveryEntityUnique()); // Assert means: index is already added. Wrong input!
@@ -1765,7 +1773,7 @@ namespace OrthoTree
       auto const depthID = SI::GetDepthID(nodeValue->first);
 
       if (isNonRefinable)
-        UpdateMinimalNodeGeometry(nodeValue, IGM::GetBoxAD(entityGeometry));
+        UpdateMinimalNodeGeometry(nodeValue, detail::ConvertEntityToBox<FloatGA, GA>(entityGeometry));
 
       // No overflow or non-refinable or max depth reached
       if ((!isPreviouslyOverflowed && !isOverflowed) || (isPreviouslyOverflowed && isNonRefinable) || depthID == Base::GetMaxDepthID())
@@ -1781,7 +1789,7 @@ namespace OrthoTree
 
         nodeIt = AddNode(SI::GetDirectChildNodeID(nodeValue->first, entityNodeID));
         AddNodeEntity(&*nodeIt, entityID);
-        UpdateMinimalNodeGeometry(&*nodeIt, IGM::GetBoxAD(entityGeometry));
+        UpdateMinimalNodeGeometry(&*nodeIt, detail::ConvertEntityToBox<FloatGA, GA>(entityGeometry));
 
         return true;
       }
@@ -1832,7 +1840,7 @@ namespace OrthoTree
           AddNodeEntity(nodeValue, *it);
 
         // Update parent node geometry once to avoid multiple updates
-        UpdateMinimalNodeGeometry(nodeValue, IGM::GetBoxAD(entityGeometry));
+        UpdateMinimalNodeGeometry(nodeValue, detail::ConvertEntityToBox<FloatGA, GA>(entityGeometry));
       }
       else
       {
@@ -1884,7 +1892,7 @@ namespace OrthoTree
         if (isNewEntityContained)
         {
           AddNodeEntity(childNodeValue, entityID);
-          UpdateMinimalNodeGeometry(childNodeValue, IGM::GetBoxAD(entityGeometry));
+          UpdateMinimalNodeGeometry(childNodeValue, detail::ConvertEntityToBox<FloatGA, GA>(entityGeometry));
         }
 
         beginIt = nextIt;
@@ -2073,17 +2081,18 @@ namespace OrthoTree
       }
       else if constexpr (CONFIG::NODE_GEOMETRY_STORAGE == NodeGeometryStorage::MinPoint || CONFIG::NODE_GEOMETRY_STORAGE == NodeGeometryStorage::MBR)
       {
+        auto const& moveF = detail::ConvertPoint<FloatGA, GA>(moveVector);
         EXEC_POL_DEF(ep); // GCC 11.3
-        std::for_each(EXEC_POL_ADD(ep) m_nodes.begin(), m_nodes.end(), [&moveVector](auto& pairKeyNode) {
+        std::for_each(EXEC_POL_ADD(ep) m_nodes.begin(), m_nodes.end(), [&moveF](auto& pairKeyNode) {
           if constexpr (CONFIG::NODE_GEOMETRY_STORAGE == NodeGeometryStorage::MinPoint)
           {
             auto& minPoint = pairKeyNode.second.GetGeometry();
-            IGM::MoveAD(minPoint, moveVector);
+            FloatGA::MovePoint(minPoint, moveF);
           }
           else if constexpr (CONFIG::NODE_GEOMETRY_STORAGE == NodeGeometryStorage::MBR)
           {
             auto& box = pairKeyNode.second.GetGeometry();
-            IGM::MoveAD(box.minPoint, moveVector);
+            FloatGA::MovePoint(box.minPoint, moveF);
           }
         });
         m_spaceIndexing.Move(moveVector);

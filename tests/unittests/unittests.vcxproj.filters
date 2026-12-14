@@ -134,9 +134,6 @@
     <ClInclude Include="..\..\include\orthotree\adapters\xyz.h">
       <Filter>Header Files\include\adapters</Filter>
     </ClInclude>
-    <ClInclude Include="..\..\include\orthotree\detail\internal_geometry_module.h">
-      <Filter>Header Files\include\detail</Filter>
-    </ClInclude>
     <ClInclude Include="..\..\include\orthotree\detail\si_morton.h">
       <Filter>Header Files\include\detail</Filter>
     </ClInclude>

@@ -35,7 +35,6 @@ SOFTWARE.
 #include "core/ot_static_linear_core.h"
 
 // Components
-#include "detail/internal_geometry_module.h"
 #include "serialization/nvp.h"
 #include "serialization/traits.h"
 #include <span>
@@ -145,13 +144,166 @@ namespace OrthoTree
       ar& ORTHOTREE_NVP_M(si, m_maxDepthID);
     }
 
+    template<typename TFloatGA>
+    inline constexpr bool IsCanonicalVectorV = std::is_same_v<typename TFloatGA::Vector, std::array<typename TFloatGA::FloatScalar, TFloatGA::DIMENSION_NO>>;
+
+    template<typename TFloatGA>
+    inline constexpr bool IsCanonicalBoxV = std::is_same_v<typename TFloatGA::Box, BoundingBoxND<TFloatGA::DIMENSION_NO, typename TFloatGA::FloatScalar>>;
+
+    template<typename TFloatGA>
+    constexpr std::array<typename TFloatGA::FloatScalar, TFloatGA::DIMENSION_NO> ConvertVectorToCanonical(typename TFloatGA::Vector const& point) noexcept
+    {
+      std::array<typename TFloatGA::FloatScalar, TFloatGA::DIMENSION_NO> out{};
+      for (dim_t d = 0; d < TFloatGA::DIMENSION_NO; ++d)
+        out[d] = TFloatGA::GetPointC(point, d);
+      return out;
+    }
+
+    template<typename TFloatGA>
+    constexpr typename TFloatGA::Vector ConvertCanonicalToVector(std::array<typename TFloatGA::FloatScalar, TFloatGA::DIMENSION_NO> const& arr) noexcept
+    {
+      auto out = TFloatGA::MakePoint();
+      for (dim_t d = 0; d < TFloatGA::DIMENSION_NO; ++d)
+        TFloatGA::SetPointC(out, d, arr[d]);
+      return out;
+    }
+
+    template<typename TFloatGA>
+    constexpr BoundingBoxND<TFloatGA::DIMENSION_NO, typename TFloatGA::FloatScalar> ConvertBoxToCanonical(typename TFloatGA::Box const& box) noexcept
+    {
+      BoundingBoxND<TFloatGA::DIMENSION_NO, typename TFloatGA::FloatScalar> out{};
+      for (dim_t d = 0; d < TFloatGA::DIMENSION_NO; ++d)
+      {
+        out.Min[d] = TFloatGA::GetBoxMinC(box, d);
+        out.Max[d] = TFloatGA::GetBoxMaxC(box, d);
+      }
+      return out;
+    }
+
+    template<typename TFloatGA>
+    constexpr typename TFloatGA::Box ConvertCanonicalToBox(BoundingBoxND<TFloatGA::DIMENSION_NO, typename TFloatGA::FloatScalar> const& box) noexcept
+    {
+      auto out = TFloatGA::MakeBox();
+      for (dim_t d = 0; d < TFloatGA::DIMENSION_NO; ++d)
+      {
+        TFloatGA::SetBoxMinC(out, d, box.Min[d]);
+        TFloatGA::SetBoxMaxC(out, d, box.Max[d]);
+      }
+      return out;
+    }
+
+    template<typename TFloatGA, template<typename> class TBoxMinSize>
+    constexpr TBoxMinSize<std::array<typename TFloatGA::FloatScalar, TFloatGA::DIMENSION_NO>> ConvertMinSizeToCanonical(
+      TBoxMinSize<typename TFloatGA::Vector> const& geom) noexcept
+    {
+      return { ConvertVectorToCanonical<TFloatGA>(geom.minPoint), ConvertVectorToCanonical<TFloatGA>(geom.size) };
+    }
+
+    template<typename TFloatGA, template<typename> class TBoxMinSize>
+    constexpr TBoxMinSize<typename TFloatGA::Vector> ConvertCanonicalToMinSize(
+      TBoxMinSize<std::array<typename TFloatGA::FloatScalar, TFloatGA::DIMENSION_NO>> const& geom) noexcept
+    {
+      return { ConvertCanonicalToVector<TFloatGA>(geom.minPoint), ConvertCanonicalToVector<TFloatGA>(geom.size) };
+    }
+
+    template<typename TFloatGA, typename TArchive, typename TBox>
+    void serializeAdapterBox(TArchive& ar, char const* name, TBox& box)
+    {
+      if constexpr (IsCanonicalBoxV<TFloatGA>)
+      {
+        ar& OrthoTree::make_nvp(name, box);
+      }
+      else
+      {
+        auto canonical = OrthoTree::is_loading_archive(ar) ? BoundingBoxND<TFloatGA::DIMENSION_NO, typename TFloatGA::FloatScalar>{}
+                                                           : ConvertBoxToCanonical<TFloatGA>(box);
+        ar& OrthoTree::make_nvp(name, canonical);
+        if (OrthoTree::is_loading_archive(ar))
+          box = ConvertCanonicalToBox<TFloatGA>(canonical);
+      }
+    }
+
+    template<typename TFloatGA, typename TArchive, typename TGeom>
+    void serializeAdapterGeometry(TArchive& ar, char const* name, TGeom& geom)
+    {
+      if constexpr (std::is_same_v<TGeom, std::monostate> || IsCanonicalVectorV<TFloatGA>)
+      {
+        ar& OrthoTree::make_nvp(name, geom);
+      }
+      else if constexpr (std::is_same_v<TGeom, typename TFloatGA::Vector>)
+      {
+        auto canonical = OrthoTree::is_loading_archive(ar) ? std::array<typename TFloatGA::FloatScalar, TFloatGA::DIMENSION_NO>{}
+                                                           : ConvertVectorToCanonical<TFloatGA>(geom);
+        ar& OrthoTree::make_nvp(name, canonical);
+        if (OrthoTree::is_loading_archive(ar))
+          geom = ConvertCanonicalToVector<TFloatGA>(canonical);
+      }
+      else
+      {
+        auto canonical = OrthoTree::is_loading_archive(ar) ? decltype(ConvertMinSizeToCanonical<TFloatGA>(geom)){}
+                                                           : ConvertMinSizeToCanonical<TFloatGA>(geom);
+        ar& OrthoTree::make_nvp(name, canonical);
+        if (OrthoTree::is_loading_archive(ar))
+          geom = ConvertCanonicalToMinSize<TFloatGA>(canonical);
+      }
+    }
+
+    template<typename TFloatGA, typename TArchive, typename TContainer>
+    void serializeAdapterGeometryVector(TArchive& ar, char const* name, TContainer& vec)
+    {
+      if constexpr (std::is_same_v<TContainer, std::monostate> || IsCanonicalVectorV<TFloatGA>)
+      {
+        ar& OrthoTree::make_nvp(name, vec);
+      }
+      else if constexpr (std::is_same_v<typename TContainer::value_type, typename TFloatGA::Vector>)
+      {
+        using Canonical = std::array<typename TFloatGA::FloatScalar, TFloatGA::DIMENSION_NO>;
+        std::vector<Canonical> canonical;
+        if (!OrthoTree::is_loading_archive(ar))
+        {
+          canonical.reserve(vec.size());
+          for (auto const& item : vec)
+            canonical.push_back(ConvertVectorToCanonical<TFloatGA>(item));
+        }
+        ar& OrthoTree::make_nvp(name, canonical);
+        if (OrthoTree::is_loading_archive(ar))
+        {
+          vec.resize(canonical.size(), TFloatGA::MakePoint());
+          for (std::size_t i = 0; i < canonical.size(); ++i)
+            vec[i] = ConvertCanonicalToVector<TFloatGA>(canonical[i]);
+        }
+      }
+      else
+      {
+        using TGeom = typename TContainer::value_type;
+        using Canonical = decltype(ConvertMinSizeToCanonical<TFloatGA>(std::declval<TGeom const&>()));
+        std::vector<Canonical> canonical;
+        if (!OrthoTree::is_loading_archive(ar))
+        {
+          canonical.reserve(vec.size());
+          for (auto const& item : vec)
+            canonical.push_back(ConvertMinSizeToCanonical<TFloatGA>(item));
+        }
+        ar& OrthoTree::make_nvp(name, canonical);
+        if (OrthoTree::is_loading_archive(ar))
+        {
+          vec.clear();
+          vec.reserve(canonical.size());
+          for (auto const& item : canonical)
+            vec.push_back(ConvertCanonicalToMinSize<TFloatGA>(item));
+        }
+      }
+    }
+
     template<typename TArchive, typename TGeometryAdapter>
     void serialize(TArchive& ar, GridSpaceIndexing<TGeometryAdapter>& grid)
     {
+      using FloatGA = FloatGeometryAdapterOf<TGeometryAdapter>;
+
       ar& ORTHOTREE_NVP_M(grid, m_maxRasterResolution);
       ar& ORTHOTREE_NVP_M(grid, m_maxRasterID);
-      ar& ORTHOTREE_NVP_M(grid, m_boxSpace);
-      ar& ORTHOTREE_NVP_M(grid, m_sizeInDimensions);
+      serializeAdapterBox<FloatGA>(ar, "m_boxSpace", grid.m_boxSpace);
+      serializeAdapterGeometry<FloatGA>(ar, "m_sizeInDimensions", grid.m_sizeInDimensions);
       ar& ORTHOTREE_NVP_M(grid, m_volumeOfOverallSpace);
       ar& ORTHOTREE_NVP_M(grid, m_rasterization);
     }
@@ -172,10 +324,10 @@ namespace OrthoTree
       ar& ORTHOTREE_NVP_M(factors, derasterizerFactors);
     }
 
-    template<typename TArchive, std::size_t C, typename NID, typename CID, typename EID, typename NG>
-    void serialize(TArchive& ar, OrthoTreeNodeData<C, NID, CID, EID, NG>& node)
+    template<typename TArchive, std::size_t C, typename NID, typename CID, typename EID, typename NG, typename TFloatGA>
+    void serialize(TArchive& ar, OrthoTreeNodeData<C, NID, CID, EID, NG, TFloatGA>& node)
     {
-      using Node = OrthoTreeNodeData<C, NID, CID, EID, NG>;
+      using Node = OrthoTreeNodeData<C, NID, CID, EID, NG, TFloatGA>;
 
       auto serializedVersionID = Node::SERIALIZED_VERSION_ID;
       ar& ORTHOTREE_NVP(serializedVersionID);
@@ -183,7 +335,12 @@ namespace OrthoTree
       ar& ORTHOTREE_NVP_M(node, m_children);
       ar& ORTHOTREE_NVP_M(node, m_childIndex);
       if constexpr (!std::is_same_v<NG, std::monostate>)
-        ar& ORTHOTREE_NVP_M(node, m_geometry);
+      {
+        if constexpr (std::is_void_v<TFloatGA>)
+          ar& ORTHOTREE_NVP_M(node, m_geometry);
+        else
+          serializeAdapterGeometry<TFloatGA>(ar, "m_geometry", node.m_geometry);
+      }
     }
 
 
@@ -361,13 +518,14 @@ namespace OrthoTree
   void serialize(TArchive& ar, OrthoTreeCoreBase<TEntityAdapter, TGeometryAdapter, TConfiguration>& core)
   {
     using TCore = OrthoTreeCoreBase<TEntityAdapter, TGeometryAdapter, TConfiguration>;
+    using FloatGA = FloatGeometryAdapterOf<TGeometryAdapter>;
     auto serializedVersionID = TCore::SERIALIZED_VERSION_ID;
     ar& ORTHOTREE_NVP(serializedVersionID);
     ar& ORTHOTREE_NVP_M(core, m_maxElementNum);
     ar& ORTHOTREE_NVP_M(core, m_maxDepthID);
-    ar& ORTHOTREE_NVP_M(core, m_nominalTreeBox);
-    ar& ORTHOTREE_NVP_M(core, m_realTreeBox);
-    ar& ORTHOTREE_NVP_M(core, m_nodeSize);
+    detail::serializeAdapterGeometry<FloatGA>(ar, "m_nominalTreeBox", core.m_nominalTreeBox);
+    detail::serializeAdapterGeometry<FloatGA>(ar, "m_realTreeBox", core.m_realTreeBox);
+    detail::serializeAdapterGeometryVector<FloatGA>(ar, "m_nodeSize", core.m_nodeSize);
   }
 
   // StaticLinearOrthoTreeCore
@@ -375,6 +533,7 @@ namespace OrthoTree
   void serialize(TArchive& ar, StaticLinearOrthoTreeCore<TEntityAdapter, TGeometryAdapter, TConfiguration>& core)
   {
     using TCore = StaticLinearOrthoTreeCore<TEntityAdapter, TGeometryAdapter, TConfiguration>;
+    using FloatGA = FloatGeometryAdapterOf<TGeometryAdapter>;
     auto serializedVersionID = TCore::SERIALIZED_VERSION_ID;
     ar& ORTHOTREE_NVP(serializedVersionID);
 
@@ -382,7 +541,7 @@ namespace OrthoTree
     ar& ORTHOTREE_NVP_M(core, m_nodes);
     ar& ORTHOTREE_NVP_M(core, m_nodeDepthIDs);
     ar& ORTHOTREE_NVP_M(core, m_entityStorage);
-    ar& ORTHOTREE_NVP_M(core, m_nodeGeometry);
+    detail::serializeAdapterGeometryVector<FloatGA>(ar, "m_nodeGeometry", core.m_nodeGeometry);
   }
 
 
@@ -411,6 +570,7 @@ namespace OrthoTree
   void serialize(TArchive& ar, StaticBVHLinearCore<TEntityAdapter, TGeometryAdapter, TConfiguration>& core)
   {
     using TCore = StaticBVHLinearCore<TEntityAdapter, TGeometryAdapter, TConfiguration>;
+    using FloatGA = FloatGeometryAdapterOf<TGeometryAdapter>;
 
     auto serializedVersionID = TCore::SERIALIZED_VERSION_ID;
     ar& ORTHOTREE_NVP(serializedVersionID);
@@ -418,7 +578,7 @@ namespace OrthoTree
     ar& ORTHOTREE_NVP_M(core, m_maxDepthNo);
     ar& ORTHOTREE_NVP_M(core, m_maxElementNum);
     ar& ORTHOTREE_NVP_M(core, m_entityStorage);
-    ar& ORTHOTREE_NVP_M(core, m_nodeGeometry);
+    detail::serializeAdapterGeometryVector<FloatGA>(ar, "m_nodeGeometry", core.m_nodeGeometry);
     ar& ORTHOTREE_NVP_M(core, m_nodes);
   }
 

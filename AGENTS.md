@@ -15,7 +15,7 @@ OrthoTree is a header-only **C++20** N-dimensional spatial tree library (`includ
   - `include/orthotree/bvh.h` — Static BVH entry point
   - `include/orthotree/serialization.h` — Serialization entry point
 - **Submodules (`include/orthotree/`)**:
-  - `detail/` — Low-level math, Morton/grid spatial indexing (`si_morton.h`, `si_grid.h`, `si_mortongrid.h`), `MemoryResource` / PMR helpers (`memory_resource.h`, `embedded_resource_pmr_map.h`), `inplace_vector.h`, `bitset_arithmetic.h`, `internal_geometry_module.h`, `common.h` / `undefs.h`.
+  - `detail/` — Low-level math, Morton/grid spatial indexing (`si_morton.h`, `si_grid.h`, `si_mortongrid.h`), `MemoryResource` / PMR helpers (`memory_resource.h`, `embedded_resource_pmr_map.h`), `inplace_vector.h`, `bitset_arithmetic.h`, `common.h` / `undefs.h`.
   - `core/` — `ot_dynamic_hash_core.h`, `ot_static_linear_core.h`, `bvh_static_linear_core.h`, `ot_query.h`, `ot_managed.h`, `configuration.h`, `entity_adapter.h`, `build_config.h`, `types.h`, `ot_aliases.h`, `bvh_aliases.h`.
   - `adapters/` — `concepts.h`, `general.h`, and third-party adapters (`boost.h`, `cgal.h`, `eigen.h`, `glm.h`, `unreal.h`, `xyz.h`).
   - `serialization/` — `binary_archive.h`, `msgpack_archive.h`, `nvp.h`, `traits.h`, `stl/*.h`, `adapters/*.h`.

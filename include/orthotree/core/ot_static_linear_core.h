@@ -161,8 +161,9 @@ namespace OrthoTree
       }();
 
       detail::static_for<GA::DIMENSION_NO>([&](auto dimensionID) {
-        GA::SetBoxMinC(box, dimensionID, static_cast<TScalar>(minPoint[dimensionID]));
-        GA::SetBoxMaxC(box, dimensionID, static_cast<TScalar>(minPoint[dimensionID] + size[dimensionID]));
+        auto const minC = FloatGA::GetPointC(minPoint, dimensionID);
+        GA::SetBoxMinC(box, dimensionID, static_cast<TScalar>(minC));
+        GA::SetBoxMaxC(box, dimensionID, static_cast<TScalar>(minC + FloatGA::GetPointC(size, dimensionID)));
       });
 
       return box;
@@ -250,7 +251,7 @@ namespace OrthoTree
       }
     }
 
-    constexpr IGM::Box GetNodeBox(NodeValue nodeID) const noexcept
+    constexpr NodeBox GetNodeBox(NodeValue nodeID) const noexcept
     {
       if constexpr (CONFIG::NODE_GEOMETRY_STORAGE == NodeGeometryStorage::MinPoint)
       {
@@ -259,7 +260,7 @@ namespace OrthoTree
       else if constexpr (CONFIG::NODE_GEOMETRY_STORAGE == NodeGeometryStorage::MBR)
       {
         auto const& [minPoint, size] = m_nodeGeometry[nodeID];
-        return { .Min = minPoint, .Max = IGM::Add(minPoint, size) };
+        return FloatGA::MakeBox(minPoint, FloatGA::Add(minPoint, size));
       }
       else
       {
@@ -268,7 +269,7 @@ namespace OrthoTree
     }
 
   private: // Build
-    constexpr void InitBase(IGM::Vector const& boxSpaceMinPoint, IGM::Vector const& boxSpaceSize, depth_t maxDepthID, std::size_t maxElementNo) noexcept
+    constexpr void InitBase(NodeVector const& boxSpaceMinPoint, NodeVector const& boxSpaceSize, depth_t maxDepthID, std::size_t maxElementNo) noexcept
     {
       Base::InitBase(boxSpaceMinPoint, boxSpaceSize, maxDepthID, maxElementNo);
 
@@ -292,13 +293,13 @@ namespace OrthoTree
           nodesAtDepth[m_nodeDepthIDs[i]].push_back(i);
 
         auto const processNode = [&](uint32_t nodeID) {
-          auto nodeBox = IGM::BoxInvertedInit();
+          auto nodeBox = FloatGA::MakeBoxInverted();
 
           std::visit(
             [&](auto const& nodes) {
               auto const [beginID, length] = nodes.nodeEntitySegment[nodeID];
               for (uint32_t j = beginID, endID = beginID + length; j < endID; ++j)
-                IGM::UniteInBoxAD(nodeBox, EA::GetGeometry(entities, m_entityStorage[j]));
+                detail::UniteInBox<FloatGA, GA>(nodeBox, EA::GetGeometry(entities, m_entityStorage[j]));
 
               if (nodes.nodeChildSegmentBegins.size() <= nodeID + 1)
                 return;
@@ -306,11 +307,11 @@ namespace OrthoTree
               auto const childBeginNodeID = nodes.nodeChildSegmentBegins[nodeID];
               auto const childEndNodeID = nodes.nodeChildSegmentBegins[nodeID + 1];
               for (auto childID = childBeginNodeID; childID < childEndNodeID; ++childID)
-                IGM::UniteInBoxAD(nodeBox, GetNodeBox(childID));
+                FloatGA::UniteBoxes(nodeBox, GetNodeBox(childID));
             },
             m_nodes);
 
-          m_nodeGeometry[nodeID] = { nodeBox.Min, IGM::Sub(nodeBox.Max, nodeBox.Min) };
+          m_nodeGeometry[nodeID] = { FloatGA::GetBoxMinPoint(nodeBox), FloatGA::GetBoxSize(nodeBox) };
         };
 
         // Process depths bottom-up
@@ -355,7 +356,7 @@ namespace OrthoTree
         auto const nodeCenter = spaceIndexing.CalculateNodeCenter(mortonNodeID);
         auto const& nodeHalfSize = Base::GetNodeSize(location.GetDepthID() + 1);
 
-        m_nodeGeometry[nodeID] = IGM::Sub(nodeCenter, nodeHalfSize);
+        m_nodeGeometry[nodeID] = FloatGA::Subtract(nodeCenter, nodeHalfSize);
       }
       else if constexpr (CONFIG::NODE_GEOMETRY_STORAGE == NodeGeometryStorage::MBR)
       {
@@ -528,7 +529,7 @@ namespace OrthoTree
       std::size_t maxElementNumInNode = CONFIG::DEFAULT_TARGET_ELEMENT_NUM_IN_NODES,
       TExecMode execMode = {}) noexcept
     {
-      auto const boxSpace = boxSpaceOptional ? IGM::GetBoxAD(*boxSpaceOptional) : IGM::template GetBoundingBoxAD<EA>(entities);
+      auto const boxSpace = boxSpaceOptional ? detail::ConvertBox<FloatGA, GA>(*boxSpaceOptional) : Base::ComputeBoundingBox(entities);
       auto const entityCount = entities.size();
       auto const maxDepthID = (!maxDepthIn || maxDepthIn == depth_t{})
                               ? detail::EstimateMaxDepth<GA::DIMENSION_NO, SI::MAX_THEORETICAL_DEPTH_ID>(entityCount, maxElementNumInNode)

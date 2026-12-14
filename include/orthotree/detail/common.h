@@ -70,6 +70,14 @@ SOFTWARE.
 #define ORTHOTREE_LOOPIVDEP
 #endif
 
+#if defined(_MSC_VER)
+#define ORTHOTREE_FORCEINLINE __forceinline
+#elif defined(__GNUC__) || defined(__clang__)
+#define ORTHOTREE_FORCEINLINE inline __attribute__((always_inline))
+#else
+#define ORTHOTREE_FORCEINLINE inline
+#endif
+
 #ifndef CRASH
 #define CRASH_UNDEF
 #define CRASH(errorMessage)        \

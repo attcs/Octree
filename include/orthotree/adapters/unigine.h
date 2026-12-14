@@ -191,7 +191,7 @@ namespace OrthoTree
       static constexpr FloatScalar BASE_TOLERANCE = std::numeric_limits<FloatScalar>::epsilon() * FloatScalar(10);
 
       static constexpr Vector MakePoint() noexcept { return Vector{}; }
-      static constexpr Box MakeBox() noexcept { return Box{}; }
+      static constexpr Box MakeBox() noexcept { return Box{ MakePoint(), MakePoint() }; }
 
       static constexpr Scalar GetPointC(Vector const& point, dim_t dimensionID) noexcept { return point[int(dimensionID)]; }
       static constexpr void SetPointC(Vector& point, dim_t dimensionID, Scalar value) noexcept { point[int(dimensionID)] = value; }

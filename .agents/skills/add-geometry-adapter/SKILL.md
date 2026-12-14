@@ -21,23 +21,22 @@ Choose the integration tier that matches the target geometry library:
    - For math libraries backed by SIMD/BLAS or specialized primitives (e.g., Eigen, Unreal), inherit from `GeneralGeometryAdapter<MyBaseAdapter>` (or implement `GeometryAdapterConcept` directly) and override hot operations (`Size2`, `Size`, `Add`, `Dot`, `Distance2`, `Distance`, `MinMaxDistance`, `ArePointsEqual`, `IsNormalizedVector`, `MoveBox`, `DoesBoxContainPoint`, `AreBoxesOverlapped`, `AreBoxesOverlappedStrict`, `GetPointPlaneRelation`) with the library's native routines (see `include/orthotree/adapters/eigen.h` and `unreal.h`).
    - Any non-overridden methods fall back cleanly to `GeneralGeometryAdapter` defaults.
 
-## How `InternalGeometryModule` (`IGM`) Interacts with Adapters
+## How `FloatGeometryAdapterOf<GA>` Interacts with Adapters
 
-`InternalGeometryModule<GA>` (`include/orthotree/detail/internal_geometry_module.h`) is OrthoTree's internal floating-point geometry layer (`IGM::Vector = std::array<GA::FloatScalar, DIMENSION_NO>`, `IGM::Box`):
+`GeneralGeometryAdapter` (`include/orthotree/adapters/general.h`) provides all default geometric operations (`Add`, `Subtract`, `Multiply`, `MovePoint`, `MoveBox`, `Size2`, `Size`, `Dot`, `Distance2`, `Distance`, `MinMaxDistance2`, `MinMaxDistance`, `ArePointsEqual`, `IsNormalizedVector`, `DoesBoxContainPoint`, `DoesBoxContainBox`, `GetBoxRelation`, `AreBoxesOverlappedStrict`, `AreBoxesOverlapped`, `AreBoxesOverlappingStrict`, `AreBoxesOverlappingWithTolerance`, `AreBoxesOverlappingByMinPoint`, `AreBoxesWithinDistance`, `IsPointWithinBoxDistance`, `InflateBoxForRounding`, `GetPointPlaneRelation`, `GetBoxPlaneRelation`, `GetBoxWallDistance`, `GetBoxExtentSum`, `GetBoxVolume`, `GetBoxSurfaceArea`, and `RayHitTester`), while node/grid working geometry uses `FloatGeometryAdapterOf<GA>`:
 
-- **Why it exists**:
-  - Guarantees internal node/grid math (`OrthoTreeCoreBase`, `GridSpaceIndexing`, `MortonGridSpaceIndexing`, node MBRs, BVH SAH surface area, `RayHitTester`) uses always-instantiable, default-constructible types—so user geometry types (`GA::Vector`, `GA::Box`) do not need to be default-constructible.
-  - Performs internal calculations in `GA::FloatScalar` to prevent integer truncation or overflow when `GA::Scalar` is integral.
+- **Why `FloatGeometryAdapterOf<GA>` exists**:
+  - Resolves to `GA` itself with zero conversion whenever `GA::Scalar` is a floating-point type matching `FloatScalar` and `GA::Vector`/`GA::Box` are default-constructible, copy-constructible/assignable, and trivially copyable; otherwise falls back to `GeneralGeometryAdapterND<DIMENSION_NO, FloatScalar>` (or an explicit `GA::FloatGeometryAdapter` override).
+  - Guarantees internal node/grid math (`OrthoTreeCoreBase`, `GridSpaceIndexing`, `MortonGridSpaceIndexing`, node MBRs, BVH SAH surface area, `RayHitTester`) always uses valid floating-point working types — so non-default-constructible (`RigidPoint`/`RigidBox`), non-trivially-copyable (`CGAL`), or integral-scalar user geometry types stay supported cleanly without integer truncation or overflow.
 - **Adapter bridge & performance split**:
-  - `IGM` converts and reads external geometry via `*AD` helpers (`GetBoxAD`, `GetBoxCenterAD`, `GetBoxSizeAD`, `GetBoundingBoxAD`, `UniteInBoxAD`, `DoesBoxContainPointAD`, `GetBoxWallDistanceAD`, `GetVolumeAD`, `GetSurfaceAreaAD`, `RayHitTester::Hit`), calling `GA::GetPointC`, `GA::GetBoxMinC`, and `GA::GetBoxMaxC` inside tight loops—so coordinate accessors **must be `constexpr`, `noexcept`, and trivially inlinable**.
-  - `IGM` also calls `GA::IsNormalizedVector(...)` (in `GetBoxPlaneRelationAD` and `RayHitTester::Make`), and `StaticBVHLinearCore::GetBox()` calls `GA::MakeBox()`.
-  - **Where native overrides pay off**: Node-level geometry runs inside `IGM`, while entity-level predicates and distance queries (`DoesBoxContainPoint`, `AreBoxesOverlapped`, `AreBoxesOverlappedStrict`, `GetPointPlaneRelation`, `Distance`, `MinMaxDistance`, `ArePointsEqual`, `MoveBox`) dispatch directly to `GA`.
+  - Cross-adapter helpers (`detail::ConvertPoint`, `detail::ConvertBox`, `detail::ConvertEntityToBox`, `detail::UniteInBox`) pass references through with zero copy when `FloatGA == GA`, and otherwise read `GA::GetPointC`, `GA::GetBoxMinC`, and `GA::GetBoxMaxC` inside tight loops—so coordinate accessors **must be `constexpr`, `noexcept`, and trivially inlinable**.
+  - Core/Query also call `GA::IsNormalizedVector(...)` (in plane/frustum/ray checks) and `MakePoint()`/`MakeBox()` (zero-initialized coordinates/bounds; e.g., Eigen/Unigine must not leave uninitialized or inverted bounds in `MakePoint()`/`MakeBox()`). Core serialization (`serialization.h`) normalizes internal geometry to canonical `std::array<FloatScalar, DIM>` / `BoundingBoxND<DIM, FloatScalar>` when needed, keeping serialized formats adapter-independent without requiring an external serialization adapter.
+  - **Where native overrides pay off**: With zero-conversion float adapters, node-level geometry (`MakeBox`, `UniteBoxes`, `Add`, `Subtract`, `DoesBoxContainBox`, `GetBoxCenter`, `GetBoxSize`) also dispatches through `GA`, alongside entity-level predicates and distance queries (`DoesBoxContainPoint`, `AreBoxesOverlapped`, `AreBoxesOverlappedStrict`, `GetPointPlaneRelation`, `Distance`, `MinMaxDistance`, `ArePointsEqual`, `MoveBox`).
 
 ## Reference Files
 
 - Concept definitions: `include/orthotree/adapters/concepts.h`
-- Default generic implementation: `include/orthotree/adapters/general.h`
-- Internal geometry bridge: `include/orthotree/detail/internal_geometry_module.h`
+- Default generic implementation & cross-adapter helpers: `include/orthotree/adapters/general.h`
 - Existing adapters: `glm.h` (minimal `GeneralGeometryAdapter` wrapper), `eigen.h` & `unreal.h` (custom native overrides), `boost.h`, `cgal.h`, `xyz.h`
 
 ## Checklist
@@ -59,7 +58,7 @@ Choose the integration tier that matches the target geometry library:
    - Box accessors: `GetBoxMinC(cb, d)`, `GetBoxMaxC(cb, d)`, `SetBoxMinC(b, d, v)`, `SetBoxMaxC(b, d, v)`.
    - Ray accessors: `GetRayOrigin(r)`, `GetRayDirection(r)`.
    - Plane accessors: `GetPlaneNormal(p)`, `GetPlaneOrigoDistance(p)`.
-   - Provide `MakePoint()` / `MakeBox()` when types are default-constructible (required by `GeneralGeometryAdapter::Add` and `StaticBVHLinearCore::GetBox`).
+   - Provide `MakePoint()` / `MakeBox()` returning zero-initialized geometry when types are default-constructible (required by `GeneralGeometryAdapter`, `GridSpaceIndexing`, and core node/box storage).
 
 3. **Satisfy `GeometryAdapterConcept`**:
    - Wrap the base adapter with `GeneralGeometryAdapter<Base>` (fastest integration), and override native/SIMD operations where profitable (highest performance).

@@ -63,16 +63,16 @@ namespace OrthoTree
       static constexpr dim_t DIMENSION_NO = AmbientDim;
       static constexpr FloatScalar BASE_TOLERANCE = std::numeric_limits<FloatScalar>::epsilon() * FloatScalar(10);
 
-      static constexpr Vector MakePoint() noexcept { return {}; };
-      static constexpr Box MakeBox() noexcept { return {}; };
+      static Vector MakePoint() noexcept { return Vector::Zero(); }
+      static Box MakeBox() noexcept { return Box(Vector::Zero(), Vector::Zero()); }
 
       static constexpr Scalar GetPointC(Vector const& point, dim_t dimensionID) noexcept { return point(dimensionID); }
       static constexpr void SetPointC(Vector& point, dim_t dimensionID, Scalar value) noexcept { point(dimensionID) = value; }
 
-      static constexpr Scalar GetBoxMinC(Box const& box, dim_t dimensionID) { return box.min()(dimensionID); }
-      static constexpr Scalar GetBoxMaxC(Box const& box, dim_t dimensionID) { return box.max()(dimensionID); }
-      static constexpr void SetBoxMinC(Box& box, dim_t dimensionID, Scalar value) { box.min()(dimensionID) = value; }
-      static constexpr void SetBoxMaxC(Box& box, dim_t dimensionID, Scalar value) { box.max()(dimensionID) = value; }
+      static constexpr Scalar GetBoxMinC(Box const& box, dim_t dimensionID) noexcept { return box.min()(dimensionID); }
+      static constexpr Scalar GetBoxMaxC(Box const& box, dim_t dimensionID) noexcept { return box.max()(dimensionID); }
+      static constexpr void SetBoxMinC(Box& box, dim_t dimensionID, Scalar value) noexcept { box.min()(dimensionID) = value; }
+      static constexpr void SetBoxMaxC(Box& box, dim_t dimensionID, Scalar value) noexcept { box.max()(dimensionID) = value; }
 
       static constexpr Vector const& GetRayDirection(Ray const& ray) noexcept { return ray.direction(); }
       static constexpr Vector const& GetRayOrigin(Ray const& ray) noexcept { return ray.origin(); }
@@ -103,7 +103,13 @@ namespace OrthoTree
 
       static constexpr Vector Subtract(Vector const& v1, Vector const& v2) noexcept { return v1 - v2; }
 
-      static constexpr Vector Multiply(Vector const& v, FloatScalar scalarFactor) noexcept { return v * scalarFactor; }
+      static constexpr Vector Multiply(Vector const& v, FloatScalar scalarFactor) noexcept
+      {
+        if constexpr (std::is_same_v<Scalar, FloatScalar>)
+          return v * scalarFactor;
+        else
+          return (v.template cast<FloatScalar>() * scalarFactor).template cast<Scalar>();
+      }
 
       static constexpr Scalar Dot(Vector const& v1, Vector const& v2) noexcept { return v1.dot(v2); }
 

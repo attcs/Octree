@@ -735,10 +735,10 @@ namespace CollisionDetectionTests
       EXPECT_TRUE(ptTree.CollisionDetection(dupPts, qnan).empty());
       EXPECT_TRUE(OctreePoint::CollisionDetection(ptTree, dupPts, ptTree, dupPts, qnan).empty());
 
-      using IGM3D = detail::InternalGeometryModule<GeneralGeometryAdapterND<3>>;
-      IGM3D::Box const nanIgmBox{ { qnan, 0.0, 0.0 }, { qnan, 1.0, 1.0 } };
-      EXPECT_FALSE((IGM3D::IsPointWithinBoxDistanceAD(Point3D{ 0.5, 0.5, 0.5 }, nanIgmBox, 1.0)));
-      EXPECT_FALSE((IGM3D::IsPointWithinBoxDistanceAD(Point3D{ 0.5, 0.5, 0.5 }, IGM3D::Box{ { 0.0, 0.0, 0.0 }, { 1.0, 1.0, 1.0 } }, qnan)));
+      using GA3D = GeneralGeometryAdapterND<3>;
+      BoundingBox3D const nanBox3D{ { qnan, 0.0, 0.0 }, { qnan, 1.0, 1.0 } };
+      EXPECT_FALSE((GA3D::IsPointWithinBoxDistance(Point3D{ 0.5, 0.5, 0.5 }, nanBox3D, 1.0)));
+      EXPECT_FALSE((GA3D::IsPointWithinBoxDistance(Point3D{ 0.5, 0.5, 0.5 }, BoundingBox3D{ { 0.0, 0.0, 0.0 }, { 1.0, 1.0, 1.0 } }, qnan)));
     }
 
     // High-D (6D: exercises !SHOULD_CACHE_COLLISION_GEOMETRY_INLINE indirect fallback)

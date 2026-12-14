@@ -24,8 +24,8 @@ SOFTWARE.
 
 #pragma once
 
+#include "../adapters/general.h"
 #include "../detail/common.h"
-#include "../detail/internal_geometry_module.h"
 #include "../detail/si_morton.h"
 #include "configuration.h"
 
@@ -47,10 +47,8 @@ namespace OrthoTree
     using EA = TEntityAdapter;
     using GA = TGeometryAdapter;
     using CONFIG = TConfiguration;
-    using IGM = detail::InternalGeometryModule<GA>;
+    using FloatGA = FloatGeometryAdapterOf<GA>;
     using SI = detail::MortonSpaceIndexing<GA::DIMENSION_NO, CONFIG::MAX_ALLOWED_DEPTH_ID>;
-
-    using IGM_Geometry = typename IGM::Geometry;
 
     using TScalar = typename GA::Scalar;
     using TFloatScalar = typename GA::FloatScalar;
@@ -59,15 +57,16 @@ namespace OrthoTree
     using TRay = typename GA::Ray;
     using TPlane = typename GA::Plane;
 
-    using IGM_Vector = typename IGM::Vector;
+    using NodeVector = typename FloatGA::Vector;
+    using NodeBox = typename FloatGA::Box;
 
-    using TreeBox = detail::BoundingBoxMinPointAndSize<IGM_Vector>;
-    using NodeBox = detail::BoundingBoxMinPointAndSize<IGM_Vector>;
+    using TreeBox = detail::BoundingBoxMinPointAndSize<NodeVector>;
+    using NodeMinPointAndSize = detail::BoundingBoxMinPointAndSize<NodeVector>;
 
     using NodeGeometry = std::conditional_t<
       CONFIG::NODE_GEOMETRY_STORAGE == NodeGeometryStorage::MinPoint,
-      IGM_Vector,
-      std::conditional_t<CONFIG::NODE_GEOMETRY_STORAGE == NodeGeometryStorage::MBR, NodeBox, std::monostate>>;
+      NodeVector,
+      std::conditional_t<CONFIG::NODE_GEOMETRY_STORAGE == NodeGeometryStorage::MBR, NodeMinPointAndSize, std::monostate>>;
 
   private:
     static_assert(CONFIG::MAX_ALLOWED_DEPTH_ID <= MAX_DEPTH_ID, "MAX_ALLOWED_DEPTH_ID of Configuration is too large.");
@@ -86,7 +85,7 @@ namespace OrthoTree
     std::conditional_t<CONFIG::NODE_GEOMETRY_STORAGE == NodeGeometryStorage::None || CONFIG::NODE_GEOMETRY_STORAGE == NodeGeometryStorage::MBR, TreeBox, std::monostate>
       m_nominalTreeBox;
     std::conditional_t<CONFIG::NODE_GEOMETRY_STORAGE == NodeGeometryStorage::None && CONFIG::ALLOW_OUT_OF_SPACE_INSERTION, TreeBox, std::monostate> m_realTreeBox;
-    std::conditional_t<CONFIG::NODE_GEOMETRY_STORAGE == NodeGeometryStorage::MinPoint, std::vector<typename IGM::Vector>, std::monostate> m_nodeSize;
+    std::conditional_t<CONFIG::NODE_GEOMETRY_STORAGE == NodeGeometryStorage::MinPoint, std::vector<NodeVector>, std::monostate> m_nodeSize;
 
   public:
     using EntityContainerView = EA::EntityContainerView;
@@ -99,7 +98,7 @@ namespace OrthoTree
     constexpr OrthoTreeCoreBase() = default;
 
   protected:
-    constexpr void InitBase(IGM::Vector const& treeMinPoint, IGM::Vector const& treeSize, depth_t maxDepthID, std::size_t maxElementNo) noexcept
+    constexpr void InitBase(NodeVector const& treeMinPoint, NodeVector const& treeSize, depth_t maxDepthID, std::size_t maxElementNo) noexcept
     {
       ORTHOTREE_CRASH_IF(maxDepthID < 1, "maxDepthID must be larger than 0!");
       ORTHOTREE_CRASH_IF(maxDepthID > SI::MAX_THEORETICAL_DEPTH_ID, "maxDepthID is larger than the applicable with the current GA::DIMENSION_NO!");
@@ -124,13 +123,14 @@ namespace OrthoTree
         depth_t constexpr additionalDepth = 2;
         auto const examinedDepthSize = m_maxDepthID + additionalDepth;
 
-        auto constexpr multiplier = IGM_Geometry(0.5);
-        auto looseFactor = IGM_Geometry(CONFIG::LOOSE_FACTOR);
+        auto constexpr multiplier = TFloatScalar(0.5);
+        auto looseFactor = TFloatScalar(CONFIG::LOOSE_FACTOR);
 
-        m_nodeSize.resize(examinedDepthSize);
+        m_nodeSize.assign(examinedDepthSize, FloatGA::MakePoint());
         for (depth_t depthID = 0; depthID < examinedDepthSize; ++depthID, looseFactor *= multiplier)
-          detail::static_for<GA::DIMENSION_NO>(
-            [&](auto dimensionID) noexcept { m_nodeSize[depthID][dimensionID] = treeSize[dimensionID] * looseFactor; });
+          detail::static_for<GA::DIMENSION_NO>([&](auto dimensionID) noexcept {
+            FloatGA::SetPointC(m_nodeSize[depthID], dimensionID, FloatGA::GetPointC(treeSize, dimensionID) * looseFactor);
+          });
       }
       else if constexpr (CONFIG::NODE_GEOMETRY_STORAGE == NodeGeometryStorage::MBR)
       {
@@ -142,27 +142,35 @@ namespace OrthoTree
       }
     }
 
-    constexpr IGM::Box GetNodeBox(depth_t depthID, auto const& nodeGeometry) const noexcept
+    constexpr NodeBox GetNodeBox(depth_t depthID, auto const& nodeGeometry) const noexcept
     {
       if constexpr (CONFIG::NODE_GEOMETRY_STORAGE == NodeGeometryStorage::MBR)
       {
-        return { nodeGeometry.minPoint, IGM::Add(nodeGeometry.minPoint, nodeGeometry.size) };
+        return FloatGA::MakeBox(nodeGeometry.minPoint, FloatGA::Add(nodeGeometry.minPoint, nodeGeometry.size));
       }
       else
       {
         auto const& size = GetNodeSize(depthID);
-        return { .Min = nodeGeometry, .Max = IGM::Add(nodeGeometry, size) };
+        return FloatGA::MakeBox(nodeGeometry, FloatGA::Add(nodeGeometry, size));
       }
+    }
+
+    static constexpr NodeBox ComputeBoundingBox(EntityContainerView entities) noexcept
+    {
+      auto ext = FloatGA::MakeBoxInverted();
+      for (auto const& entity : entities)
+        detail::UniteInBox<FloatGA, GA>(ext, EA::GetGeometry(entity));
+      return ext;
     }
 
   public:
     constexpr depth_t GetExaminationLevelID(depth_t depthID) const { return m_maxDepthID - depthID; }
 
 
-    constexpr typename IGM::Vector CalculateNodeSize(depth_t depthID) const noexcept
+    constexpr NodeVector CalculateNodeSize(depth_t depthID) const noexcept
       requires(CONFIG::NODE_GEOMETRY_STORAGE == NodeGeometryStorage::None)
     {
-      return IGM::Multiply(m_nominalTreeBox.size, IGM_Geometry(CONFIG::LOOSE_FACTOR) / static_cast<IGM_Geometry>(detail::pow2(depthID)));
+      return FloatGA::Multiply(m_nominalTreeBox.size, TFloatScalar(CONFIG::LOOSE_FACTOR) / static_cast<TFloatScalar>(detail::pow2(depthID)));
     }
 
   public:
@@ -184,43 +192,43 @@ namespace OrthoTree
       }
     }
 
-    constexpr typename IGM::Vector const& GetTreeBoxNominalMinPoint() const noexcept
+    constexpr NodeVector const& GetTreeBoxNominalMinPoint() const noexcept
       requires(CONFIG::NODE_GEOMETRY_STORAGE == NodeGeometryStorage::None || CONFIG::NODE_GEOMETRY_STORAGE == NodeGeometryStorage::MBR)
     {
       return m_nominalTreeBox.minPoint;
     }
 
-    constexpr typename IGM::Vector const& GetTreeBoxNominalSize() const noexcept
+    constexpr NodeVector const& GetTreeBoxNominalSize() const noexcept
       requires(CONFIG::NODE_GEOMETRY_STORAGE == NodeGeometryStorage::None || CONFIG::NODE_GEOMETRY_STORAGE == NodeGeometryStorage::MBR)
     {
       return m_nominalTreeBox.size;
     }
 
-    constexpr typename IGM::Vector const& GetTreeBoxRealMinPoint() const noexcept
+    constexpr NodeVector const& GetTreeBoxRealMinPoint() const noexcept
       requires(CONFIG::NODE_GEOMETRY_STORAGE == NodeGeometryStorage::None && CONFIG::ALLOW_OUT_OF_SPACE_INSERTION)
     {
       return m_realTreeBox.minPoint;
     }
 
-    constexpr typename IGM::Vector const& GetTreeBoxRealSize() const noexcept
+    constexpr NodeVector const& GetTreeBoxRealSize() const noexcept
       requires(CONFIG::NODE_GEOMETRY_STORAGE == NodeGeometryStorage::None && CONFIG::ALLOW_OUT_OF_SPACE_INSERTION)
     {
       return m_realTreeBox.size;
     }
 
-    constexpr void SetRealTreeMinPoint(IGM::Vector const& minPoint) noexcept
+    constexpr void SetRealTreeMinPoint(NodeVector const& minPoint) noexcept
       requires(CONFIG::NODE_GEOMETRY_STORAGE == NodeGeometryStorage::None && CONFIG::ALLOW_OUT_OF_SPACE_INSERTION)
     {
       m_realTreeBox.minPoint = minPoint;
     }
 
-    constexpr void SetRealTreeSize(IGM::Vector const& size) noexcept
+    constexpr void SetRealTreeSize(NodeVector const& size) noexcept
       requires(CONFIG::NODE_GEOMETRY_STORAGE == NodeGeometryStorage::None && CONFIG::ALLOW_OUT_OF_SPACE_INSERTION)
     {
       m_realTreeBox.size = size;
     }
 
-    constexpr void SetTreeSize(IGM::Vector const& treeSize) noexcept
+    constexpr void SetTreeSize(NodeVector const& treeSize) noexcept
       requires(CONFIG::ALLOW_OUT_OF_SPACE_INSERTION)
     {
       if constexpr (CONFIG::NODE_GEOMETRY_STORAGE == NodeGeometryStorage::None)
@@ -238,8 +246,9 @@ namespace OrthoTree
   using EA = Base::EA;                                          \
   using GA = Base::GA;                                          \
   using CONFIG = Base::CONFIG;                                  \
-  using IGM = Base::IGM;                                        \
-  using IGM_Geometry = IGM::Geometry;                           \
+  using FloatGA = Base::FloatGA;                                \
+  using NodeVector = Base::NodeVector;                          \
+  using NodeBox = Base::NodeBox;                                \
                                                                 \
   using TScalar = typename GA::Scalar;                          \
   using TFloatScalar = typename GA::FloatScalar;                \

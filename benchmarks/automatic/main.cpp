@@ -60,7 +60,7 @@ namespace Benchmarks
 
       auto const points = GeneratePointsRandom<DIMENSION_NO>(entityNo);
       auto const boxSpace = CreateSearcBox<DIMENSION_NO>(0, rMax);
-      detail::MortonGridSpaceIndexing<GA, true, 1.0, 19> modelSpaceGrid(depth, detail::InternalGeometryModule<GA>::GetBoxAD(boxSpace));
+      detail::MortonGridSpaceIndexing<GA, true, 1.0, 19> modelSpaceGrid(depth, boxSpace);
 
       using NodeID = typename OrthoTreePointND<DIMENSION_NO>::NodeID;
 
@@ -86,7 +86,7 @@ namespace Benchmarks
 
       auto const points = GeneratePointsRandom<DIMENSION_NO>(entityNo);
       auto const boxSpace = CreateSearcBox<DIMENSION_NO>(0, rMax);
-      detail::MortonGridSpaceIndexing<GA, true, 1.0, 19> modelSpaceGrid(depth, detail::InternalGeometryModule<GA>::GetBoxAD(boxSpace));
+      detail::MortonGridSpaceIndexing<GA, true, 1.0, 19> modelSpaceGrid(depth, boxSpace);
 
       using NodeID = typename OrthoTreePointND<DIMENSION_NO>::NodeID;
       auto entityIDs = std::vector<NodeID>{};
@@ -139,7 +139,7 @@ namespace Benchmarks
       size_t entityNo = state.range();
       auto const points = GeneratePointsRandom<DIMENSION_NO>(entityNo);
       auto const boxSpace = CreateSearcBox<DIMENSION_NO>(0, rMax);
-      auto const gsi = GridSpaceIndexing(depth, GridSpaceIndexing::IGM::GetBoxAD(boxSpace));
+      auto const gsi = GridSpaceIndexing(depth, boxSpace);
 
       auto gridIDs = std::vector<std::array<GridID, DIMENSION_NO>>(entityNo);
       for (auto _ : state)
@@ -162,7 +162,7 @@ namespace Benchmarks
       size_t entityNo = state.range();
       auto const boxes = GenerateBoxesRandom<DIMENSION_NO>(entityNo);
       auto const boxSpace = CreateSearcBox<DIMENSION_NO>(0, rMax);
-      auto const gsi = GridSpaceIndexing(depth, GridSpaceIndexing::IGM::GetBoxAD(boxSpace));
+      auto const gsi = GridSpaceIndexing(depth, boxSpace);
 
       auto gridIDs = std::vector<std::array<std::array<GridID, DIMENSION_NO>, 2>>(entityNo);
       for (auto _ : state)
@@ -808,7 +808,7 @@ namespace Benchmarks
       size_t const entityNo = state.range();
       auto const points = GeneratePointsRandom<DIMENSION_NO>(entityNo);
       auto const boxSpace = CreateSearcBox<DIMENSION_NO>(0, rMax);
-      detail::MortonGridSpaceIndexing<GA, true, 1.0, depth> modelSpaceGrid(depth, detail::InternalGeometryModule<GA>::GetBoxAD(boxSpace));
+      detail::MortonGridSpaceIndexing<GA, true, 1.0, depth> modelSpaceGrid(depth, boxSpace);
 
       std::vector<NodeID> nodeIDs;
       nodeIDs.reserve(std::bit_ceil(entityNo));

@@ -24,8 +24,8 @@ SOFTWARE.
 
 #pragma once
 
+#include "../adapters/general.h"
 #include "../detail/common.h"
-#include "../detail/internal_geometry_module.h"
 #include "../serialization/nvp.h"
 
 #include <algorithm>
@@ -45,8 +45,10 @@ namespace OrthoTree::detail
   {
   public:
     using GA = TGeometryAdapter;
-    using IGM = InternalGeometryModule<GA>;
-    using IGM_Geometry = typename IGM::Geometry;
+    using FloatGA = FloatGeometryAdapterOf<GA>;
+    using FloatScalar = typename FloatGA::FloatScalar;
+    using FloatVector = typename FloatGA::Vector;
+    using FloatBox = typename FloatGA::Box;
 
     static constexpr dim_t DIMENSION_NO = GA::DIMENSION_NO;
 
@@ -62,12 +64,12 @@ namespace OrthoTree::detail
   public:
     constexpr GridSpaceIndexing() = default;
 
-    constexpr GridSpaceIndexing(depth_t maxDepthID, typename IGM::Box const& boxSpace) noexcept
+    constexpr GridSpaceIndexing(depth_t maxDepthID, FloatBox const& boxSpace) noexcept
     : m_maxRasterResolution(detail::pow2<depth_t, GridID>(maxDepthID))
     , m_maxRasterID(m_maxRasterResolution - 1)
     , m_boxSpace(boxSpace)
     {
-      if constexpr (std::is_same_v<IGM_Geometry, float>)
+      if constexpr (std::is_same_v<FloatScalar, float>)
       {
         if (maxDepthID >= 16)
           m_rasterization = ForcedDoubleRasterizationFactors{};
@@ -89,8 +91,9 @@ namespace OrthoTree::detail
           auto const subDivisionNoFactor = RasterizationFloat(m_maxRasterResolution);
           for (dim_t dimensionID = 0; dimensionID < DIMENSION_NO; ++dimensionID)
           {
-            m_sizeInDimensions[dimensionID] = m_boxSpace.Max[dimensionID] - m_boxSpace.Min[dimensionID];
-            sizeInDimensions[dimensionID] = RasterizationFloat(m_sizeInDimensions[dimensionID]);
+            auto const dimSize = FloatGA::GetBoxMaxC(m_boxSpace, dimensionID) - FloatGA::GetBoxMinC(m_boxSpace, dimensionID);
+            FloatGA::SetPointC(m_sizeInDimensions, dimensionID, dimSize);
+            sizeInDimensions[dimensionID] = RasterizationFloat(dimSize);
 
             derasterizerFactors[dimensionID] = sizeInDimensions[dimensionID] / subDivisionNoFactor;
             auto const isFlat = sizeInDimensions[dimensionID] == 0;
@@ -99,8 +102,13 @@ namespace OrthoTree::detail
         },
         m_rasterization);
 
-      m_volumeOfOverallSpace = IGM::GetVolumeAD(m_boxSpace);
+      m_volumeOfOverallSpace = FloatGA::GetBoxVolume(m_boxSpace);
     }
+
+    constexpr GridSpaceIndexing(depth_t maxDepthID, typename GA::Box const& boxSpace) noexcept
+      requires(!std::is_same_v<FloatGA, GA>)
+    : GridSpaceIndexing(maxDepthID, ConvertBox<FloatGA, GA>(boxSpace))
+    {}
 
   private:
     static constexpr uint32_t SERIALIZED_VERSION_ID = 0;
@@ -109,19 +117,22 @@ namespace OrthoTree::detail
     friend void serialize(TArchive& ar, GridSpaceIndexing<TGA>& grid);
 
   public:
-    constexpr IGM::Vector const& GetMinPoint() const noexcept { return m_boxSpace.Min; }
+    constexpr FloatVector GetMinPoint() const noexcept { return FloatGA::GetBoxMinPoint(m_boxSpace); }
 
-    constexpr IGM::Vector const& GetSize() const noexcept { return m_sizeInDimensions; }
+    constexpr FloatVector const& GetSize() const noexcept { return m_sizeInDimensions; }
 
-    constexpr IGM::Geometry GetVolume() const noexcept { return m_volumeOfOverallSpace; }
+    constexpr FloatScalar GetVolume() const noexcept { return m_volumeOfOverallSpace; }
 
-    constexpr IGM::Box const& GetBoxSpace() const noexcept { return m_boxSpace; }
+    constexpr FloatBox const& GetBoxSpace() const noexcept { return m_boxSpace; }
 
-    constexpr void Move(IGM::Vector const& moveVector) noexcept { IGM::MoveAD(m_boxSpace, moveVector); }
+    constexpr void Move(typename GA::Vector const& moveVector) noexcept
+    {
+      FloatGA::MoveBox(m_boxSpace, ConvertPoint<FloatGA, GA>(moveVector));
+    }
 
     constexpr GridID GetResolution() const noexcept { return m_maxRasterResolution; }
 
-    constexpr IGM::Vector CalculateGridCellCenter(DimArray<GridID>&& gridID, depth_t&& centerLevel) const noexcept
+    constexpr FloatVector CalculateGridCellCenter(DimArray<GridID>&& gridID, depth_t&& centerLevel) const noexcept
     {
       return std::visit(
         [&](auto& rasterization) {
@@ -131,10 +142,13 @@ namespace OrthoTree::detail
 
           auto const halfGrid = RasterizationFloat(detail::pow2(centerLevel)) * RasterizationFloat(0.5);
 
-          typename IGM::Vector center;
+          FloatVector center = FloatGA::MakePoint();
           detail::static_for<GA::DIMENSION_NO>([&](auto dimensionID) {
-            center[dimensionID] =
-              IGM_Geometry((RasterizationFloat(gridID[dimensionID]) + halfGrid) * derasterizerFactors[dimensionID]) + m_boxSpace.Min[dimensionID];
+            FloatGA::SetPointC(
+              center,
+              dimensionID,
+              FloatScalar((RasterizationFloat(gridID[dimensionID]) + halfGrid) * derasterizerFactors[dimensionID]) +
+                FloatGA::GetBoxMinC(m_boxSpace, dimensionID));
           });
 
           return center;
@@ -154,7 +168,7 @@ namespace OrthoTree::detail
           auto gridIDs = DimArray<GridID>{};
           for (dim_t dimensionID = 0; dimensionID < DIMENSION_NO; ++dimensionID)
           {
-            auto pointComponent = IGM_Geometry(GA::GetPointC(point, dimensionID)) - m_boxSpace.Min[dimensionID];
+            auto pointComponent = FloatScalar(GA::GetPointC(point, dimensionID)) - FloatGA::GetBoxMinC(m_boxSpace, dimensionID);
             if (pointComponent < -GA::BASE_TOLERANCE || pointComponent > sizeInDimensions[dimensionID] + GA::BASE_TOLERANCE)
             {
               gridIDs[0] = INVALID_GRIDID;
@@ -189,10 +203,10 @@ namespace OrthoTree::detail
           std::array<DimArray<GridID>, 2> gridID;
           for (dim_t dimensionID = 0; dimensionID < DIMENSION_NO; ++dimensionID)
           {
-            auto const boxMin = IGM_Geometry(GA::GetBoxMinC(box, dimensionID)) - m_boxSpace.Min[dimensionID];
-            auto const boxMax = IGM_Geometry(GA::GetBoxMaxC(box, dimensionID)) - m_boxSpace.Min[dimensionID];
+            auto const boxMin = FloatScalar(GA::GetBoxMinC(box, dimensionID)) - FloatGA::GetBoxMinC(m_boxSpace, dimensionID);
+            auto const boxMax = FloatScalar(GA::GetBoxMaxC(box, dimensionID)) - FloatGA::GetBoxMinC(m_boxSpace, dimensionID);
 
-            if (boxMin < -GA::BASE_TOLERANCE || boxMax > m_sizeInDimensions[dimensionID] + GA::BASE_TOLERANCE)
+            if (boxMin < -GA::BASE_TOLERANCE || boxMax > FloatGA::GetPointC(m_sizeInDimensions, dimensionID) + GA::BASE_TOLERANCE)
             {
               gridID[0][0] = INVALID_GRIDID;
               return gridID;
@@ -221,11 +235,12 @@ namespace OrthoTree::detail
     template<double LOOSE_FACTOR>
     constexpr std::pair<GridPosition, depth_t> GetLooseBoxGridData(GA::Box const& box) const noexcept
     {
-      if (!IGM::DoesRangeContainBoxAD(m_boxSpace, box, GA::BASE_TOLERANCE))
+      auto const& boxF = ConvertBox<FloatGA, GA>(box);
+      if (!FloatGA::DoesBoxContainBox(m_boxSpace, boxF, GA::BASE_TOLERANCE))
         return { GridPosition{ INVALID_GRIDID }, 0 };
 
-      auto const boxCenter = IGM::GetBoxCenterAD(box);
-      auto const boxSize = IGM::GetBoxSizeAD(box);
+      auto const boxCenter = FloatGA::GetBoxCenter(boxF);
+      auto const boxSize = FloatGA::GetBoxSize(boxF);
       return std::visit(
         [&](auto& rasterization) -> std::pair<GridPosition, depth_t> {
           using RasterizationType = std::decay_t<decltype(rasterization)>;
@@ -236,13 +251,14 @@ namespace OrthoTree::detail
           GridPosition boxCenterGrid;
           static_for<DIMENSION_NO>([&](auto dimensionID) noexcept {
             // box is withing the space, so center must be also within, no need to clamp
-            boxCenterGrid[dimensionID] =
-              GridID(RasterizationFloat(boxCenter[dimensionID] - m_boxSpace.Min[dimensionID]) * rasterizerFactors[dimensionID]);
+            boxCenterGrid[dimensionID] = GridID(
+              RasterizationFloat(FloatGA::GetPointC(boxCenter, dimensionID) - FloatGA::GetBoxMinC(m_boxSpace, dimensionID)) *
+              rasterizerFactors[dimensionID]);
           });
 
           auto maxRelativeSize = RasterizationFloat{};
           static_for<DIMENSION_NO>([&](auto dimensionID) noexcept {
-            maxRelativeSize = std::max(maxRelativeSize, RasterizationFloat(boxSize[dimensionID]) * rasterizerFactors[dimensionID]);
+            maxRelativeSize = std::max(maxRelativeSize, RasterizationFloat(FloatGA::GetPointC(boxSize, dimensionID)) * rasterizerFactors[dimensionID]);
           });
 
           GridID maxRelativeGridSize = GridID(std::ceil(maxRelativeSize));
@@ -257,10 +273,12 @@ namespace OrthoTree::detail
           {
             while (true)
             {
-              typename IGM::Box looseCellBox;
-
               auto const cellGridSize = GridID(1) << levelID;
+              bool isContained = true;
               static_for<DIMENSION_NO>([&](auto dimensionID) noexcept {
+                if (!isContained)
+                  return;
+
                 auto const cellGridMin = (boxCenterGrid[dimensionID] / cellGridSize) * cellGridSize;
 
                 auto const cellGridCenter = cellGridMin + cellGridSize / GridID(2);
@@ -268,11 +286,20 @@ namespace OrthoTree::detail
                 auto const halfLooseCellSizeWorld =
                   RasterizationFloat(cellGridSize) * RasterizationFloat(LOOSE_FACTOR * 0.5) / rasterizerFactors[dimensionID];
 
-                looseCellBox.Min[dimensionID] = IGM_Geometry(cellCenterWorld - halfLooseCellSizeWorld);
-                looseCellBox.Max[dimensionID] = IGM_Geometry(cellCenterWorld + halfLooseCellSizeWorld);
+                auto const looseMin = FloatScalar(cellCenterWorld - halfLooseCellSizeWorld);
+                auto const looseMax = FloatScalar(cellCenterWorld + halfLooseCellSizeWorld);
+                if (!FloatGA::DoesBoxContainBox(
+                      looseMin,
+                      looseMax,
+                      static_cast<FloatScalar>(FloatGA::GetBoxMinC(boxF, dimensionID)),
+                      static_cast<FloatScalar>(FloatGA::GetBoxMaxC(boxF, dimensionID)),
+                      GA::BASE_TOLERANCE))
+                {
+                  isContained = false;
+                }
               });
 
-              if (IGM::DoesRangeContainBoxAD(looseCellBox, box))
+              if (isContained)
                 break;
 
               ++levelID;
@@ -287,11 +314,11 @@ namespace OrthoTree::detail
   private:
     struct NativeRasterizationFactors
     {
-      using Float = IGM::Geometry;
+      using Float = FloatScalar;
 
-      IGM::Vector sizeInDimensions = {};
-      IGM::Vector rasterizerFactors = {};
-      IGM::Vector derasterizerFactors = {};
+      std::array<FloatScalar, GA::DIMENSION_NO> sizeInDimensions = {};
+      std::array<FloatScalar, GA::DIMENSION_NO> rasterizerFactors = {};
+      std::array<FloatScalar, GA::DIMENSION_NO> derasterizerFactors = {};
 
       template<typename TArchive>
       void serialize(TArchive& ar)
@@ -324,9 +351,9 @@ namespace OrthoTree::detail
     GridID m_maxRasterResolution = {};
     GridID m_maxRasterID = {};
 
-    IGM::Geometry m_volumeOfOverallSpace = {};
-    IGM::Box m_boxSpace = {};
-    IGM::Vector m_sizeInDimensions = {};
+    FloatScalar m_volumeOfOverallSpace = {};
+    FloatBox m_boxSpace = FloatGA::MakeBox();
+    FloatVector m_sizeInDimensions = FloatGA::MakePoint();
 
     std::variant<NativeRasterizationFactors, ForcedDoubleRasterizationFactors> m_rasterization = {};
   };

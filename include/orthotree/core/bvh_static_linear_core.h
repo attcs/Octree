@@ -3,7 +3,6 @@
 #include "../adapters/general.h"
 #include "../core/entity_adapter.h"
 #include "../core/ot_query.h"
-#include "../detail/internal_geometry_module.h"
 #include "../detail/sequence_view.h"
 #include "types.h"
 
@@ -46,7 +45,9 @@ namespace OrthoTree
     using EA = TEntityAdapter;
     using GA = TGeometryAdapter;
     using CONFIG = TConfiguration;
-    using IGM = detail::InternalGeometryModule<TGeometryAdapter>;
+    using FloatGA = FloatGeometryAdapterOf<GA>;
+    using NodeVector = typename FloatGA::Vector;
+    using NodeBox = typename FloatGA::Box;
 
     using NodeID = int;
     using NodeIDCR = NodeID;
@@ -67,7 +68,7 @@ namespace OrthoTree
     using NodeStorage256 = detail::NodeStorage256;
     using NodeStorage65536 = detail::NodeStorage65536;
     using NodeStorageGeneral = detail::NodeStorageGeneral;
-    using NodeGeometryData = detail::NodeGeometryData<typename IGM::Vector>;
+    using NodeGeometryData = detail::NodeGeometryData<NodeVector>;
 
   private: // Data members
     std::variant<NodeStorage256, NodeStorage65536, NodeStorageGeneral> m_nodes;
@@ -113,13 +114,10 @@ namespace OrthoTree
       if (GetNodeCount() == 0)
         return GA::MakeBox();
 
-      auto const rootBox = GetNodeBox(GetRootNodeID());
-      auto box = GA::MakeBox();
-      detail::static_for<GA::DIMENSION_NO>([&](auto d) {
-        GA::SetBoxMinC(box, d, static_cast<TScalar>(rootBox.Min[d]));
-        GA::SetBoxMaxC(box, d, static_cast<TScalar>(rootBox.Max[d]));
-      });
-      return box;
+      if constexpr (std::is_same_v<GA, FloatGA>)
+        return GetNodeBox(GetRootNodeID());
+      else
+        return detail::ConvertBox<GA, FloatGA>(GetNodeBox(GetRootNodeID()));
     }
 
     // Node API
@@ -176,10 +174,10 @@ namespace OrthoTree
 
     constexpr decltype(auto) GetNodeSize(NodeValue nodeID) const noexcept { return m_nodeGeometry[nodeID].size; }
 
-    constexpr typename IGM::Box GetNodeBox(NodeValue nodeID) const noexcept
+    constexpr NodeBox GetNodeBox(NodeValue nodeID) const noexcept
     {
       auto const& [minPoint, size] = m_nodeGeometry[nodeID];
-      return { .Min = minPoint, .Max = IGM::Add(minPoint, size) };
+      return FloatGA::MakeBox(minPoint, FloatGA::Add(minPoint, size));
     }
 
   private:
@@ -188,28 +186,28 @@ namespace OrthoTree
     struct EntityBuildData
     {
       EntityID entityID;
-      IGM::Vector center;
-      typename IGM::Box box;
+      NodeVector center;
+      NodeBox box;
     };
 
     // Evaluate SAH cost for splitting along a given axis at a given position
     // Returns the cost = leftArea * leftCount + rightArea * rightCount
     struct SplitCandidate
     {
-      typename IGM::Geometry cost = std::numeric_limits<typename IGM::Geometry>::max();
-      typename IGM::Geometry splitPos = {};
+      TFloatScalar cost = std::numeric_limits<TFloatScalar>::max();
+      TFloatScalar splitPos = {};
       dim_t axis = 0;
     };
 
     template<typename TExecMode = SeqExec>
     static SplitCandidate FindBestSplitAxis(std::span<EntityBuildData const> entities, [[maybe_unused]] TExecMode execMode = {}) noexcept
     {
-      using Geometry = typename IGM::Geometry;
+      using Geometry = TFloatScalar;
 
       struct Bin
       {
         uint32_t count = 0;
-        typename IGM::Box bounds;
+        NodeBox bounds;
       };
 
       SplitCandidate best;
@@ -221,8 +219,9 @@ namespace OrthoTree
         Geometry boundsMax = std::numeric_limits<Geometry>::lowest();
         for (auto const& ed : entities)
         {
-          boundsMin = std::min(boundsMin, ed.center[dimID]);
-          boundsMax = std::max(boundsMax, ed.center[dimID]);
+          auto const c = FloatGA::GetPointC(ed.center, dimID);
+          boundsMin = std::min(boundsMin, c);
+          boundsMax = std::max(boundsMax, c);
         }
 
         if (boundsMax - boundsMin < std::numeric_limits<Geometry>::epsilon())
@@ -233,15 +232,15 @@ namespace OrthoTree
         for (auto& b : bins)
         {
           b.count = 0;
-          b.bounds = IGM::BoxInvertedInit();
+          b.bounds = FloatGA::MakeBoxInverted();
         }
 
         Geometry const scale = Geometry(CONFIG::SAH_BIN_COUNT) / (boundsMax - boundsMin);
         for (auto const& ed : entities)
         {
-          int binIdx = std::min(CONFIG::SAH_BIN_COUNT - 1, static_cast<int>((ed.center[dimID] - boundsMin) * scale));
+          int binIdx = std::min(CONFIG::SAH_BIN_COUNT - 1, static_cast<int>((FloatGA::GetPointC(ed.center, dimID) - boundsMin) * scale));
           ++bins[binIdx].count;
-          IGM::UniteInBoxAD(bins[binIdx].bounds, ed.box);
+          FloatGA::UniteBoxes(bins[binIdx].bounds, ed.box);
         }
 
         // Sweep from left and right to compute prefix areas and counts
@@ -249,27 +248,27 @@ namespace OrthoTree
         std::array<uint32_t, CONFIG::SAH_BIN_COUNT - 1> leftCount, rightCount;
 
         {
-          typename IGM::Box leftBox = IGM::BoxInvertedInit();
+          NodeBox leftBox = FloatGA::MakeBoxInverted();
           uint32_t leftSum = 0;
           for (int i = 0; i < CONFIG::SAH_BIN_COUNT - 1; ++i)
           {
             leftSum += bins[i].count;
             leftCount[i] = leftSum;
             if (bins[i].count > 0)
-              IGM::UniteInBoxAD(leftBox, bins[i].bounds);
-            leftArea[i] = IGM::GetSurfaceAreaAD(leftBox);
+              FloatGA::UniteBoxes(leftBox, bins[i].bounds);
+            leftArea[i] = FloatGA::GetBoxSurfaceArea(leftBox);
           }
         }
         {
-          typename IGM::Box rightBox = IGM::BoxInvertedInit();
+          NodeBox rightBox = FloatGA::MakeBoxInverted();
           uint32_t rightSum = 0;
           for (int i = CONFIG::SAH_BIN_COUNT - 1; i > 0; --i)
           {
             rightSum += bins[i].count;
             rightCount[i - 1] = rightSum;
             if (bins[i].count > 0)
-              IGM::UniteInBoxAD(rightBox, bins[i].bounds);
-            rightArea[i - 1] = IGM::GetSurfaceAreaAD(rightBox);
+              FloatGA::UniteBoxes(rightBox, bins[i].bounds);
+            rightArea[i - 1] = FloatGA::GetBoxSurfaceArea(rightBox);
           }
         }
 
@@ -378,10 +377,12 @@ namespace OrthoTree
 
             auto subSpan = std::span<EntityBuildData>(buildData.data() + sub.beginID, sub.length);
             auto split = FindBestSplitAxis(subSpan, SeqExec{});
-            if (split.cost >= std::numeric_limits<typename IGM::Geometry>::max())
+            if (split.cost >= std::numeric_limits<TFloatScalar>::max())
               break;
 
-            auto partIt = std::partition(subSpan.begin(), subSpan.end(), [&](auto const& ed) { return ed.center[split.axis] < split.splitPos; });
+            auto partIt = std::partition(subSpan.begin(), subSpan.end(), [&](auto const& ed) {
+              return FloatGA::GetPointC(ed.center, split.axis) < split.splitPos;
+            });
             uint32_t leftCount = static_cast<uint32_t>(partIt - subSpan.begin());
             leftCount = std::clamp(leftCount, uint32_t(1), sub.length - 1);
 
@@ -454,10 +455,12 @@ namespace OrthoTree
 
               auto subSpan = std::span<EntityBuildData>(buildData.data() + sub.beginID, sub.length);
               auto split = FindBestSplitAxis(subSpan, execMode);
-              if (split.cost >= std::numeric_limits<typename IGM::Geometry>::max())
+              if (split.cost >= std::numeric_limits<TFloatScalar>::max())
                 break;
 
-              auto partIt = std::partition(subSpan.begin(), subSpan.end(), [&](auto const& ed) { return ed.center[split.axis] < split.splitPos; });
+              auto partIt = std::partition(subSpan.begin(), subSpan.end(), [&](auto const& ed) {
+                return FloatGA::GetPointC(ed.center, split.axis) < split.splitPos;
+              });
               uint32_t leftCount = static_cast<uint32_t>(partIt - subSpan.begin());
               leftCount = std::clamp(leftCount, uint32_t(1), sub.length - 1);
 
@@ -518,13 +521,13 @@ namespace OrthoTree
         nodesAtDepth[nodeDepthIDs[i]].push_back(i);
 
       auto const processNode = [&](uint32_t nodeID) {
-        auto nodeBox = IGM::BoxInvertedInit();
+        auto nodeBox = FloatGA::MakeBoxInverted();
 
         std::visit(
           [&](auto const& nodes) {
             auto const [entityBeginID, entityLength] = nodes.nodeEntitySegment[nodeID];
             for (uint32_t j = entityBeginID, endID = entityBeginID + entityLength; j < endID; ++j)
-              IGM::UniteInBoxAD(nodeBox, EA::GetGeometry(entities, m_entityStorage[j]));
+              detail::UniteInBox<FloatGA, GA>(nodeBox, EA::GetGeometry(entities, m_entityStorage[j]));
 
             if (nodes.nodeChildSegmentBegins.size() <= static_cast<size_t>(nodeID) + 1)
               return;
@@ -532,11 +535,11 @@ namespace OrthoTree
             auto const childBeginNodeID = nodes.nodeChildSegmentBegins[nodeID];
             auto const childEndNodeID = nodes.nodeChildSegmentBegins[nodeID + 1];
             for (auto childID = childBeginNodeID; childID < childEndNodeID; ++childID)
-              IGM::UniteInBoxAD(nodeBox, GetNodeBox(childID));
+              FloatGA::UniteBoxes(nodeBox, GetNodeBox(childID));
           },
           m_nodes);
 
-        m_nodeGeometry[nodeID] = { nodeBox.Min, IGM::Sub(nodeBox.Max, nodeBox.Min) };
+        m_nodeGeometry[nodeID] = { FloatGA::GetBoxMinPoint(nodeBox), FloatGA::GetBoxSize(nodeBox) };
       };
 
       // Process depths bottom-up
@@ -589,20 +592,12 @@ namespace OrthoTree
         auto const entityID = EA::GetEntityID(entities, entity);
         auto const& geometry = EA::GetGeometry(entity);
 
-        typename IGM::Vector center;
-        auto const entityBox = IGM::GetBoxAD(geometry);
-
+        auto const entityBox = detail::ConvertEntityToBox<FloatGA, GA>(geometry);
+        NodeVector center = FloatGA::MakePoint();
         if constexpr (EA::GEOMETRY_TYPE == GeometryType::Box)
-        {
-          for (dim_t d = 0; d < GA::DIMENSION_NO; ++d)
-            center[d] = (typename IGM::Geometry(GA::GetBoxMinC(geometry, d)) + typename IGM::Geometry(GA::GetBoxMaxC(geometry, d))) *
-                        typename IGM::Geometry(0.5);
-        }
+          center = FloatGA::GetBoxCenter(entityBox);
         else // Point
-        {
-          for (dim_t d = 0; d < GA::DIMENSION_NO; ++d)
-            center[d] = typename IGM::Geometry(GA::GetPointC(geometry, d));
-        }
+          center = detail::ConvertPoint<FloatGA, GA>(geometry);
 
         return std::make_pair(EntityBuildData{ entityID, center, entityBox }, entityID);
       });

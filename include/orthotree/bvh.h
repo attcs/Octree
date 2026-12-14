@@ -37,17 +37,18 @@ SOFTWARE.
 #include "detail/bitset_arithmetic.h"
 #include "detail/common.h"
 #include "detail/inplace_vector.h"
-#include "detail/internal_geometry_module.h"
 #include "detail/memory_resource.h"
 #include "detail/partitioning.h"
 #include "detail/sequence_view.h"
-#include "detail/si_mortongrid.h"
 #include "detail/utils.h"
 #include "detail/zip_view.h"
 
+#include "adapters/general.h"
+#include "detail/si_mortongrid.h"
+
 #include "core/build_config.h"
-#include "core/bvh_static_linear_core.h"
 #include "core/configuration.h"
+#include "core/bvh_static_linear_core.h"
 #include "core/entity_adapter.h"
 #include "core/types.h"
 
@@ -55,7 +56,5 @@ SOFTWARE.
 #include "core/ot_query.h"
 
 #include "core/ot_managed.h"
-
-#include "adapters/general.h"
 
 #include "core/bvh_aliases.h"

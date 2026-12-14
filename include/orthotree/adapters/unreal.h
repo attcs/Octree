@@ -104,13 +104,15 @@ namespace UnrealDummyTypes
       return {};
     }
 
-    FVector_ operator*=(float) const
+    template<typename TScalar>
+    FVector_ operator*=(TScalar) const
     {
       NOT_IMPLEMENTED;
       return {};
     }
 
-    FVector_ operator*(float) const
+    template<typename TScalar>
+    FVector_ operator*(TScalar) const
     {
       NOT_IMPLEMENTED;
       return {};
@@ -123,8 +125,8 @@ namespace UnrealDummyTypes
     geometry_type X;
     geometry_type Y;
 
-    FVectorTemplate2() = default;
-    FVectorTemplate2(geometry_type X, geometry_type Y)
+    constexpr FVectorTemplate2() = default;
+    constexpr FVectorTemplate2(geometry_type X, geometry_type Y)
     : X(X)
     , Y(Y)
     {}
@@ -137,8 +139,8 @@ namespace UnrealDummyTypes
     geometry_type Y;
     geometry_type Z;
 
-    FVectorTemplate3() = default;
-    FVectorTemplate3(geometry_type X, geometry_type Y, geometry_type Z)
+    constexpr FVectorTemplate3() = default;
+    constexpr FVectorTemplate3(geometry_type X, geometry_type Y, geometry_type Z)
     : X(X)
     , Y(Y)
     , Z(Z)
@@ -150,17 +152,19 @@ namespace UnrealDummyTypes
   {
     FVector_ Min;
     FVector_ Max;
-    bool IsValid;
+    bool IsValid = false;
 
-    FBoxTemplate() = default;
-    FBoxTemplate(FVector_&& Min, FVector_&& Max)
+    constexpr FBoxTemplate() = default;
+    constexpr FBoxTemplate(FVector_&& Min, FVector_&& Max)
     : Min(Min)
     , Max(Max)
+    , IsValid(true)
     {}
 
-    FBoxTemplate(FVector_ const& Min, FVector_ const& Max)
+    constexpr FBoxTemplate(FVector_ const& Min, FVector_ const& Max)
     : Min(Min)
     , Max(Max)
+    , IsValid(true)
     {}
 
     FVector_ GetCenter() const
@@ -298,6 +302,9 @@ namespace OrthoTree
       using FRay2D_ = FRay2DTemplate<FVector2D_>;
       using FPlane2D_ = FRay2DTemplate<FVector2D_>;
 
+      static constexpr FVector2D_ MakePoint() noexcept { return FVector2D_(FGeometry_(0), FGeometry_(0)); }
+      static constexpr FBox2D_ MakeBox() noexcept { return FBox2D_(MakePoint(), MakePoint()); }
+
       static constexpr FGeometry_ GetPointC(FVector2D_ const& pt, dim_t dimensionID)
       {
         switch (dimensionID)
@@ -347,7 +354,7 @@ namespace OrthoTree
       static constexpr dim_t DIMENSION_NO = 3;
       static constexpr FloatScalar BASE_TOLERANCE = std::numeric_limits<FloatScalar>::epsilon() * FloatScalar(10);
 
-      static constexpr FVector MakePoint() { return {}; }
+      static constexpr FVector_ MakePoint() noexcept { return FVector_(FGeometry_(0), FGeometry_(0), FGeometry_(0)); }
       static constexpr FGeometry_ GetPointC(FVector_ const& v, dim_t dimensionID)
       {
         switch (dimensionID)
@@ -370,7 +377,7 @@ namespace OrthoTree
         }
       }
 
-      static constexpr FBox_ MakeBox() { return {}; }
+      static constexpr FBox_ MakeBox() noexcept { return FBox_(MakePoint(), MakePoint()); }
       static constexpr FGeometry_ GetBoxMinC(FBox_ const& box, dim_t dimensionID) { return GetPointC(box.Min, dimensionID); }
       static constexpr FGeometry_ GetBoxMaxC(FBox_ const& box, dim_t dimensionID) { return GetPointC(box.Max, dimensionID); }
       static constexpr void SetBoxMinC(FBox_& box, dim_t dimensionID, FGeometry_ value) { SetPointC(box.Min, dimensionID, value); }
@@ -407,7 +414,13 @@ namespace OrthoTree
 
       static constexpr Vector Subtract(Vector const& v1, Vector const& v2) noexcept { return v1 - v2; }
 
-      static constexpr Vector Multiply(Vector const& v, FloatScalar scalarFactor) noexcept { return v * float(scalarFactor); }
+      static constexpr Vector Multiply(Vector const& v, FloatScalar scalarFactor) noexcept
+      {
+        if constexpr (std::is_floating_point_v<Scalar>)
+          return v * static_cast<Scalar>(scalarFactor);
+        else
+          return GeneralGeometryAdapter<TUnrealBaseGeometryAdapter>::Multiply(v, scalarFactor);
+      }
 
       static constexpr Scalar Dot(Vector const& v1, Vector const& v2) noexcept { return Vector::DotProduct(v1, v2); }
 

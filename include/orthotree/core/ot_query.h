@@ -25,7 +25,6 @@ SOFTWARE.
 #pragma once
 
 #include "../core/types.h"
-#include "../detail/internal_geometry_module.h"
 #include "../detail/partitioning.h"
 #include "../detail/sequence_view.h"
 #include "../detail/utils.h"
@@ -81,7 +80,7 @@ namespace OrthoTree
     typename T::EA;
     typename T::GA;
     typename T::CONFIG;
-    typename T::IGM;
+    typename T::FloatGA;
 
     { T::GetRootNodeID() } -> std::convertible_to<typename T::NodeID>;
     { ct.GetRootNodeValue() } -> std::convertible_to<typename T::NodeValue>;
@@ -166,14 +165,7 @@ namespace OrthoTree
   public:
     constexpr TBox GetNodeBox(NodeValue nodeValue) const noexcept
     {
-      auto const box = Core::GetNodeBox(nodeValue);
-      TBox outBox = {};
-      detail::static_for<GA::DIMENSION_NO>([&, this](auto dimensionID) {
-        GA::SetBoxMinC(outBox, dimensionID, static_cast<TScalar>(box.Min[dimensionID]));
-        GA::SetBoxMaxC(outBox, dimensionID, static_cast<TScalar>(box.Max[dimensionID]));
-      });
-
-      return outBox;
+      return detail::ConvertBox<GA, FloatGA>(Core::GetNodeBox(nodeValue));
     }
 
 
@@ -319,14 +311,14 @@ namespace OrthoTree
     // Accepted procedure signature: TraverseControl(auto const& entitiesInNode, TBox const& nodeBox). Where entitiesInNode is iterable of EntityID.
     constexpr void TraverseEntitiesBreadthFirst(auto&& procedure) const noexcept
     {
-      TraverseNodesBreadthFirst([&, this](auto const nodeValue) { return procedure(Core::GetNodeEntities(nodeValue), Core::GetNodeBox(nodeValue)); });
+      TraverseNodesBreadthFirst([&, this](auto const nodeValue) { return procedure(Core::GetNodeEntities(nodeValue), GetNodeBox(nodeValue)); });
     }
 
     // Visit entities in depth first order
     // Accepted procedure signature: TraverseControl(auto const& entitiesInNode, TBox const& nodeBox). Where entitiesInNode is iterable of EntityID.
     constexpr void TraverseEntitiesDepthFirst(auto&& procedure) const noexcept
     {
-      TraverseNodesDepthFirst([&, this](auto const nodeValue) { return procedure(Core::GetNodeEntities(nodeValue), Core::GetNodeBox(nodeValue)); });
+      TraverseNodesDepthFirst([&, this](auto const nodeValue) { return procedure(Core::GetNodeEntities(nodeValue), GetNodeBox(nodeValue)); });
     }
 
     // Visit entities in priority order
@@ -338,9 +330,9 @@ namespace OrthoTree
     {
       TraverseNodesByPriority(
         [&, this](auto const nodeValue, auto const& priority) {
-          return procedure(Core::GetNodeEntities(nodeValue), Core::GetNodeBox(nodeValue), priority);
+          return procedure(Core::GetNodeEntities(nodeValue), GetNodeBox(nodeValue), priority);
         },
-        [&, this](auto const nodeValue) { return priorityCalculator(Core::GetNodeBox(nodeValue)); });
+        [&, this](auto const nodeValue) { return priorityCalculator(GetNodeBox(nodeValue)); });
     }
 
     // Collect all item id, traversing the tree in breadth-first search order
@@ -432,13 +424,15 @@ namespace OrthoTree
       TVector const& pickPoint, EntityContainerView entities, TFloatScalar tolerance = GA::BASE_TOLERANCE, TTester&& tester = {}) const noexcept
     {
       auto foundEntitiyIDs = std::vector<EntityID>();
-      if (!IGM::DoesBoxContainPointAD(Core::GetNodeBox(Core::GetRootNodeValue()), pickPoint, tolerance))
+      auto const& pickPointF = detail::ConvertPoint<FloatGA, GA>(pickPoint);
+      auto const rootNodeValue = Core::GetRootNodeValue();
+      if (!FloatGA::DoesBoxContainPoint(Core::GetNodeMinPoint(rootNodeValue), Core::GetNodeSize(rootNodeValue), pickPointF, tolerance))
         return foundEntitiyIDs;
 
       foundEntitiyIDs.reserve(100);
 
       TraverseNodesDepthFirst([&, this](auto const nodeValue) {
-        if (!IGM::DoesBoxContainPointAD(Core::GetNodeMinPoint(nodeValue), Core::GetNodeSize(nodeValue), pickPoint, tolerance))
+        if (!FloatGA::DoesBoxContainPoint(Core::GetNodeMinPoint(nodeValue), Core::GetNodeSize(nodeValue), pickPointF, tolerance))
           return TraverseControl::SkipChildren;
 
         auto const pointTest = [&, this](auto const entityID) {
@@ -490,9 +484,11 @@ namespace OrthoTree
 
       auto const entityNo = entities.size();
 
+      auto const& rangeF = detail::ConvertBox<FloatGA, GA>(range);
       if constexpr (EA::ENTITY_ID_STRATEGY != EntityIdStrategy::StableIndex)
       {
-        if (IGM::DoesRangeContainBoxAD(range, Core::GetNodeBox(Core::GetRootNodeValue()), tolerance))
+        auto const rootNodeValue = Core::GetRootNodeValue();
+        if (FloatGA::DoesBoxContainBox(rangeF, Core::GetNodeMinPoint(rootNodeValue), Core::GetNodeSize(rootNodeValue), tolerance))
         {
           foundEntities.reserve(entityNo);
 
@@ -517,7 +513,7 @@ namespace OrthoTree
       }
 
       // If the range has zero volume, it could stuck at any node comparison with point/side touch. It is eliminated to work node bounding box independently.
-      const auto rangeVolume = IGM::GetVolumeAD(range);
+      const auto rangeVolume = FloatGA::GetBoxVolume(rangeF);
       if (rangeVolume <= 0.0)
       {
         return foundEntities;
@@ -543,15 +539,15 @@ namespace OrthoTree
         ORTHOTREE_UNREACHABLE();
       };
 
-      auto const searchRangeMinPoint = IGM::GetBoxMinPointAD(range);
-      auto const searchRangeSize = IGM::GetBoxSizeAD(range);
+      auto const& searchRangeMinPoint = FloatGA::GetBoxMinPoint(rangeF);
+      auto const searchRangeSize = FloatGA::GetBoxSize(rangeF);
       TraverseNodesDepthFirst([&, this](auto const nodeValue) {
         auto const& nodeMinPoint = Core::GetNodeMinPoint(nodeValue);
         auto const& nodeSize = Core::GetNodeSize(nodeValue);
-        if (!IGM::AreBoxesOverlappingByMinPoint(searchRangeMinPoint, searchRangeSize, nodeMinPoint, nodeSize, tolerance))
+        if (!FloatGA::AreBoxesOverlappingByMinPoint(searchRangeMinPoint, searchRangeSize, nodeMinPoint, nodeSize, tolerance))
           return TraverseControl::SkipChildren;
 
-        if (IGM::DoesRangeContainBoxAD(range, nodeMinPoint, nodeSize, tolerance))
+        if (FloatGA::DoesBoxContainBox(rangeF, nodeMinPoint, nodeSize, tolerance))
         {
           TraverseNodesDepthFirst(
             [&, this](auto const childNodeValue) {
@@ -597,7 +593,11 @@ namespace OrthoTree
       }
       else if constexpr (EA::GEOMETRY_TYPE == GeometryType::Box)
       {
-        return IGM::GetBoxPlaneRelationAD(IGM::GetBoxMinPointAD(entityGeometry), IGM::GetBoxSizeAD(entityGeometry), distanceOfOrigo, planeNormal, tolerance);
+        return FloatGA::GetBoxPlaneRelation(
+          detail::ConvertBox<FloatGA, GA>(entityGeometry),
+          static_cast<TFloatScalar>(distanceOfOrigo),
+          detail::ConvertPoint<FloatGA, GA>(planeNormal),
+          tolerance);
       }
       else
       {
@@ -625,8 +625,10 @@ namespace OrthoTree
       assert(GA::IsNormalizedVector(planeNormal));
 
       auto results = std::vector<EntityID>{};
+      auto const& planeNormalF = detail::ConvertPoint<FloatGA, GA>(planeNormal);
+      auto const distanceOfOrigoF = static_cast<TFloatScalar>(distanceOfOrigo);
       TraverseNodesDepthFirst([&, this](auto const nodeValue) {
-        if (IGM::GetBoxPlaneRelationAD(Core::GetNodeMinPoint(nodeValue), Core::GetNodeSize(nodeValue), distanceOfOrigo, planeNormal, tolerance) != PlaneRelation::Hit)
+        if (FloatGA::GetBoxPlaneRelation(Core::GetNodeMinPoint(nodeValue), Core::GetNodeSize(nodeValue), distanceOfOrigoF, planeNormalF, tolerance) != PlaneRelation::Hit)
           return TraverseControl::SkipChildren;
 
         for (auto const entityID : Core::GetNodeEntities(nodeValue))
@@ -704,9 +706,11 @@ namespace OrthoTree
       assert(GA::IsNormalizedVector(planeNormal));
 
       auto results = std::vector<EntityID>{};
+      auto const& planeNormalF = detail::ConvertPoint<FloatGA, GA>(planeNormal);
+      auto const distanceOfOrigoF = static_cast<TFloatScalar>(distanceOfOrigo);
       TraverseNodesDepthFirst([&, this](auto const nodeValue) {
         auto const nodeRelation =
-          IGM::GetBoxPlaneRelationAD(Core::GetNodeMinPoint(nodeValue), Core::GetNodeSize(nodeValue), distanceOfOrigo, planeNormal, tolerance);
+          FloatGA::GetBoxPlaneRelation(Core::GetNodeMinPoint(nodeValue), Core::GetNodeSize(nodeValue), distanceOfOrigoF, planeNormalF, tolerance);
 
         switch (nodeRelation)
         {
@@ -781,19 +785,55 @@ namespace OrthoTree
         return GA::IsNormalizedVector(GA::GetPlaneNormal(plane));
       }));
 
+      struct ConvertedPlane
+      {
+        TFloatScalar origoDistance;
+        NodeVector normal;
+      };
+      std::conditional_t<std::is_same_v<FloatGA, GA>, std::monostate, std::vector<ConvertedPlane>> convertedPlanes;
+      if constexpr (!std::is_same_v<FloatGA, GA>)
+      {
+        convertedPlanes.reserve(boundaryPlanes.size());
+        for (auto const& plane : boundaryPlanes)
+          convertedPlanes.push_back(
+            ConvertedPlane{
+              static_cast<TFloatScalar>(GA::GetPlaneOrigoDistance(plane)),
+              detail::ConvertPoint<FloatGA, GA>(GA::GetPlaneNormal(plane)) });
+      }
+
       auto const selector = [&, this](auto const nodeValue) -> bool {
         auto const& nodeMinPoint = Core::GetNodeMinPoint(nodeValue);
         auto const& nodeSize = Core::GetNodeSize(nodeValue);
 
-        for (auto const& plane : boundaryPlanes)
+        if constexpr (std::is_same_v<FloatGA, GA>)
         {
-          auto const relation =
-            IGM::GetBoxPlaneRelationAD(nodeMinPoint, nodeSize, GA::GetPlaneOrigoDistance(plane), GA::GetPlaneNormal(plane), tolerance);
-          switch (relation)
+          for (auto const& plane : boundaryPlanes)
           {
-          case PlaneRelation::Hit: return true;
-          case PlaneRelation::Negative: return false;
-          case PlaneRelation::Positive: break;
+            auto const relation = FloatGA::GetBoxPlaneRelation(
+              nodeMinPoint,
+              nodeSize,
+              static_cast<TFloatScalar>(GA::GetPlaneOrigoDistance(plane)),
+              GA::GetPlaneNormal(plane),
+              tolerance);
+            switch (relation)
+            {
+            case PlaneRelation::Hit: return true;
+            case PlaneRelation::Negative: return false;
+            case PlaneRelation::Positive: break;
+            }
+          }
+        }
+        else
+        {
+          for (auto const& plane : convertedPlanes)
+          {
+            auto const relation = FloatGA::GetBoxPlaneRelation(nodeMinPoint, nodeSize, plane.origoDistance, plane.normal, tolerance);
+            switch (relation)
+            {
+            case PlaneRelation::Hit: return true;
+            case PlaneRelation::Negative: return false;
+            case PlaneRelation::Positive: break;
+            }
           }
         }
         return true;
@@ -890,8 +930,12 @@ namespace OrthoTree
             [&](FrustumCondition const& frustumCondition) {
               for (auto const& [plane, isCrossingAllowed] : frustumCondition.boundaryPlanes)
               {
-                auto const relation =
-                  IGM::GetBoxPlaneRelationAD(nodeMinPoint, nodeSize, GA::GetPlaneOrigoDistance(plane), GA::GetPlaneNormal(plane), tolerance);
+                auto const relation = FloatGA::GetBoxPlaneRelation(
+                  nodeMinPoint,
+                  nodeSize,
+                  static_cast<TFloatScalar>(GA::GetPlaneOrigoDistance(plane)),
+                  detail::ConvertPoint<FloatGA, GA>(GA::GetPlaneNormal(plane)),
+                  tolerance);
                 switch (relation)
                 {
                 case PlaneRelation::Hit: return true;
@@ -903,17 +947,22 @@ namespace OrthoTree
             },
             [&](RangeCondition const& rangeCondition) {
               auto const& [range, rangeSearchMode] = rangeCondition;
+              auto const& rangeF = detail::ConvertBox<FloatGA, GA>(range);
 
-              auto const searchRangeMinPoint = IGM::GetBoxMinPointAD(range);
-              auto const searchRangeSize = IGM::GetBoxSizeAD(range);
+              auto const& searchRangeMinPoint = FloatGA::GetBoxMinPoint(rangeF);
+              auto const searchRangeSize = FloatGA::GetBoxSize(rangeF);
 
-              return IGM::AreBoxesOverlappingByMinPoint(searchRangeMinPoint, searchRangeSize, nodeMinPoint, nodeSize, tolerance);
+              return FloatGA::AreBoxesOverlappingByMinPoint(searchRangeMinPoint, searchRangeSize, nodeMinPoint, nodeSize, tolerance);
             },
             [&](PlaneIntersectionCondition const& planeCondition) {
               auto const& [plane, planeTolerance] = planeCondition;
 
-              return IGM::GetBoxPlaneRelationAD(nodeMinPoint, nodeSize, GA::GetPlaneOrigoDistance(plane), GA::GetPlaneNormal(plane), planeTolerance) ==
-                     PlaneRelation::Hit;
+              return FloatGA::GetBoxPlaneRelation(
+                       nodeMinPoint,
+                       nodeSize,
+                       static_cast<TFloatScalar>(GA::GetPlaneOrigoDistance(plane)),
+                       detail::ConvertPoint<FloatGA, GA>(GA::GetPlaneNormal(plane)),
+                       planeTolerance) == PlaneRelation::Hit;
             },
             [&](EntityIDCondition const&) { return true; },
             [&](EntityCondition const&) { return true; });
@@ -1198,9 +1247,10 @@ namespace OrthoTree
       return entityIDs;
     }
 
-    constexpr IGM::Geometry GetNodeWallDistance(TVector const& searchPoint, NodeValue nodeValue, bool isInsideConsideredAsZero) const noexcept
+    constexpr TFloatScalar GetNodeWallDistance(TVector const& searchPoint, NodeValue nodeValue, bool isInsideConsideredAsZero) const noexcept
     {
-      return IGM::GetBoxWallDistanceAD(searchPoint, Core::GetNodeMinPoint(nodeValue), Core::GetNodeSize(nodeValue), isInsideConsideredAsZero);
+      return FloatGA::GetBoxWallDistance(
+        detail::ConvertPoint<FloatGA, GA>(searchPoint), Core::GetNodeMinPoint(nodeValue), Core::GetNodeSize(nodeValue), isInsideConsideredAsZero);
     }
 
   public:
@@ -1345,7 +1395,7 @@ namespace OrthoTree
 
     struct FlatCollisionNode
     {
-      typename IGM::Box box = IGM::BoxInvertedInit();
+      NodeBox box = FloatGA::MakeBoxInverted();
       CollisionFlatIndex dataBegin = 0;          // childBegin if internal, entityBegin if leaf
       CollisionFlatIndex subtreeEntityCount = 0; // entityCount if leaf, total subtree entities if internal
       uint32_t origChildCount = 0;               // 0 if leaf
@@ -1389,7 +1439,7 @@ namespace OrthoTree
     {
       CollisionFlatIndex flatIdx;
       NodeValue origNode;
-      typename IGM::Box origBox;
+      NodeBox origBox;
     };
 
     struct LazyCollisionCache
@@ -1419,11 +1469,11 @@ namespace OrthoTree
         auto const entityBegin = static_cast<CollisionFlatIndex>(flat.entities.size());
         auto const entityCount = static_cast<CollisionFlatIndex>(nodeEntities.size());
 
-        auto leafBox = IGM::BoxInvertedInit();
+        auto leafBox = FloatGA::MakeBoxInverted();
         for (auto const eid : nodeEntities)
         {
           auto const ce = MakeCachedCollisionEntity(entities, eid);
-          IGM::UniteInBoxAD(leafBox, GetCachedCollisionGeometry(ce, entities));
+          detail::UniteInBox<FloatGA, GA>(leafBox, GetCachedCollisionGeometry(ce, entities));
           flat.entities.push_back(ce);
         }
 
@@ -1498,15 +1548,15 @@ namespace OrthoTree
         return EA::GetGeometry(entities, e.id);
     }
 
-    static constexpr typename IGM::Box GetCollisionNodeBoxSafe(OrthoTreeQueryBase const& tree, NodeValue nodeValue) noexcept
+    static constexpr NodeBox GetCollisionNodeBoxSafe(OrthoTreeQueryBase const& tree, NodeValue nodeValue) noexcept
     {
-      return IGM::InflateBoxForRounding(tree.Core::GetNodeBox(nodeValue));
+      return FloatGA::InflateBoxForRounding(tree.Core::GetNodeBox(nodeValue));
     }
 
-    static constexpr typename IGM::Box GetCollisionRootBoxSafe(
+    static constexpr NodeBox GetCollisionRootBoxSafe(
       OrthoTreeQueryBase const& tree, NodeValue rootNodeValue, [[maybe_unused]] EntityContainerView entities) noexcept
     {
-      typename IGM::Box rootBox;
+      NodeBox rootBox;
       if constexpr (requires {
                       CONFIG::NODE_GEOMETRY_STORAGE;
                       CONFIG::ALLOW_OUT_OF_SPACE_INSERTION;
@@ -1514,28 +1564,28 @@ namespace OrthoTree
       {
         if constexpr (CONFIG::NODE_GEOMETRY_STORAGE == NodeGeometryStorage::None && CONFIG::ALLOW_OUT_OF_SPACE_INSERTION)
         {
-          rootBox = IGM::GetBoxAD(tree.GetBox());
-          IGM::UniteInBoxAD(rootBox, tree.Core::GetNodeBox(rootNodeValue));
+          rootBox = detail::ConvertBox<FloatGA, GA>(tree.GetBox());
+          FloatGA::UniteBoxes(rootBox, tree.Core::GetNodeBox(rootNodeValue));
         }
         else
         {
           rootBox = tree.Core::GetNodeBox(rootNodeValue);
         }
 
-        rootBox = IGM::InflateBoxForRounding(rootBox);
+        rootBox = FloatGA::InflateBoxForRounding(rootBox);
 
         if constexpr (CONFIG::NODE_GEOMETRY_STORAGE != NodeGeometryStorage::MBR && CONFIG::ALLOW_OUT_OF_SPACE_INSERTION)
         {
           if (!tree.Core::IsNodeEntitiesEmpty(rootNodeValue))
           {
             for (auto const eid : tree.Core::GetNodeEntities(rootNodeValue))
-              IGM::UniteInBoxAD(rootBox, EA::GetGeometry(entities, eid));
+              detail::UniteInBox<FloatGA, GA>(rootBox, EA::GetGeometry(entities, eid));
           }
         }
       }
       else
       {
-        rootBox = IGM::InflateBoxForRounding(tree.Core::GetNodeBox(rootNodeValue));
+        rootBox = FloatGA::InflateBoxForRounding(tree.Core::GetNodeBox(rootNodeValue));
       }
 
       return rootBox;
@@ -1543,9 +1593,89 @@ namespace OrthoTree
 
     static constexpr bool ShouldSplitCollisionA(FlatCollisionNode const& nodeA, FlatCollisionNode const& nodeB) noexcept
     {
-      auto const extA = IGM::GetBoxExtentSum(nodeA.box);
-      auto const extB = IGM::GetBoxExtentSum(nodeB.box);
+      auto const extA = FloatGA::GetBoxExtentSum(nodeA.box);
+      auto const extB = FloatGA::GetBoxExtentSum(nodeB.box);
       return extA > extB || (extA == extB && nodeA.subtreeEntityCount >= nodeB.subtreeEntityCount);
+    }
+
+    static constexpr bool AreNodeBoxesOverlappingForCollision(NodeBox const& a, NodeBox const& b, TFloatScalar tolerance) noexcept
+    {
+      if constexpr (EA::GEOMETRY_TYPE == GeometryType::Point)
+        return FloatGA::AreBoxesWithinDistance(a, b, tolerance);
+      else if constexpr (EA::GEOMETRY_TYPE == GeometryType::Box)
+        return FloatGA::AreBoxesOverlappingWithTolerance(a, b, tolerance);
+      else
+        static_assert(sizeof(EA) == 0, "Unsupported geometry type!");
+    }
+
+    static constexpr bool DoesEntityOverlapBoxForCollision(EntityGeometry const& geom, NodeBox const& box, TFloatScalar tolerance) noexcept
+    {
+      if constexpr (EA::GEOMETRY_TYPE == GeometryType::Point)
+        return FloatGA::IsPointWithinBoxDistance(detail::ConvertPoint<FloatGA, GA>(geom), box, tolerance);
+      else if constexpr (EA::GEOMETRY_TYPE == GeometryType::Box)
+        return FloatGA::AreBoxesOverlappingWithTolerance(detail::ConvertBox<FloatGA, GA>(geom), box, tolerance);
+      else
+        static_assert(sizeof(EA) == 0, "Unsupported geometry type!");
+    }
+
+    static constexpr bool AreEntitiesColliding(EntityGeometry const& a, EntityGeometry const& b, TFloatScalar tolerance) noexcept
+    {
+      if constexpr (EA::GEOMETRY_TYPE == GeometryType::Point)
+      {
+        if (detail::isnan(tolerance))
+          return false;
+        return GA::ArePointsEqual(a, b, tolerance > TFloatScalar(0) ? tolerance : TFloatScalar(0));
+      }
+      else if constexpr (EA::GEOMETRY_TYPE == GeometryType::Box)
+      {
+        return GA::AreBoxesOverlappedStrict(a, b, tolerance);
+      }
+      else
+      {
+        static_assert(sizeof(EA) == 0, "Unsupported geometry type!");
+      }
+    }
+
+    static constexpr TFloatScalar GetEntityCenterC(EntityGeometry const& entityGeometry, dim_t dimensionID) noexcept
+    {
+      if constexpr (EA::GEOMETRY_TYPE == GeometryType::Point)
+        return static_cast<TFloatScalar>(GA::GetPointC(entityGeometry, dimensionID));
+      else if constexpr (EA::GEOMETRY_TYPE == GeometryType::Box)
+      {
+        if constexpr (requires { GA::GetBoxCenterC(entityGeometry, dimensionID); })
+          return GA::GetBoxCenterC(entityGeometry, dimensionID);
+        else
+          return static_cast<TFloatScalar>(GA::GetBoxMinC(entityGeometry, dimensionID)) * TFloatScalar(0.5) +
+                 static_cast<TFloatScalar>(GA::GetBoxMaxC(entityGeometry, dimensionID)) * TFloatScalar(0.5);
+      }
+      else
+        static_assert(sizeof(EA) == 0, "Unsupported geometry type!");
+    }
+
+    static constexpr TFloatScalar GetBoxSplitCostMetric(NodeBox const& box, [[maybe_unused]] bool useLinearMetric = false) noexcept
+    {
+      if constexpr (GA::DIMENSION_NO == 1)
+      {
+        return static_cast<TFloatScalar>(FloatGA::GetBoxMaxC(box, 0) - FloatGA::GetBoxMinC(box, 0));
+      }
+      else if constexpr (GA::DIMENSION_NO == 2)
+      {
+        return static_cast<TFloatScalar>(
+          (FloatGA::GetBoxMaxC(box, 0) - FloatGA::GetBoxMinC(box, 0)) + (FloatGA::GetBoxMaxC(box, 1) - FloatGA::GetBoxMinC(box, 1)));
+      }
+      else if constexpr (GA::DIMENSION_NO == 3)
+      {
+        auto const dx = static_cast<TFloatScalar>(FloatGA::GetBoxMaxC(box, 0) - FloatGA::GetBoxMinC(box, 0));
+        auto const dy = static_cast<TFloatScalar>(FloatGA::GetBoxMaxC(box, 1) - FloatGA::GetBoxMinC(box, 1));
+        auto const dz = static_cast<TFloatScalar>(FloatGA::GetBoxMaxC(box, 2) - FloatGA::GetBoxMinC(box, 2));
+        if (useLinearMetric)
+          return dx + dy + dz;
+        return dx * dy + dy * dz + dz * dx;
+      }
+      else
+      {
+        return FloatGA::GetBoxExtentSum(box);
+      }
     }
 
     template<bool CANONICALIZE, bool SWAP_OUTPUT, typename TCollisionDetector>
@@ -1573,7 +1703,7 @@ namespace OrthoTree
     // In-place binary binned-SAH bucketizer (modeled on StaticBVHLinearCore::BuildBVH)
     static void SubdivideCollisionLeaf(FlatCollisionTree& flatTree, CollisionFlatIndex rootLeafIdx, EntityContainerView entities) noexcept
     {
-      using IGMGeometry = typename IGM::Geometry;
+      using FloatScalar = TFloatScalar;
       struct BuildTask
       {
         CollisionFlatIndex nodeIdx;
@@ -1595,9 +1725,9 @@ namespace OrthoTree
         auto slice = std::span<CachedCollisionEntity>(flatTree.entities.data() + begin, static_cast<std::size_t>(count));
 
         auto finalizeLeaf = [&]() noexcept {
-          auto box = IGM::BoxInvertedInit();
+          auto box = FloatGA::MakeBoxInverted();
           for (auto const& e : slice)
-            IGM::UniteInBoxAD(box, GetCachedCollisionGeometry(e, entities));
+            detail::UniteInBox<FloatGA, GA>(box, GetCachedCollisionGeometry(e, entities));
           flatTree.nodes[nodeIdx].box = box;
           flatTree.nodes[nodeIdx].subtreeEntityCount = count;
         };
@@ -1608,15 +1738,15 @@ namespace OrthoTree
           continue;
         }
 
-        typename IGM::Vector cMin, cMax;
-        cMin.fill(std::numeric_limits<IGMGeometry>::max());
-        cMax.fill(std::numeric_limits<IGMGeometry>::lowest());
+        std::array<FloatScalar, GA::DIMENSION_NO> cMin, cMax;
+        cMin.fill(std::numeric_limits<FloatScalar>::max());
+        cMax.fill(std::numeric_limits<FloatScalar>::lowest());
         for (auto const& e : slice)
         {
           auto const& geom = GetCachedCollisionGeometry(e, entities);
           for (dim_t d = 0; d < GA::DIMENSION_NO; ++d)
           {
-            auto const c = IGM::GetEntityCenterCAD(geom, d);
+            auto const c = GetEntityCenterC(geom, d);
             if (c < cMin[d])
               cMin[d] = c;
             if (c > cMax[d])
@@ -1631,76 +1761,76 @@ namespace OrthoTree
           for (dim_t d = 0; d < 3; ++d)
           {
             auto const s = cMax[d] - cMin[d];
-            if (detail::isfinite(s) && s > IGMGeometry(0))
+            if (detail::isfinite(s) && s > FloatScalar(0))
               ++nonDegenerateAxes;
           }
           useLinearMetric = (nonDegenerateAxes < 2);
         }
 
         dim_t bestAxis = 0;
-        IGMGeometry bestSplitPos = {};
-        IGMGeometry bestCost = std::numeric_limits<IGMGeometry>::max();
+        FloatScalar bestSplitPos = {};
+        FloatScalar bestCost = std::numeric_limits<FloatScalar>::max();
         bool foundSplit = false;
 
         auto const evaluateAxis = [&](dim_t axis) noexcept {
           auto const axisSpan = cMax[axis] - cMin[axis];
-          auto const scaleRef = std::max<IGMGeometry>(IGMGeometry(1), std::abs(cMin[axis]) + std::abs(cMax[axis]));
-          if (!detail::isfinite(axisSpan) || !(axisSpan > std::numeric_limits<IGMGeometry>::epsilon() * scaleRef))
+          auto const scaleRef = std::max<FloatScalar>(FloatScalar(1), std::abs(cMin[axis]) + std::abs(cMax[axis]));
+          if (!detail::isfinite(axisSpan) || !(axisSpan > std::numeric_limits<FloatScalar>::epsilon() * scaleRef))
             return;
 
           struct Bin
           {
             std::size_t count = 0;
-            typename IGM::Box bounds = IGM::BoxInvertedInit();
+            NodeBox bounds = FloatGA::MakeBoxInverted();
           };
           std::array<Bin, COLLISION_SAH_BIN_COUNT> bins{};
 
-          auto const invSpan = IGMGeometry(COLLISION_SAH_BIN_COUNT) / axisSpan;
+          auto const invSpan = FloatScalar(COLLISION_SAH_BIN_COUNT) / axisSpan;
           for (auto const& e : slice)
           {
             auto const& geom = GetCachedCollisionGeometry(e, entities);
-            auto const c = IGM::GetEntityCenterCAD(geom, axis);
+            auto const c = GetEntityCenterC(geom, axis);
             int binIdx = 0;
             if (detail::isfinite(c))
               binIdx = std::clamp(static_cast<int>((c - cMin[axis]) * invSpan), 0, COLLISION_SAH_BIN_COUNT - 1);
             ++bins[binIdx].count;
-            IGM::UniteInBoxAD(bins[binIdx].bounds, geom);
+            detail::UniteInBox<FloatGA, GA>(bins[binIdx].bounds, geom);
           }
 
-          std::array<IGMGeometry, COLLISION_SAH_BIN_COUNT - 1> leftMetric{};
+          std::array<FloatScalar, COLLISION_SAH_BIN_COUNT - 1> leftMetric{};
           std::array<std::size_t, COLLISION_SAH_BIN_COUNT - 1> leftCount{};
           {
-            auto prefixBox = IGM::BoxInvertedInit();
+            auto prefixBox = FloatGA::MakeBoxInverted();
             std::size_t sum = 0;
             for (int i = 0; i < COLLISION_SAH_BIN_COUNT - 1; ++i)
             {
               sum += bins[i].count;
               leftCount[i] = sum;
               if (bins[i].count > 0)
-                IGM::UniteInBoxAD(prefixBox, bins[i].bounds);
-              leftMetric[i] = sum > 0 ? IGM::GetBoxSplitCostMetric(prefixBox, useLinearMetric) : IGMGeometry(0);
+                FloatGA::UniteBoxes(prefixBox, bins[i].bounds);
+              leftMetric[i] = sum > 0 ? GetBoxSplitCostMetric(prefixBox, useLinearMetric) : FloatScalar(0);
             }
           }
           {
-            auto suffixBox = IGM::BoxInvertedInit();
+            auto suffixBox = FloatGA::MakeBoxInverted();
             std::size_t sum = 0;
-            auto const binWidth = axisSpan / IGMGeometry(COLLISION_SAH_BIN_COUNT);
+            auto const binWidth = axisSpan / FloatScalar(COLLISION_SAH_BIN_COUNT);
             for (int i = COLLISION_SAH_BIN_COUNT - 1; i > 0; --i)
             {
               sum += bins[i].count;
               if (bins[i].count > 0)
-                IGM::UniteInBoxAD(suffixBox, bins[i].bounds);
+                FloatGA::UniteBoxes(suffixBox, bins[i].bounds);
 
               auto const lCount = leftCount[i - 1];
               if (lCount == 0 || sum == 0)
                 continue;
 
-              auto const cost = IGMGeometry(lCount) * leftMetric[i - 1] + IGMGeometry(sum) * IGM::GetBoxSplitCostMetric(suffixBox, useLinearMetric);
+              auto const cost = FloatScalar(lCount) * leftMetric[i - 1] + FloatScalar(sum) * GetBoxSplitCostMetric(suffixBox, useLinearMetric);
               if (cost < bestCost)
               {
                 bestCost = cost;
                 bestAxis = axis;
-                bestSplitPos = cMin[axis] + binWidth * IGMGeometry(i);
+                bestSplitPos = cMin[axis] + binWidth * FloatScalar(i);
                 foundSplit = true;
               }
             }
@@ -1715,12 +1845,12 @@ namespace OrthoTree
         else
         {
           dim_t bestCandidateAxis = 0;
-          IGMGeometry bestRelSpan = IGMGeometry(-1);
+          FloatScalar bestRelSpan = FloatScalar(-1);
           for (dim_t d = 0; d < GA::DIMENSION_NO; ++d)
           {
             auto const s = cMax[d] - cMin[d];
-            auto const scaleRef = std::max<IGMGeometry>(IGMGeometry(1), std::abs(cMin[d]) + std::abs(cMax[d]));
-            if (detail::isfinite(s) && detail::isfinite(scaleRef) && s > std::numeric_limits<IGMGeometry>::epsilon() * scaleRef)
+            auto const scaleRef = std::max<FloatScalar>(FloatScalar(1), std::abs(cMin[d]) + std::abs(cMax[d]));
+            if (detail::isfinite(s) && detail::isfinite(scaleRef) && s > std::numeric_limits<FloatScalar>::epsilon() * scaleRef)
             {
               auto const relSpan = s / scaleRef;
               if (relSpan > bestRelSpan)
@@ -1748,7 +1878,7 @@ namespace OrthoTree
         }
 
         auto const partIt = std::partition(slice.begin(), slice.end(), [&](CachedCollisionEntity const& e) noexcept {
-          return IGM::GetEntityCenterCAD(GetCachedCollisionGeometry(e, entities), bestAxis) < bestSplitPos;
+          return GetEntityCenterC(GetCachedCollisionGeometry(e, entities), bestAxis) < bestSplitPos;
         });
         auto const leftCount = static_cast<CollisionFlatIndex>(partIt - slice.begin());
         if (leftCount == 0 || leftCount == count)
@@ -1785,14 +1915,14 @@ namespace OrthoTree
         if (node.IsLeaf())
           return;
 
-        auto mergedBox = IGM::BoxInvertedInit();
+        auto mergedBox = FloatGA::MakeBoxInverted();
         CollisionFlatIndex totalEntities = 0;
         for (auto const cIdx : node.GetChildIndices())
         {
           auto const& child = flatTree.nodes[cIdx];
           if (child.subtreeEntityCount > 0)
           {
-            IGM::UniteInBoxAD(mergedBox, child.box);
+            FloatGA::UniteBoxes(mergedBox, child.box);
             totalEntities += child.subtreeEntityCount;
           }
         }
@@ -1906,12 +2036,12 @@ namespace OrthoTree
 
         auto const packLeaf = [&](LeafPackTask const& task) noexcept {
           auto const& srcEntities = tree.Core::GetNodeEntities(task.sourceNode);
-          auto leafBox = IGM::BoxInvertedInit();
+          auto leafBox = FloatGA::MakeBoxInverted();
           auto writePos = static_cast<std::size_t>(task.entityBegin);
           for (auto const eid : srcEntities)
           {
             auto const ce = MakeCachedCollisionEntity(entities, eid);
-            IGM::UniteInBoxAD(leafBox, GetCachedCollisionGeometry(ce, entities));
+            detail::UniteInBox<FloatGA, GA>(leafBox, GetCachedCollisionGeometry(ce, entities));
             flatTree.entities[writePos++] = ce;
           }
           flatTree.nodes[task.flatNodeIdx].box = leafBox;
@@ -1942,11 +2072,11 @@ namespace OrthoTree
         for (auto const& task : leafPacks)
         {
           auto const& srcEntities = tree.Core::GetNodeEntities(task.sourceNode);
-          auto leafBox = IGM::BoxInvertedInit();
+          auto leafBox = FloatGA::MakeBoxInverted();
           for (auto const eid : srcEntities)
           {
             auto const ce = MakeCachedCollisionEntity(entities, eid);
-            IGM::UniteInBoxAD(leafBox, GetCachedCollisionGeometry(ce, entities));
+            detail::UniteInBox<FloatGA, GA>(leafBox, GetCachedCollisionGeometry(ce, entities));
             flatTree.entities.push_back(ce);
           }
           flatTree.nodes[task.flatNodeIdx].box = leafBox;
@@ -1966,14 +2096,14 @@ namespace OrthoTree
         if (node.IsLeaf())
           continue;
 
-        auto mergedBox = IGM::BoxInvertedInit();
+        auto mergedBox = FloatGA::MakeBoxInverted();
         CollisionFlatIndex subCount = 0;
         for (auto const cIdx : node.GetChildIndices())
         {
           auto const& child = flatTree.nodes[cIdx];
           if (child.subtreeEntityCount > 0)
           {
-            IGM::UniteInBoxAD(mergedBox, child.box);
+            FloatGA::UniteBoxes(mergedBox, child.box);
             subCount += child.subtreeEntityCount;
           }
         }
@@ -2002,7 +2132,7 @@ namespace OrthoTree
         auto const idA = slice[i].id;
         for (std::size_t j = i + 1; j < n; ++j)
         {
-          if (IGM::AreEntitiesCollidingAD(gA, GetCachedCollisionGeometry(slice[j], entities), tolerance))
+          if (AreEntitiesColliding(gA, GetCachedCollisionGeometry(slice[j], entities), tolerance))
             EmitCollisionPair<true, false>(idA, slice[j].id, detector, out);
         }
       }
@@ -2038,10 +2168,10 @@ namespace OrthoTree
     template<bool CANONICALIZE, bool SWAP_OUTPUT, typename TItemA, typename TItemB, typename TCollisionDetector>
     static void TestCollisionLeafCross(
       std::span<TItemA const> sliceA,
-      typename IGM::Box const& boxA,
+      NodeBox const& boxA,
       EntityContainerView entitiesA,
       std::span<TItemB const> sliceB,
-      typename IGM::Box const& boxB,
+      NodeBox const& boxB,
       EntityContainerView entitiesB,
       TFloatScalar tolerance,
       TCollisionDetector const& detector,
@@ -2063,13 +2193,13 @@ namespace OrthoTree
         for (auto const& a : sliceA)
         {
           auto const& gA = GetCollisionItemGeometry(a, entitiesA);
-          if (nB > COLLISION_LEAF_BOX_CULL_MIN_ENTITIES && !IGM::DoesEntityOverlapBoxForCollisionAD(gA, boxB, tolerance))
+          if (nB > COLLISION_LEAF_BOX_CULL_MIN_ENTITIES && !DoesEntityOverlapBoxForCollision(gA, boxB, tolerance))
             continue;
 
           auto const idA = GetCollisionItemID(a);
           for (auto const& b : sliceB)
           {
-            if (IGM::AreEntitiesCollidingAD(gA, GetCollisionItemGeometry(b, entitiesB), tolerance))
+            if (AreEntitiesColliding(gA, GetCollisionItemGeometry(b, entitiesB), tolerance))
               EmitCollisionPair<CANONICALIZE, SWAP_OUTPUT>(idA, GetCollisionItemID(b), detector, out);
           }
         }
@@ -2078,15 +2208,15 @@ namespace OrthoTree
 
       std::array<std::optional<CachedCollisionEntity>, COLLISION_BUCKET_THRESHOLD> filtA;
       std::size_t countA = 0;
-      auto tightA = IGM::BoxInvertedInit();
+      auto tightA = FloatGA::MakeBoxInverted();
 
       for (auto const& a : sliceA)
       {
         auto const& gA = GetCollisionItemGeometry(a, entitiesA);
-        if (IGM::DoesEntityOverlapBoxForCollisionAD(gA, boxB, tolerance))
+        if (DoesEntityOverlapBoxForCollision(gA, boxB, tolerance))
         {
           filtA[countA++].emplace(ToCachedCollisionEntity(a, entitiesA));
-          IGM::UniteInBoxAD(tightA, gA);
+          detail::UniteInBox<FloatGA, GA>(tightA, gA);
         }
       }
 
@@ -2099,7 +2229,7 @@ namespace OrthoTree
         auto const idA = filtA[0]->id;
         for (auto const& b : sliceB)
         {
-          if (IGM::AreEntitiesCollidingAD(gA, GetCollisionItemGeometry(b, entitiesB), tolerance))
+          if (AreEntitiesColliding(gA, GetCollisionItemGeometry(b, entitiesB), tolerance))
             EmitCollisionPair<CANONICALIZE, SWAP_OUTPUT>(idA, GetCollisionItemID(b), detector, out);
         }
         return;
@@ -2108,13 +2238,13 @@ namespace OrthoTree
       for (auto const& b : sliceB)
       {
         auto const& gB = GetCollisionItemGeometry(b, entitiesB);
-        if (!IGM::DoesEntityOverlapBoxForCollisionAD(gB, tightA, tolerance))
+        if (!DoesEntityOverlapBoxForCollision(gB, tightA, tolerance))
           continue;
 
         auto const idB = GetCollisionItemID(b);
         for (std::size_t i = 0; i < countA; ++i)
         {
-          if (IGM::AreEntitiesCollidingAD(GetCachedCollisionGeometry(*filtA[i], entitiesA), gB, tolerance))
+          if (AreEntitiesColliding(GetCachedCollisionGeometry(*filtA[i], entitiesA), gB, tolerance))
             EmitCollisionPair<CANONICALIZE, SWAP_OUTPUT>(filtA[i]->id, idB, detector, out);
         }
       }
@@ -2137,7 +2267,7 @@ namespace OrthoTree
       auto const& startB = treeB.nodes[rootB];
       if (
         startA.subtreeEntityCount == 0 || startB.subtreeEntityCount == 0 ||
-        !IGM::template AreNodeBoxesOverlappingForCollision<EA::GEOMETRY_TYPE>(startA.box, startB.box, tolerance))
+        !AreNodeBoxesOverlappingForCollision(startA.box, startB.box, tolerance))
         return;
 
       auto const stackBase = pairStack.size();
@@ -2163,7 +2293,7 @@ namespace OrthoTree
           for (auto const cIdx : nodeA.GetChildIndices())
           {
             auto const& childA = treeA.nodes[cIdx];
-            if (childA.subtreeEntityCount > 0 && IGM::template AreNodeBoxesOverlappingForCollision<EA::GEOMETRY_TYPE>(childA.box, nodeB.box, tolerance))
+            if (childA.subtreeEntityCount > 0 && AreNodeBoxesOverlappingForCollision(childA.box, nodeB.box, tolerance))
               pairStack.push_back({ cIdx, idxB });
           }
         }
@@ -2172,7 +2302,7 @@ namespace OrthoTree
           for (auto const cIdx : nodeB.GetChildIndices())
           {
             auto const& childB = treeB.nodes[cIdx];
-            if (childB.subtreeEntityCount > 0 && IGM::template AreNodeBoxesOverlappingForCollision<EA::GEOMETRY_TYPE>(nodeA.box, childB.box, tolerance))
+            if (childB.subtreeEntityCount > 0 && AreNodeBoxesOverlappingForCollision(nodeA.box, childB.box, tolerance))
               pairStack.push_back({ idxA, cIdx });
           }
         }
@@ -2217,7 +2347,7 @@ namespace OrthoTree
             for (auto const cIdx : node.GetOrigChildIndices())
             {
               auto const& cNode = tree.nodes[cIdx];
-              if (cNode.subtreeEntityCount > 0 && IGM::template AreNodeBoxesOverlappingForCollision<EA::GEOMETRY_TYPE>(ownNode.box, cNode.box, tolerance))
+              if (cNode.subtreeEntityCount > 0 && AreNodeBoxesOverlappingForCollision(ownNode.box, cNode.box, tolerance))
                 CollidePairFlat<true, false>(tree, entities, tree, entities, ownIdx, cIdx, tolerance, detector, pairStack, out);
             }
           }
@@ -2236,7 +2366,7 @@ namespace OrthoTree
             {
               auto const c2 = node.GetChildIndex(j);
               auto const& n2 = tree.nodes[c2];
-              if (n2.subtreeEntityCount > 0 && IGM::template AreNodeBoxesOverlappingForCollision<EA::GEOMETRY_TYPE>(n1.box, n2.box, tolerance))
+              if (n2.subtreeEntityCount > 0 && AreNodeBoxesOverlappingForCollision(n1.box, n2.box, tolerance))
                 CollidePairFlat<true, false>(tree, entities, tree, entities, c1, c2, tolerance, detector, pairStack, out);
             }
           }
@@ -2258,7 +2388,7 @@ namespace OrthoTree
       OrthoTreeQueryBase const& origTree,
       LazyCollisionCache& origCache,
       NodeValue rootOrigNode,
-      typename IGM::Box const& rootOrigBox,
+      NodeBox const& rootOrigBox,
       EntityContainerView origEntities,
       TFloatScalar tolerance,
       TCollisionDetector const& detector,
@@ -2269,7 +2399,7 @@ namespace OrthoTree
       auto const& startFlat = flatCache.flat.nodes[rootFlatIdx];
       if (
         startFlat.subtreeEntityCount == 0 ||
-        !IGM::template AreNodeBoxesOverlappingForCollision<EA::GEOMETRY_TYPE>(startFlat.box, rootOrigBox, tolerance))
+        !AreNodeBoxesOverlappingForCollision(startFlat.box, rootOrigBox, tolerance))
         return;
 
       auto const stackBase = flatOrigStack.size();
@@ -2317,12 +2447,12 @@ namespace OrthoTree
             }
           }
         }
-        else if (!fLeaf && (oLeaf || IGM::GetBoxExtentSum(fNode.box) >= IGM::GetBoxExtentSum(oBox)))
+        else if (!fLeaf && (oLeaf || FloatGA::GetBoxExtentSum(fNode.box) >= FloatGA::GetBoxExtentSum(oBox)))
         {
           for (auto const cIdx : fNode.GetChildIndices())
           {
             auto const& childF = flatCache.flat.nodes[cIdx];
-            if (childF.subtreeEntityCount > 0 && IGM::template AreNodeBoxesOverlappingForCollision<EA::GEOMETRY_TYPE>(childF.box, oBox, tolerance))
+            if (childF.subtreeEntityCount > 0 && AreNodeBoxesOverlappingForCollision(childF.box, oBox, tolerance))
               flatOrigStack.push_back({ cIdx, oNode, oBox });
           }
         }
@@ -2356,7 +2486,7 @@ namespace OrthoTree
           {
             auto const childVal = origTree.Core::GetNodeValue(childID);
             auto const childBox = GetCollisionNodeBoxSafe(origTree, childVal);
-            if (IGM::template AreNodeBoxesOverlappingForCollision<EA::GEOMETRY_TYPE>(fNode.box, childBox, tolerance))
+            if (AreNodeBoxesOverlappingForCollision(fNode.box, childBox, tolerance))
               flatOrigStack.push_back({ fIdx, childVal, childBox });
           }
         }
@@ -2368,12 +2498,12 @@ namespace OrthoTree
       OrthoTreeQueryBase const& leftTree,
       EntityContainerView leftEntities,
       NodeValue rootL,
-      typename IGM::Box const& rootBoxL,
+      NodeBox const& rootBoxL,
       std::size_t leftEntityCount,
       OrthoTreeQueryBase const& rightTree,
       EntityContainerView rightEntities,
       NodeValue rootR,
-      typename IGM::Box const& rootBoxR,
+      NodeBox const& rootBoxR,
       std::size_t rightEntityCount,
       TFloatScalar tolerance,
       TCollisionDetector const& detector) noexcept
@@ -2387,9 +2517,9 @@ namespace OrthoTree
       struct OrigPairFrame
       {
         NodeValue nodeL;
-        typename IGM::Box boxL;
+        NodeBox boxL;
         NodeValue nodeR;
-        typename IGM::Box boxR;
+        NodeBox boxR;
       };
 
       std::vector<OrigPairFrame> stack;
@@ -2443,7 +2573,7 @@ namespace OrthoTree
             }
           }
         }
-        else if (!leafL && (leafR || IGM::GetBoxExtentSum(boxL) >= IGM::GetBoxExtentSum(boxR)))
+        else if (!leafL && (leafR || FloatGA::GetBoxExtentSum(boxL) >= FloatGA::GetBoxExtentSum(boxR)))
         {
           if (!leftTree.Core::IsNodeEntitiesEmpty(nodeL))
           {
@@ -2456,7 +2586,7 @@ namespace OrthoTree
           {
             auto const childVal = leftTree.Core::GetNodeValue(childID);
             auto const childBox = GetCollisionNodeBoxSafe(leftTree, childVal);
-            if (IGM::template AreNodeBoxesOverlappingForCollision<EA::GEOMETRY_TYPE>(childBox, boxR, tolerance))
+            if (AreNodeBoxesOverlappingForCollision(childBox, boxR, tolerance))
               stack.push_back({ childVal, childBox, nodeR, boxR });
           }
         }
@@ -2473,7 +2603,7 @@ namespace OrthoTree
           {
             auto const childVal = rightTree.Core::GetNodeValue(childID);
             auto const childBox = GetCollisionNodeBoxSafe(rightTree, childVal);
-            if (IGM::template AreNodeBoxesOverlappingForCollision<EA::GEOMETRY_TYPE>(boxL, childBox, tolerance))
+            if (AreNodeBoxesOverlappingForCollision(boxL, childBox, tolerance))
               stack.push_back({ nodeL, boxL, childVal, childBox });
           }
         }
@@ -2561,7 +2691,7 @@ namespace OrthoTree
         auto const& nB = treeB.nodes[idxB];
         if (
           nA.subtreeEntityCount == 0 || nB.subtreeEntityCount == 0 ||
-          !IGM::template AreNodeBoxesOverlappingForCollision<EA::GEOMETRY_TYPE>(nA.box, nB.box, tolerance))
+          !AreNodeBoxesOverlappingForCollision(nA.box, nB.box, tolerance))
           return;
 
         auto const w = static_cast<uint64_t>(nA.subtreeEntityCount) * static_cast<uint64_t>(nB.subtreeEntityCount);
@@ -2794,7 +2924,7 @@ namespace OrthoTree
       auto const rootR = rightTree.Core::GetRootNodeValue();
       auto const rootBoxL = GetCollisionRootBoxSafe(leftTree, rootL, leftEntities);
       auto const rootBoxR = GetCollisionRootBoxSafe(rightTree, rootR, rightEntities);
-      if (!IGM::template AreNodeBoxesOverlappingForCollision<EA::GEOMETRY_TYPE>(rootBoxL, rootBoxR, tolerance))
+      if (!AreNodeBoxesOverlappingForCollision(rootBoxL, rootBoxR, tolerance))
         return {};
 
       if constexpr (std::is_same_v<TExecMode, ExecutionTags::Parallel>)
@@ -2806,9 +2936,9 @@ namespace OrthoTree
           struct ProbeFrame
           {
             NodeValue nodeL;
-            typename IGM::Box boxL;
+            NodeBox boxL;
             NodeValue nodeR;
-            typename IGM::Box boxR;
+            NodeBox boxR;
           };
           std::queue<ProbeFrame> probeQ;
           probeQ.push({ rootL, rootBoxL, rootR, rootBoxR });
@@ -2840,13 +2970,13 @@ namespace OrthoTree
               ++leafHits;
               continue;
             }
-            if (!lLeaf && (rLeaf || IGM::GetBoxExtentSum(cur.boxL) >= IGM::GetBoxExtentSum(cur.boxR)))
+            if (!lLeaf && (rLeaf || FloatGA::GetBoxExtentSum(cur.boxL) >= FloatGA::GetBoxExtentSum(cur.boxR)))
             {
               for (NodeIDCR cid : chL)
               {
                 auto const cv = leftTree.Core::GetNodeValue(cid);
                 auto const cb = GetCollisionNodeBoxSafe(leftTree, cv);
-                if (IGM::template AreNodeBoxesOverlappingForCollision<EA::GEOMETRY_TYPE>(cb, cur.boxR, tolerance))
+                if (AreNodeBoxesOverlappingForCollision(cb, cur.boxR, tolerance))
                   probeQ.push({ cv, cb, cur.nodeR, cur.boxR });
               }
             }
@@ -2856,7 +2986,7 @@ namespace OrthoTree
               {
                 auto const cv = rightTree.Core::GetNodeValue(cid);
                 auto const cb = GetCollisionNodeBoxSafe(rightTree, cv);
-                if (IGM::template AreNodeBoxesOverlappingForCollision<EA::GEOMETRY_TYPE>(cur.boxL, cb, tolerance))
+                if (AreNodeBoxesOverlappingForCollision(cur.boxL, cb, tolerance))
                   probeQ.push({ cur.nodeL, cur.boxL, cv, cb });
               }
             }
@@ -2868,7 +2998,7 @@ namespace OrthoTree
             auto const flatR = BuildFlatCollisionTree(rightTree, rightEntities, tolerance, execMode);
             if (flatL.nodes.empty() || flatR.nodes.empty() || flatL.nodes[0].subtreeEntityCount == 0 || flatR.nodes[0].subtreeEntityCount == 0)
               return {};
-            if (!IGM::template AreNodeBoxesOverlappingForCollision<EA::GEOMETRY_TYPE>(flatL.nodes[0].box, flatR.nodes[0].box, tolerance))
+            if (!AreNodeBoxesOverlappingForCollision(flatL.nodes[0].box, flatR.nodes[0].box, tolerance))
               return {};
 
             auto const targetTasks = std::max<std::size_t>(16, static_cast<std::size_t>(hwThreads) * 8);
@@ -3044,13 +3174,14 @@ namespace OrthoTree
         toleranceIncrement <= std::max<TFloatScalar>(tolerance * 10, TFloatScalar(0.1)) &&
         "toleranceIncrement seems to be large. Probably maxExaminationDistance is used.");
 
-      const auto rayHitTester = IGM::RayHitTester::Make(rayBasePoint, rayHeading, tolerance, toleranceIncrement);
+      const auto rayHitTester = FloatGA::RayHitTester::Make(
+        detail::ConvertPoint<FloatGA, GA>(rayBasePoint), detail::ConvertPoint<FloatGA, GA>(rayHeading), tolerance, toleranceIncrement);
       if (!rayHitTester)
         return {};
 
       struct ItemDistance
       {
-        IGM_Geometry distance;
+        TFloatScalar distance;
         auto operator<=>(ItemDistance const& rhs) const = default;
       };
 
@@ -3072,7 +3203,15 @@ namespace OrthoTree
 
         for (auto const entityID : Core::GetNodeEntities(nodeValue))
         {
-          auto const entityDistance = rayHitTester->Hit(EA::GetGeometry(entities, entityID));
+          auto const& entityGeom = EA::GetGeometry(entities, entityID);
+          auto const entityDistance = [&]() noexcept {
+            if constexpr (EA::GEOMETRY_TYPE == GeometryType::Point)
+              return rayHitTester->Hit(detail::ConvertPoint<FloatGA, GA>(entityGeom));
+            else if constexpr (EA::GEOMETRY_TYPE == GeometryType::Box)
+              return rayHitTester->Hit(detail::ConvertBox<FloatGA, GA>(entityGeom));
+            else
+              static_assert(sizeof(EA) == 0, "Unsupported geometry type!");
+          }();
           if (!entityDistance)
             continue;
 
@@ -3147,7 +3286,8 @@ namespace OrthoTree
       TScalar maxDistance = std::numeric_limits<TScalar>::max(),
       TEntityRayHitTester&& entityRayHitTester = {}) const noexcept
     {
-      const auto rayHitTester = IGM::RayHitTester::Make(rayBasePoint, rayHeading, tolerance, toleranceIncrement);
+      const auto rayHitTester = FloatGA::RayHitTester::Make(
+        detail::ConvertPoint<FloatGA, GA>(rayBasePoint), detail::ConvertPoint<FloatGA, GA>(rayHeading), tolerance, toleranceIncrement);
       if (!rayHitTester)
         return {};
 
@@ -3171,7 +3311,15 @@ namespace OrthoTree
 
           for (auto const entityID : Core::GetNodeEntities(nodeValue))
           {
-            auto pickDomain = rayHitTester.Hit(EA::GetGeometry(entities, entityID));
+            auto const& entityGeom = EA::GetGeometry(entities, entityID);
+            auto pickDomain = [&]() noexcept {
+              if constexpr (EA::GEOMETRY_TYPE == GeometryType::Point)
+                return rayHitTester.Hit(detail::ConvertPoint<FloatGA, GA>(entityGeom));
+              else if constexpr (EA::GEOMETRY_TYPE == GeometryType::Box)
+                return rayHitTester.Hit(detail::ConvertBox<FloatGA, GA>(entityGeom));
+              else
+                static_assert(sizeof(EA) == 0, "Unsupported geometry type!");
+            }();
             if (!pickDomain)
               continue;
 
@@ -3288,17 +3436,20 @@ namespace OrthoTree
       }
 
       // 2. Geometry Check: node boxes must be equal (not just overlapping)
+      using OtherFloatGA = typename TOtherCore::FloatGA;
       auto const boxL = Core::GetNodeBox(nodeL);
-      auto const boxR = otherTree.GetNodeBox(nodeR);
+      auto const boxR = otherTree.TOtherCore::GetNodeBox(nodeR);
       for (dim_t d = 0; d < GA::DIMENSION_NO; ++d)
       {
-        if (std::abs(boxL.Min[d] - boxR.Min[d]) > tolerance || std::abs(boxL.Max[d] - boxR.Max[d]) > tolerance)
+        if (
+          std::abs(FloatGA::GetBoxMinC(boxL, d) - static_cast<TFloatScalar>(OtherFloatGA::GetBoxMinC(boxR, d))) > tolerance ||
+          std::abs(FloatGA::GetBoxMaxC(boxL, d) - static_cast<TFloatScalar>(OtherFloatGA::GetBoxMaxC(boxR, d))) > tolerance)
           return false;
       }
 
       // 3. Children Check
       auto const& childrenL = Core::GetNodeChildren(nodeL);
-      auto const& childrenR = otherTree.GetNodeChildren(nodeR);
+      auto const& childrenR = otherTree.TOtherCore::GetNodeChildren(nodeR);
       if (childrenL.size() != childrenR.size())
         return false;
 
@@ -3313,13 +3464,14 @@ namespace OrthoTree
       auto const parentSizeL = Core::GetNodeSize(nodeL);
       auto parentCenterL = parentMinL;
       for (dim_t d = 0; d < GA::DIMENSION_NO; ++d)
-        parentCenterL[d] += parentSizeL[d] * 0.5;
+        FloatGA::SetPointC(parentCenterL, d, FloatGA::GetPointC(parentCenterL, d) + FloatGA::GetPointC(parentSizeL, d) * TFloatScalar(0.5));
 
-      auto const parentMinR = otherTree.GetNodeMinPoint(nodeR);
-      auto const parentSizeR = otherTree.GetNodeSize(nodeR);
+      auto const parentMinR = otherTree.TOtherCore::GetNodeMinPoint(nodeR);
+      auto const parentSizeR = otherTree.TOtherCore::GetNodeSize(nodeR);
       auto parentCenterR = parentMinR;
       for (dim_t d = 0; d < GA::DIMENSION_NO; ++d)
-        parentCenterR[d] += parentSizeR[d] * 0.5;
+        OtherFloatGA::SetPointC(
+          parentCenterR, d, OtherFloatGA::GetPointC(parentCenterR, d) + OtherFloatGA::GetPointC(parentSizeR, d) * typename OtherFloatGA::FloatScalar(0.5));
 
       for (auto const childNodeID : childrenL)
       {
@@ -3328,27 +3480,28 @@ namespace OrthoTree
         auto const childSize = Core::GetNodeSize(childNode);
         auto childCenter = childMin;
         for (dim_t d = 0; d < GA::DIMENSION_NO; ++d)
-          childCenter[d] += childSize[d] * 0.5;
+          FloatGA::SetPointC(childCenter, d, FloatGA::GetPointC(childCenter, d) + FloatGA::GetPointC(childSize, d) * TFloatScalar(0.5));
 
         ChildID octant = 0;
         for (dim_t d = 0; d < GA::DIMENSION_NO; ++d)
-          if (childCenter[d] > parentCenterL[d])
+          if (FloatGA::GetPointC(childCenter, d) > FloatGA::GetPointC(parentCenterL, d))
             octant |= (ChildID(1) << d);
         mapL[octant] = childNodeID;
       }
 
       for (auto const childNodeID : childrenR)
       {
-        auto const childNode = otherTree.GetNodeValue(childNodeID);
-        auto const childMin = otherTree.GetNodeMinPoint(childNode);
-        auto const childSize = otherTree.GetNodeSize(childNode);
+        auto const childNode = otherTree.TOtherCore::GetNodeValue(childNodeID);
+        auto const childMin = otherTree.TOtherCore::GetNodeMinPoint(childNode);
+        auto const childSize = otherTree.TOtherCore::GetNodeSize(childNode);
         auto childCenter = childMin;
         for (dim_t d = 0; d < GA::DIMENSION_NO; ++d)
-          childCenter[d] += childSize[d] * 0.5;
+          OtherFloatGA::SetPointC(
+            childCenter, d, OtherFloatGA::GetPointC(childCenter, d) + OtherFloatGA::GetPointC(childSize, d) * typename OtherFloatGA::FloatScalar(0.5));
 
         ChildID octant = 0;
         for (dim_t d = 0; d < GA::DIMENSION_NO; ++d)
-          if (childCenter[d] > parentCenterR[d]) // Use parentCenterR for the right tree
+          if (OtherFloatGA::GetPointC(childCenter, d) > OtherFloatGA::GetPointC(parentCenterR, d)) // Use parentCenterR for the right tree
             octant |= (ChildID(1) << d);
         mapR[octant] = childNodeID;
       }
