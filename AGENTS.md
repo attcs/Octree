@@ -5,6 +5,7 @@
 - **External / Vendor Directories**: Do not modify third-party or external directories (`packages`, `external`, `libs`, `vendor`, `vcpkg_installed`). Only scan them when explicitly asked.
 - **Encoding Awareness**: Verify file encodings before editing — the repository contains UTF-8, UTF-8 with BOM, and Visual Studio `.sln`/`.vcxproj` files. Preserve existing encodings and line endings.
 - **Builds & Benchmarks**: Build, test, and benchmark scripts rely on local toolchains (MSVC/MinGW/vcpkg/TBB) and may fetch external packages; do not run them proactively unless explicitly requested.
+- **Never hand-edit/commit `single_include/orthotree.h`**. Always edit modular headers under `include/orthotree/` and let the CI to regenerate.
 
 ## Repository Architecture
 
