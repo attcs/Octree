@@ -42,15 +42,15 @@ namespace OrthoTree
   template<typename TEntityAdapter, typename TGeometryAdapter, typename TConfiguration>
   using StaticBVHLinearBase = OrthoTreeQueryBase<StaticBVHLinearCore<TEntityAdapter, TGeometryAdapter, TConfiguration>>;
 
-  template<dim_t DIMENSION_NO, typename TScalar = BaseGeometryType, bool IS_CONTIOGUOS_CONTAINER = true, int CHILD_NUM = 2>
+  template<dim_t DIMENSION_NO, typename TScalar = BaseGeometryType, bool IS_CONTIGUOUS_CONTAINER = true, int CHILD_NUM = 2>
   using StaticBVHPointND = StaticBVHLinearBase<
-    std::conditional_t<IS_CONTIOGUOS_CONTAINER, PointEntitySpanAdapter<PointND<DIMENSION_NO, TScalar>>, PointEntityMapAdapter<PointND<DIMENSION_NO, TScalar>>>,
+    std::conditional_t<IS_CONTIGUOUS_CONTAINER, PointEntitySpanAdapter<PointND<DIMENSION_NO, TScalar>>, PointEntityMapAdapter<PointND<DIMENSION_NO, TScalar>>>,
     GeneralGeometryAdapterND<DIMENSION_NO, TScalar>,
     BVHConfiguration<CHILD_NUM>>;
 
-  template<dim_t DIMENSION_NO, typename TScalar = BaseGeometryType, bool IS_CONTIOGUOS_CONTAINER = true, int CHILD_NUM = 2>
+  template<dim_t DIMENSION_NO, typename TScalar = BaseGeometryType, bool IS_CONTIGUOUS_CONTAINER = true, int CHILD_NUM = 2>
   using StaticBVHBoxND = StaticBVHLinearBase<
-    std::conditional_t<IS_CONTIOGUOS_CONTAINER, BoxEntitySpanAdapter<BoundingBoxND<DIMENSION_NO, TScalar>>, BoxEntityMapAdapter<BoundingBoxND<DIMENSION_NO, TScalar>>>,
+    std::conditional_t<IS_CONTIGUOUS_CONTAINER, BoxEntitySpanAdapter<BoundingBoxND<DIMENSION_NO, TScalar>>, BoxEntityMapAdapter<BoundingBoxND<DIMENSION_NO, TScalar>>>,
     GeneralGeometryAdapterND<DIMENSION_NO, TScalar>,
     BVHConfiguration<CHILD_NUM>>;
 
@@ -88,11 +88,11 @@ namespace OrthoTree
 
   // Managed types
 
-  template<dim_t DIMENSION_NO, typename TScalar = BaseGeometryType, bool IS_CONTIOGUOS_CONTAINER = true, int CHILD_NUM = 2>
-  using StaticBVHPointManagedND = OrthoTreeManaged<StaticBVHPointND<DIMENSION_NO, TScalar, IS_CONTIOGUOS_CONTAINER, CHILD_NUM>>;
+  template<dim_t DIMENSION_NO, typename TScalar = BaseGeometryType, bool IS_CONTIGUOUS_CONTAINER = true, int CHILD_NUM = 2>
+  using StaticBVHPointManagedND = OrthoTreeManaged<StaticBVHPointND<DIMENSION_NO, TScalar, IS_CONTIGUOUS_CONTAINER, CHILD_NUM>>;
 
-  template<dim_t DIMENSION_NO, typename TScalar = BaseGeometryType, bool IS_CONTIOGUOS_CONTAINER = true, int CHILD_NUM = 2>
-  using StaticBVHBoxManagedND = OrthoTreeManaged<StaticBVHBoxND<DIMENSION_NO, TScalar, IS_CONTIOGUOS_CONTAINER, CHILD_NUM>>;
+  template<dim_t DIMENSION_NO, typename TScalar = BaseGeometryType, bool IS_CONTIGUOUS_CONTAINER = true, int CHILD_NUM = 2>
+  using StaticBVHBoxManagedND = OrthoTreeManaged<StaticBVHBoxND<DIMENSION_NO, TScalar, IS_CONTIGUOUS_CONTAINER, CHILD_NUM>>;
 
   // BVH for points
   using StaticBVHPoint1DM = StaticBVHPointManagedND<1, BaseGeometryType>;

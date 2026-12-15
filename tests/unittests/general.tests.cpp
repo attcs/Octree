@@ -1727,5 +1727,55 @@ namespace GeneralTest
       EXPECT_EQ(size_t(3), result.size());
       EXPECT_TRUE((std::ranges::is_permutation(vector<EntityID>{ 0, 1, 2 }, result)));
     }
+
+    TEST(BasicFunctionsTest, RayIntersected_ZeroNegativeNaNMaxDistance)
+    {
+      auto constexpr rayBase = Point3D{ 0.0, 0.5, 0.5 };
+      auto constexpr rayHeading = Point3D{ 1.0, 0.0, 0.0 };
+      auto constexpr boxes = std::array{
+        BoundingBox3D{ { 2.0, 0.0, 0.0 }, { 3.0, 1.0, 1.0 } },
+        BoundingBox3D{ { 5.0, 0.0, 0.0 }, { 6.0, 1.0, 1.0 } },
+      };
+
+      auto const tree = OctreeBoxs<true>(boxes, 3, std::nullopt, 1);
+
+      EXPECT_TRUE(tree.RayIntersectedAll(rayBase, rayHeading, boxes, 0.0, 0.0, 0.0).empty());
+      EXPECT_TRUE(tree.RayIntersectedAll(rayBase, rayHeading, boxes, 0.0, 0.0, -1.0).empty());
+      EXPECT_TRUE(tree.RayIntersectedAll(rayBase, rayHeading, boxes, 0.0, 0.0, std::numeric_limits<double>::quiet_NaN()).empty());
+
+      EXPECT_TRUE(tree.RayIntersectedFirst(rayBase, rayHeading, boxes, 0.0, 0.0, 0.0).empty());
+      EXPECT_TRUE(tree.RayIntersectedFirst(rayBase, rayHeading, boxes, 0.0, 0.0, -1.0).empty());
+      EXPECT_TRUE(tree.RayIntersectedFirst(rayBase, rayHeading, boxes, 0.0, 0.0, std::numeric_limits<double>::quiet_NaN()).empty());
+    }
+
+    TEST(BasicFunctionsTest, RayIntersectedAll_FloatTree_MaxDoubleDoesNotOverflow)
+    {
+      using BoxF = BoundingBoxND<3, float>;
+      using PointF = PointND<3, float>;
+      using TreeF = OrthoTreeBoxND<3, true, float>;
+
+      std::vector<BoxF> const boxes = {
+        { { 2.0f, 0.0f, 0.0f }, { 3.0f, 1.0f, 1.0f } },
+        { { 5.0f, 0.0f, 0.0f }, { 6.0f, 1.0f, 1.0f } },
+      };
+      TreeF const tree(boxes, 3, std::nullopt, 1);
+
+      auto const hits = tree.RayIntersectedAll(PointF{ 0.0f, 0.5f, 0.5f }, PointF{ 1.0f, 0.0f, 0.0f }, boxes);
+      EXPECT_EQ((std::vector<EntityID>{ 0, 1 }), hits);
+    }
+
+    TEST(BasicFunctionsTest, RayIntersectedAll_NodeEnterDistancePruning)
+    {
+      auto constexpr rayBase = Point3D{ 0.0, 0.5, 0.5 };
+      auto constexpr rayHeading = Point3D{ 1.0, 0.0, 0.0 };
+      auto constexpr boxes = std::array{
+        BoundingBox3D{  { 1.0, 0.0, 0.0 },  { 2.0, 1.0, 1.0 } },
+        BoundingBox3D{ { 10.0, 0.0, 0.0 }, { 11.0, 1.0, 1.0 } },
+      };
+
+      auto const tree = OctreeBoxs<true>(boxes, 3, std::nullopt, 1);
+      auto const hits = tree.RayIntersectedAll(rayBase, rayHeading, boxes, 0.0, 0.0, 5.0);
+      EXPECT_EQ((std::vector<EntityID>{ 0 }), hits);
+    }
   }
 } // namespace GeneralTest

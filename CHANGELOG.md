@@ -1,6 +1,32 @@
 # Changelog
 
-## Unreleased
+## 2026-12 v3.4.0
+Minor bugfixes
+* Fixed grid rasterization and loose-tree world-space cell center calculation for non-zero domain origins (`GridSpaceIndexing`) and out-of-space point lookup (`MortonGridSpaceIndexing`).
+* Fixed 64-bit `CompactLocationData` depth shift truncation and depth-ignoring sorting comparator (`si_morton.h`).
+* Fixed `MemoryResource` segment shrinking, compaction, bucket reset in `Reset()`, and `EmbeddedResourcePmrMap` move/destruction lifecycle.
+* Fixed `inplace_vector::insert` shifting order, high-dimensional bitset radix partitioning word indexing (`partitioning.h`), and mutable/fixed-extent `std::span` support in `detail::getID`.
+* Fixed `StaticBVHLinearCore` and `StaticLinearOrthoTreeCore` node storage promotion above 256 nodes, safe accessors on default-constructed/empty trees, `Create()` re-initialization cleanup, and SAH split axis selection on coincident or extreme coordinates.
+* Fixed `DynamicHashOrthoTreeCore` out-of-space rejection rollback in `Create()`, atomic `Update()`, bulk `Insert()` `failedEntities` reporting with custom hashes, ancestor-node lookup in `Contains(geometry)`, MBR bounds maintenance on leaf insertion and `Move()`, `Clear()` state reset, and `UpdateIndexes()` cycle handling.
+* Fixed `EntityAdapterDefault::Exchange` lvalue handling, `StableIndex` reverse-map `Erase`/`Contains`, and minor adapter concept/Eigen/General helper issues.
+* Added empty-tree (`GetNodeCount() == 0`) guards across traversal, `PickSearch`, `RangeSearch`, `FrustumCulling`, `Query`, `GetNearestNeighbors`, `RayIntersectedAll`, `RayIntersectedFirst`, and `IsEqualTo`.
+* Fixed `RangeSearch` tiny-volume box underflow rejection, `InsertUnique` (`noexcept`, keyed `InsertionMode` support, tolerance check), `BySatisfies` generic lambda support, `GetNearestNeighbors` negative/`NaN` bounds and zero-distance ties, and `RayIntersectedAll`/`RayIntersectedFirst` zero/negative/`NaN` distance bounds, node pruning, and `float`-tree `double::max()` clamping.
+* Fixed `IsEqualTo` structural subtree comparison for >3D trees, `MBR` storage, and `StaticBVHLinearCore`.
+* Fixed `OrthoTreeManaged`: prevented dangling reference in `Get()`, synchronized entity storage on partial out-of-space construction, added duplicate/missing key guards and rollback on failure across `Add`/`AddUnique`/bulk `Add`/`Update`, preserved move-only arguments, constrained `Clear`/`Reset` for static cores, and fixed `Move()` across adapters and high dimensions.
+* Fixed `IS_CONTIGUOUS_CONTAINER` typos in aliases, removed duplicate `OctreeBoxMap`/`StaticOctreeBoxMap` declarations, added `QuadtreeBoxUDMap`/`StaticQuadtreeBoxUDMap` (retaining `Quadree*` compatibility aliases), and added missing 1D `Dualtree*Map` and 4D `Hexatree*M`/`StaticHexatree*M` aliases.
+
+Performance improvements
+* Faster collision detection
+* Added all-`Positive` subtree fast-path in `FrustumCulling` to skip per-entity plane tests when an entire node lies inside all frustum planes.
+* Preconverted `Query` compound conditions once before DFS traversal and pre-reserved buffers for sized condition ranges and full-tree `RangeSearch` hits.
+* Enabled `OrthoTreeManaged::Erase` to route through `CONFIG::USE_REVERSE_MAPPING` when available.
+
+Miscellaneous
+* InternalGeometryModule (IGM) is removed.
+* Microsoft Test framework is replaced with GTEST.
+* Expanded regression unit test coverage across `detail/`, core trees (`StaticBVH`, static/dynamic `OrthoTree`), queries, `OrthoTreeManaged`, and move-only adapters.
+
+## 2026-12 v3.3.0
 
 New feature
 * UNIGINE Engine adapter. See [adapters/unigine.h](./include/orthotree/adapters/unigine.h)

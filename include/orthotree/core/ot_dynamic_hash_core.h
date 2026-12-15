@@ -1030,7 +1030,7 @@ namespace OrthoTree
     // Input: Accepted newEntities containers: std::span<EA::Geometry>, TContainer<[EA::EntityID, EA::Geometry]>, TContainer<EA:Entity>
     // Output: failedEntities contains the IDs of entities that were not inserted if there were any. (Only if CONFIG::ALLOW_OUT_OF_SPACE_INSERTION == false)
     template<typename TExecMode = SeqExec>
-    bool Insert(auto&& newEntities, EA::EntityContainerView existingEntities, TExecMode execMode = {}, std::unordered_set<EntityID>* failedEntities = nullptr) noexcept
+    bool Insert(auto&& newEntities, EA::EntityContainerView existingEntities, TExecMode execMode = {}, std::unordered_set<EntityID, typename EA::Hash>* failedEntities = nullptr) noexcept
       requires std::ranges::input_range<decltype(newEntities)> &&
                (std::convertible_to<std::ranges::range_value_t<decltype(newEntities)>, typename EA::Geometry> ||
                 std::convertible_to<std::ranges::range_value_t<decltype(newEntities)>, typename EA::Entity> ||

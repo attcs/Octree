@@ -327,7 +327,7 @@ namespace Point_Insert
 
       auto const p2 = Point3D{ +3.75, +3.75, +3.75 };
       auto const isP2Inserted = tree.InsertUnique(p2, points, 0.0);
-      EXPECT_TRUE((isP2Inserted));
+      EXPECT_FALSE((isP2Inserted));
       if (isP2Inserted)
       {
         points.emplace_back(p2);
@@ -384,8 +384,8 @@ namespace Point_Insert
       EXPECT_EQ(nodeID_8_u1, 8188);
 
       EXPECT_EQ(size_t(14), nodes.size());
-      EXPECT_TRUE((entitiesInBFS == std::vector<EntityID>{ 1, 2, 0, 14, 6, 3, 5, 7, 9, 10, 12, 8, 4, 11, 13, 15, 16 }));
-      EXPECT_TRUE((entitiesInDFS == std::vector<EntityID>{ 2, 0, 14, 6, 1, 3, 5, 7, 9, 10, 12, 8, 11, 4, 13, 15, 16 }));
+      EXPECT_TRUE((entitiesInBFS == std::vector<EntityID>{ 1, 2, 0, 14, 6, 3, 5, 7, 9, 10, 12, 8, 4, 11, 13, 15 }));
+      EXPECT_TRUE((entitiesInDFS == std::vector<EntityID>{ 2, 0, 14, 6, 1, 3, 5, 7, 9, 10, 12, 8, 11, 4, 13, 15 }));
     }
   }
 } // namespace Point_Insert
@@ -1246,3 +1246,142 @@ namespace Box_EditTest
     tree.Update(1, vBoxL[1]);
   }
 } // namespace Box_EditTest
+
+namespace QueryRegressionTests
+{
+  TEST(QueryRegressionTests, EmptyTree_AllQueryMethodsSafe)
+  {
+    OctreePoint emptyTree;
+    OctreePoint anotherEmptyTree;
+    std::vector<Point3D> emptyEntities;
+
+    EXPECT_EQ(size_t(0), emptyTree.GetNodeCount());
+
+    std::size_t visitedNodes = 0;
+    emptyTree.TraverseNodesBreadthFirst([&](auto const&) {
+      ++visitedNodes;
+      return TraverseControl::Continue;
+    });
+    emptyTree.TraverseNodesDepthFirst([&](auto const&) {
+      ++visitedNodes;
+      return TraverseControl::Continue;
+    });
+    EXPECT_EQ(size_t(0), visitedNodes);
+
+    EXPECT_TRUE(emptyTree.GetEntitiesBreadthFirst().empty());
+    EXPECT_TRUE(emptyTree.GetEntitiesDepthFirst().empty());
+    EXPECT_TRUE(emptyTree.PickSearch(Point3D{ 0.0, 0.0, 0.0 }, emptyEntities).empty());
+    EXPECT_TRUE(emptyTree.RangeSearch(BoundingBox3D{ { -1.0, -1.0, -1.0 }, { 1.0, 1.0, 1.0 } }, emptyEntities).empty());
+    EXPECT_TRUE(emptyTree.FrustumCulling(std::vector<Plane3D>{}, emptyEntities).empty());
+    EXPECT_TRUE(emptyTree.Query(std::array{ emptyTree.ByWithin(BoundingBox3D{ { -1.0, -1.0, -1.0 }, { 1.0, 1.0, 1.0 } }) }, emptyEntities).empty());
+    EXPECT_TRUE(emptyTree.GetNearestNeighbors(Point3D{ 0.0, 0.0, 0.0 }, 3, emptyEntities).empty());
+    EXPECT_TRUE(emptyTree.RayIntersectedAll(Point3D{ 0.0, 0.0, 0.0 }, Point3D{ 1.0, 0.0, 0.0 }, emptyEntities).empty());
+    EXPECT_TRUE(emptyTree.RayIntersectedFirst(Point3D{ 0.0, 0.0, 0.0 }, Point3D{ 1.0, 0.0, 0.0 }, emptyEntities).empty());
+
+    EXPECT_TRUE(emptyTree.IsEqualTo(anotherEmptyTree));
+    OctreePoint nonEmptyTree(std::vector<Point3D>{ { 0.0, 0.0, 0.0 } }, 2);
+    EXPECT_FALSE(emptyTree.IsEqualTo(nonEmptyTree));
+    EXPECT_FALSE(nonEmptyTree.IsEqualTo(emptyTree));
+  }
+
+  TEST(QueryRegressionTests, RangeSearch_TinyPositiveVolumeBox_DoesNotUnderflowToEmpty)
+  {
+    std::vector<Point3D> pts = {
+      { 0.0, 0.0, 0.0 },
+      { 2.0, 2.0, 2.0 },
+    };
+    OctreePoint tree(pts, 3, BoundingBox3D{ { -1.0, -1.0, -1.0 }, { 4.0, 4.0, 4.0 } }, 1);
+
+    BoundingBox3D tinyBox{
+      { -1e-120, -1e-120, -1e-120 },
+      {  1e-120,  1e-120,  1e-120 },
+    };
+    auto const hits = tree.RangeSearch(tinyBox, pts);
+    EXPECT_EQ((std::vector<EntityID>{ 0 }), hits);
+
+    BoundingBox3D invertedBox{
+      { 2.0, 2.0, 2.0 },
+      { 1.0, 1.0, 1.0 },
+    };
+    EXPECT_TRUE(tree.RangeSearch(invertedBox, pts).empty());
+  }
+
+  TEST(QueryRegressionTests, InsertUnique_PointAndKeyed_RespectsToleranceAndKeys)
+  {
+    std::vector<Point3D> pts = {
+      { 1.0, 1.0, 1.0 },
+    };
+    OctreePoint tree(pts, 3, BoundingBox3D{ { 0.0, 0.0, 0.0 }, { 4.0, 4.0, 4.0 } }, 2);
+
+    EXPECT_FALSE(tree.InsertUnique(Point3D{ 1.005, 1.0, 1.0 }, pts, 0.01));
+
+    Point3D const newPt{ 2.5, 2.5, 2.5 };
+    EXPECT_TRUE(tree.InsertUnique(newPt, pts, 0.01));
+    pts.push_back(newPt);
+    EXPECT_TRUE(tree.Contains(newPt, pts));
+
+    std::unordered_map<index_t, Point3D> keyedPts = {
+      { 10, { 1.0, 1.0, 1.0 } },
+    };
+    OctreePointMap keyedTree(keyedPts, 3, BoundingBox3D{ { 0.0, 0.0, 0.0 }, { 4.0, 4.0, 4.0 } }, 2);
+
+    // Duplicate geometry within tolerance rejected
+    EXPECT_FALSE(keyedTree.InsertUnique(index_t(20), Point3D{ 1.005, 1.0, 1.0 }, keyedPts, 0.01));
+    // Distinct geometry inserted into existing leaf
+    keyedPts.emplace(index_t(20), Point3D{ 3.0, 3.0, 3.0 });
+    EXPECT_TRUE(keyedTree.InsertUnique(index_t(20), keyedPts.at(20), keyedPts, 0.0, InsertionMode::ExistingLeaf));
+    EXPECT_TRUE(keyedTree.Contains(index_t(20), keyedPts));
+  }
+
+  TEST(QueryRegressionTests, Query_BySatisfiesGenericLambda_NoAmbiguity)
+  {
+    std::vector<Point3D> pts = {
+      { 0.5, 0.5, 0.5 },
+      { 1.5, 1.5, 1.5 },
+      { 2.5, 2.5, 2.5 },
+      { 3.5, 3.5, 3.5 },
+    };
+    OctreePoint tree(pts, 3, std::nullopt, 1);
+
+    auto const evenIDs = tree.Query(std::array{ tree.BySatisfies([](std::integral auto id) { return id % 2 == 0; }) }, pts);
+    EXPECT_TRUE((std::ranges::is_permutation(std::vector<EntityID>{ 0, 2 }, evenIDs)));
+  }
+
+  TEST(QueryRegressionTests, IsEqualTo_HighDim16D_And_StaticBVH)
+  {
+    constexpr dim_t DIM = 16;
+    using Point16 = PointND<DIM>;
+    using Tree16 = OrthoTreePointND<DIM>;
+
+    std::vector<Point16> ptsA(4);
+    for (std::size_t i = 0; i < ptsA.size(); ++i)
+      ptsA[i].fill(static_cast<double>(i));
+
+    auto ptsB = ptsA;
+    Tree16 treeA1(ptsA, 3, std::nullopt, 1);
+    Tree16 treeA2(ptsB, 3, std::nullopt, 1);
+    EXPECT_TRUE(treeA1.IsEqualTo(treeA2));
+
+    ptsB[3][0] = 99.0;
+    Tree16 treeDiff(ptsB, 3, std::nullopt, 1);
+    EXPECT_FALSE(treeA1.IsEqualTo(treeDiff));
+
+    std::vector<Point3D> bvhPtsA = {
+      { 0.0, 0.0, 0.0 },
+      { 1.0, 1.0, 1.0 },
+      { 2.0, 2.0, 2.0 },
+      { 3.0, 3.0, 3.0 },
+    };
+    std::vector<Point3D> bvhPtsB = {
+      { 0.0, 0.0, 0.0 },
+      { 1.0, 1.0, 1.0 },
+      { 2.0, 2.0, 2.0 },
+      { 9.0, 9.0, 9.0 },
+    };
+    StaticBVHPoint3D bvh1(bvhPtsA, 1);
+    StaticBVHPoint3D bvh2(bvhPtsA, 1);
+    StaticBVHPoint3D bvhDiff(bvhPtsB, 1);
+    EXPECT_TRUE(bvh1.IsEqualTo(bvh2));
+    EXPECT_FALSE(bvh1.IsEqualTo(bvhDiff));
+  }
+} // namespace QueryRegressionTests

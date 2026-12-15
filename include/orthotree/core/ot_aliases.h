@@ -54,15 +54,15 @@ namespace OrthoTree
 
   // Tree aliases
 
-  template<dim_t DIMENSION_NO, typename TScalar = BaseGeometryType, bool IS_CONTIOGUOS_CONTAINER = true, NodeGeometryStorage NODE_GEOMETRY_STORAGE = NodeGeometryStorage::MinPoint>
+  template<dim_t DIMENSION_NO, typename TScalar = BaseGeometryType, bool IS_CONTIGUOUS_CONTAINER = true, NodeGeometryStorage NODE_GEOMETRY_STORAGE = NodeGeometryStorage::MinPoint>
   using OrthoTreePointND = OrthoTree::OrthoTreeBase<
-    std::conditional_t<IS_CONTIOGUOS_CONTAINER, PointEntitySpanAdapter<PointND<DIMENSION_NO, TScalar>>, PointEntityMapAdapter<PointND<DIMENSION_NO, TScalar>>>,
+    std::conditional_t<IS_CONTIGUOUS_CONTAINER, PointEntitySpanAdapter<PointND<DIMENSION_NO, TScalar>>, PointEntityMapAdapter<PointND<DIMENSION_NO, TScalar>>>,
     GeneralGeometryAdapterND<DIMENSION_NO, TScalar>,
     PointConfiguration<NODE_GEOMETRY_STORAGE>>;
 
-  template<dim_t DIMENSION_NO, bool IS_LOOSE_TREE = true, typename TScalar = BaseGeometryType, bool IS_CONTIOGUOS_CONTAINER = true, NodeGeometryStorage NODE_GEOMETRY_STORAGE = NodeGeometryStorage::MBR>
+  template<dim_t DIMENSION_NO, bool IS_LOOSE_TREE = true, typename TScalar = BaseGeometryType, bool IS_CONTIGUOUS_CONTAINER = true, NodeGeometryStorage NODE_GEOMETRY_STORAGE = NodeGeometryStorage::MBR>
   using OrthoTreeBoxND = OrthoTree::OrthoTreeBase<
-    std::conditional_t<IS_CONTIOGUOS_CONTAINER, BoxEntitySpanAdapter<BoundingBoxND<DIMENSION_NO, TScalar>>, BoxEntityMapAdapter<BoundingBoxND<DIMENSION_NO, TScalar>>>,
+    std::conditional_t<IS_CONTIGUOUS_CONTAINER, BoxEntitySpanAdapter<BoundingBoxND<DIMENSION_NO, TScalar>>, BoxEntityMapAdapter<BoundingBoxND<DIMENSION_NO, TScalar>>>,
     GeneralGeometryAdapterND<DIMENSION_NO, TScalar>,
     BoxConfiguration<IS_LOOSE_TREE, NODE_GEOMETRY_STORAGE>>;
 
@@ -78,15 +78,15 @@ namespace OrthoTree
     GeneralGeometryAdapterND<DIMENSION_NO, TScalar>,
     BoxConfiguration<IS_LOOSE_TREE, NODE_GEOMETRY_STORAGE>>;
 
-  template<dim_t DIMENSION_NO, typename TScalar = BaseGeometryType, bool IS_CONTIOGUOS_CONTAINER = true, NodeGeometryStorage NODE_GEOMETRY_STORAGE = NodeGeometryStorage::MinPoint>
+  template<dim_t DIMENSION_NO, typename TScalar = BaseGeometryType, bool IS_CONTIGUOUS_CONTAINER = true, NodeGeometryStorage NODE_GEOMETRY_STORAGE = NodeGeometryStorage::MinPoint>
   using StaticOrthoTreePointND = OrthoTree::StaticOrthoTreeBase<
-    std::conditional_t<IS_CONTIOGUOS_CONTAINER, PointEntitySpanAdapter<PointND<DIMENSION_NO, TScalar>>, PointEntityMapAdapter<PointND<DIMENSION_NO, TScalar>>>,
+    std::conditional_t<IS_CONTIGUOUS_CONTAINER, PointEntitySpanAdapter<PointND<DIMENSION_NO, TScalar>>, PointEntityMapAdapter<PointND<DIMENSION_NO, TScalar>>>,
     GeneralGeometryAdapterND<DIMENSION_NO, TScalar>,
     PointConfiguration<NODE_GEOMETRY_STORAGE>>;
 
-  template<dim_t DIMENSION_NO, bool IS_LOOSE_TREE = true, typename TScalar = BaseGeometryType, bool IS_CONTIOGUOS_CONTAINER = true, NodeGeometryStorage NODE_GEOMETRY_STORAGE = NodeGeometryStorage::MBR>
+  template<dim_t DIMENSION_NO, bool IS_LOOSE_TREE = true, typename TScalar = BaseGeometryType, bool IS_CONTIGUOUS_CONTAINER = true, NodeGeometryStorage NODE_GEOMETRY_STORAGE = NodeGeometryStorage::MBR>
   using StaticOrthoTreeBoxND = OrthoTree::StaticOrthoTreeBase<
-    std::conditional_t<IS_CONTIOGUOS_CONTAINER, BoxEntitySpanAdapter<BoundingBoxND<DIMENSION_NO, TScalar>>, BoxEntityMapAdapter<BoundingBoxND<DIMENSION_NO, TScalar>>>,
+    std::conditional_t<IS_CONTIGUOUS_CONTAINER, BoxEntitySpanAdapter<BoundingBoxND<DIMENSION_NO, TScalar>>, BoxEntityMapAdapter<BoundingBoxND<DIMENSION_NO, TScalar>>>,
     GeneralGeometryAdapterND<DIMENSION_NO, TScalar>,
     BoxConfiguration<IS_LOOSE_TREE, NODE_GEOMETRY_STORAGE>>;
 
@@ -155,22 +155,25 @@ namespace OrthoTree
 
   // OrthoTrees with std::unordered_map
 
+  // std::unordered_map-based Dualtree for points
+  using DualtreePointMap = OrthoTreePointND<1, BaseGeometryType, false>;
+
   // std::unordered_map-based Quadtree for points
   using QuadtreePointMap = OrthoTreePointND<2, BaseGeometryType, false>;
 
   // std::unordered_map-based Octree for points
   using OctreePointMap = OrthoTreePointND<3, BaseGeometryType, false>;
 
-  // std::unordered_map-based Octree for bounding boxes
-  using QuadreeBoxMap = OrthoTreeBoxND<2, true, BaseGeometryType, false>;
-
-  // std::unordered_map-based Octree for bounding boxes
-  using OctreeBoxMap = OrthoTreeBoxND<3, true, BaseGeometryType, false>;
+  // std::unordered_map-based Dualtree for bounding boxes with split-depth settings
+  template<bool IS_LOOSE_TREE>
+  using DualtreeBoxsMap = OrthoTreeBoxND<1, IS_LOOSE_TREE, BaseGeometryType, false>;
+  using DualtreeBoxMap = OrthoTreeBoxND<1, true, BaseGeometryType, false>;
 
   // std::unordered_map-based Quadtree for bounding boxes with split-depth settings
   template<bool IS_LOOSE_TREE>
   using QuadtreeBoxsMap = OrthoTreeBoxND<2, IS_LOOSE_TREE, BaseGeometryType, false>;
   using QuadtreeBoxMap = OrthoTreeBoxND<2, true, BaseGeometryType, false>;
+  using QuadreeBoxMap = QuadtreeBoxMap;
 
   // std::unordered_map-based Octree for bounding boxes with split-depth settings
   template<bool IS_LOOSE_TREE>
@@ -204,9 +207,11 @@ namespace OrthoTree
   template<typename EntityAdapter>
   using OctreePointUDMap = TreePointEAND<3, BaseGeometryType, EntityAdapter>;
 
-  // User-defined container-based Octree for bounding boxes
+  // User-defined container-based Quadtree for bounding boxes
   template<typename EntityAdapter>
-  using QuadreeBoxUDMap = TreeBoxEAND<2, true, BaseGeometryType, EntityAdapter>;
+  using QuadtreeBoxUDMap = TreeBoxEAND<2, true, BaseGeometryType, EntityAdapter>;
+  template<typename EntityAdapter>
+  using QuadreeBoxUDMap = QuadtreeBoxUDMap<EntityAdapter>;
 
   // User-defined container-based Octree for bounding boxes
   template<typename EntityAdapter>
@@ -263,26 +268,29 @@ namespace OrthoTree
   using StaticHexatreeBoxs = StaticOrthoTreeBoxND<4, IS_LOOSE_TREE, BaseGeometryType>;
 
 
-  // OrthoTrees with std::unordered_map
+  // Static OrthoTrees with std::unordered_map
 
-  // std::unordered_map-based Quadtree for points
+  // std::unordered_map-based Static Dualtree for points
+  using StaticDualtreePointMap = StaticOrthoTreePointND<1, BaseGeometryType, false>;
+
+  // std::unordered_map-based Static Quadtree for points
   using StaticQuadtreePointMap = StaticOrthoTreePointND<2, BaseGeometryType, false>;
 
-  // std::unordered_map-based Octree for points
+  // std::unordered_map-based Static Octree for points
   using StaticOctreePointMap = StaticOrthoTreePointND<3, BaseGeometryType, false>;
 
-  // std::unordered_map-based Octree for bounding boxes
-  using StaticQuadreeBoxMap = StaticOrthoTreeBoxND<2, true, BaseGeometryType, false>;
+  // std::unordered_map-based Static Dualtree for bounding boxes with split-depth settings
+  template<bool IS_LOOSE_TREE>
+  using StaticDualtreeBoxsMap = StaticOrthoTreeBoxND<1, IS_LOOSE_TREE, BaseGeometryType, false>;
+  using StaticDualtreeBoxMap = StaticOrthoTreeBoxND<1, true, BaseGeometryType, false>;
 
-  // std::unordered_map-based Octree for bounding boxes
-  using StaticOctreeBoxMap = StaticOrthoTreeBoxND<3, true, BaseGeometryType, false>;
-
-  // std::unordered_map-based Quadtree for bounding boxes with split-depth settings
+  // std::unordered_map-based Static Quadtree for bounding boxes with split-depth settings
   template<bool IS_LOOSE_TREE>
   using StaticQuadtreeBoxsMap = StaticOrthoTreeBoxND<2, IS_LOOSE_TREE, BaseGeometryType, false>;
   using StaticQuadtreeBoxMap = StaticOrthoTreeBoxND<2, true, BaseGeometryType, false>;
+  using StaticQuadreeBoxMap = StaticQuadtreeBoxMap;
 
-  // std::unordered_map-based Octree for bounding boxes with split-depth settings
+  // std::unordered_map-based Static Octree for bounding boxes with split-depth settings
   template<bool IS_LOOSE_TREE>
   using StaticOctreeBoxsMap = StaticOrthoTreeBoxND<3, IS_LOOSE_TREE, BaseGeometryType, false>;
   using StaticOctreeBoxMap = StaticOrthoTreeBoxND<3, true, BaseGeometryType, false>;
@@ -314,9 +322,11 @@ namespace OrthoTree
   template<typename EntityAdapter>
   using StaticOctreePointUDMap = StaticTreePointEAND<3, BaseGeometryType, EntityAdapter>;
 
-  // User-defined container-based Octree for bounding boxes
+  // User-defined container-based Static Quadtree for bounding boxes
   template<typename EntityAdapter>
-  using StaticQuadreeBoxUDMap = StaticTreeBoxEAND<2, true, BaseGeometryType, EntityAdapter>;
+  using StaticQuadtreeBoxUDMap = StaticTreeBoxEAND<2, true, BaseGeometryType, EntityAdapter>;
+  template<typename EntityAdapter>
+  using StaticQuadreeBoxUDMap = StaticQuadtreeBoxUDMap<EntityAdapter>;
 
   // User-defined container-based Octree for bounding boxes
   template<typename EntityAdapter>
@@ -332,11 +342,11 @@ namespace OrthoTree
 
   // Managed types
 
-  template<dim_t DIMENSION_NO, typename TScalar = BaseGeometryType, bool IS_CONTIOGUOS_CONTAINER = true>
-  using OrthoTreePointManagedND = OrthoTreeManaged<OrthoTreePointND<DIMENSION_NO, TScalar, IS_CONTIOGUOS_CONTAINER>>;
+  template<dim_t DIMENSION_NO, typename TScalar = BaseGeometryType, bool IS_CONTIGUOUS_CONTAINER = true>
+  using OrthoTreePointManagedND = OrthoTreeManaged<OrthoTreePointND<DIMENSION_NO, TScalar, IS_CONTIGUOUS_CONTAINER>>;
 
-  template<dim_t DIMENSION_NO, bool IS_LOOSE_TREE = true, typename TScalar = BaseGeometryType, bool IS_CONTIOGUOS_CONTAINER = true>
-  using OrthoTreeBoxManagedND = OrthoTreeManaged<OrthoTreeBoxND<DIMENSION_NO, IS_LOOSE_TREE, TScalar, IS_CONTIOGUOS_CONTAINER>>;
+  template<dim_t DIMENSION_NO, bool IS_LOOSE_TREE = true, typename TScalar = BaseGeometryType, bool IS_CONTIGUOUS_CONTAINER = true>
+  using OrthoTreeBoxManagedND = OrthoTreeManaged<OrthoTreeBoxND<DIMENSION_NO, IS_LOOSE_TREE, TScalar, IS_CONTIGUOUS_CONTAINER>>;
 
   template<dim_t DIMENSION_NO, typename TScalar, typename TEntityContainer>
   using OrthoTreePointManagedNDUD = OrthoTreeManaged<OrthoTreePointNDUD<DIMENSION_NO, TScalar, TEntityContainer>>;
@@ -368,6 +378,14 @@ namespace OrthoTree
   using OctreeBoxMs = OrthoTreeBoxManagedND<3, IS_LOOSE_TREE, BaseGeometryType>;
   using OctreeBoxM = OrthoTreeBoxManagedND<3, true, BaseGeometryType>;
 
+  // Hexatree for points
+  using HexatreePointM = OrthoTreePointManagedND<4, BaseGeometryType>;
+
+  // Hexatree for bounding boxes
+  template<bool IS_LOOSE_TREE = true>
+  using HexatreeBoxMs = OrthoTreeBoxManagedND<4, IS_LOOSE_TREE, BaseGeometryType>;
+  using HexatreeBoxM = OrthoTreeBoxManagedND<4, true, BaseGeometryType>;
+
 
   // std::unordered_map-based Dualtree for points
   using DualtreePointMapM = OrthoTreePointManagedND<1, BaseGeometryType, false>;
@@ -393,6 +411,14 @@ namespace OrthoTree
   using OctreeBoxMapMs = OrthoTreeBoxManagedND<3, IS_LOOSE_TREE, BaseGeometryType, false>;
   using OctreeBoxMapM = OrthoTreeBoxManagedND<3, true, BaseGeometryType, false>;
 
+  // std::unordered_map-based Hexatree for points
+  using HexatreePointMapM = OrthoTreePointManagedND<4, BaseGeometryType, false>;
+
+  // std::unordered_map-based Hexatree for bounding boxes
+  template<bool IS_LOOSE_TREE = true>
+  using HexatreeBoxMapMs = OrthoTreeBoxManagedND<4, IS_LOOSE_TREE, BaseGeometryType, false>;
+  using HexatreeBoxMapM = OrthoTreeBoxManagedND<4, true, BaseGeometryType, false>;
+
   // User-defined container-based Quadtree for points
   template<typename EntityContainer>
   using QuadtreePointUDMapM = OrthoTreePointManagedNDUD<2, BaseGeometryType, EntityContainer>;
@@ -416,11 +442,11 @@ namespace OrthoTree
 
   // Static Managed types
 
-  template<dim_t DIMENSION_NO, typename TScalar = BaseGeometryType, bool IS_CONTIOGUOS_CONTAINER = true>
-  using StaticTreePointManagedND = OrthoTreeManaged<StaticOrthoTreePointND<DIMENSION_NO, TScalar, IS_CONTIOGUOS_CONTAINER>>;
+  template<dim_t DIMENSION_NO, typename TScalar = BaseGeometryType, bool IS_CONTIGUOUS_CONTAINER = true>
+  using StaticTreePointManagedND = OrthoTreeManaged<StaticOrthoTreePointND<DIMENSION_NO, TScalar, IS_CONTIGUOUS_CONTAINER>>;
 
-  template<dim_t DIMENSION_NO, bool IS_LOOSE_TREE = true, typename TScalar = BaseGeometryType, bool IS_CONTIOGUOS_CONTAINER = true>
-  using StaticTreeBoxManagedND = OrthoTreeManaged<StaticOrthoTreeBoxND<DIMENSION_NO, IS_LOOSE_TREE, TScalar, IS_CONTIOGUOS_CONTAINER>>;
+  template<dim_t DIMENSION_NO, bool IS_LOOSE_TREE = true, typename TScalar = BaseGeometryType, bool IS_CONTIGUOUS_CONTAINER = true>
+  using StaticTreeBoxManagedND = OrthoTreeManaged<StaticOrthoTreeBoxND<DIMENSION_NO, IS_LOOSE_TREE, TScalar, IS_CONTIGUOUS_CONTAINER>>;
 
 
   // Static Managed Dualtree for points
@@ -441,6 +467,12 @@ namespace OrthoTree
   // Static Managed Octree for bounding boxes
   using StaticOctreeBoxM = StaticTreeBoxManagedND<3, true, BaseGeometryType>;
 
+  // Static Managed Hexatree for points
+  using StaticHexatreePointM = StaticTreePointManagedND<4, BaseGeometryType>;
+
+  // Static Managed Hexatree for bounding boxes
+  using StaticHexatreeBoxM = StaticTreeBoxManagedND<4, true, BaseGeometryType>;
+
 
   // Static Managed std::unordered_map-based Dualtree for points
   using StaticDualtreePointMapM = StaticTreePointManagedND<1, BaseGeometryType, false>;
@@ -459,5 +491,11 @@ namespace OrthoTree
 
   // Static Managed std::unordered_map-based Octree for bounding boxes
   using StaticOctreeBoxMapM = StaticTreeBoxManagedND<3, true, BaseGeometryType, false>;
+
+  // Static Managed std::unordered_map-based Hexatree for points
+  using StaticHexatreePointMapM = StaticTreePointManagedND<4, BaseGeometryType, false>;
+
+  // Static Managed std::unordered_map-based Hexatree for bounding boxes
+  using StaticHexatreeBoxMapM = StaticTreeBoxManagedND<4, true, BaseGeometryType, false>;
 
 } // namespace OrthoTree

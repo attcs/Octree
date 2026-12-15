@@ -501,3 +501,40 @@ namespace IntegerScalarTest
     }
   } // namespace IntegerScalar_kNNTest
 } // namespace IntegerScalarTest
+
+namespace kNNRegressionTests
+{
+  using namespace OrthoTree;
+
+  TEST(kNNRegressionTests, MaxDistanceWithin_NegativeAndNaN_ReturnsEmpty)
+  {
+    std::vector<Point3D> const pts = {
+      { 0.0, 0.0, 0.0 },
+      { 1.0, 1.0, 1.0 },
+      { 2.0, 2.0, 2.0 },
+    };
+    OctreePoint const tree(pts, 3, std::nullopt, 1);
+    Point3D const searchPt{ 0.0, 0.0, 0.0 };
+
+    EXPECT_TRUE(tree.GetNearestNeighbors(searchPt, 3, -1.0, pts).empty());
+    EXPECT_TRUE(tree.GetNearestNeighbors(searchPt, 3, std::numeric_limits<double>::quiet_NaN(), pts).empty());
+  }
+
+  TEST(kNNRegressionTests, ZeroDistanceTies_And_ZeroRadius)
+  {
+    std::vector<Point3D> const pts = {
+      { 1.0, 1.0, 1.0 },
+      { 1.0, 1.0, 1.0 },
+      { 1.0, 1.0, 1.0 },
+      { 5.0, 5.0, 5.0 },
+    };
+    OctreePoint const tree(pts, 3, std::nullopt, 1);
+    Point3D const searchPt{ 1.0, 1.0, 1.0 };
+
+    auto const k2 = tree.GetNearestNeighbors(searchPt, 2, pts);
+    EXPECT_TRUE((std::ranges::is_permutation(std::vector<EntityID>{ 0, 1, 2 }, k2)));
+
+    auto const zeroRadius = tree.GetNearestNeighbors(searchPt, 4, 0.0, pts);
+    EXPECT_TRUE((std::ranges::is_permutation(std::vector<EntityID>{ 0, 1, 2 }, zeroRadius)));
+  }
+} // namespace kNNRegressionTests

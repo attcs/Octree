@@ -37,8 +37,11 @@ SOFTWARE.
 #include "../detail/common.h"
 #include "../detail/utils.h"
 
+#include <algorithm>
+#include <unordered_set>
 #include <utility>
 #include <variant>
+#include <vector>
 
 
 namespace OrthoTree
@@ -75,6 +78,71 @@ namespace OrthoTree
 
     template<typename TArchive, typename TOrthoTreeCore_>
     friend void serialize(TArchive& ar, OrthoTreeManaged<TOrthoTreeCore_>& core);
+
+  protected:
+    template<typename TExecMode>
+    constexpr void FinalizeCreateWithBoxSpace(
+      bool isAllCreated,
+      std::optional<depth_t> maxDepthID,
+      std::optional<TBox> boxSpace,
+      std::size_t maxElementNoInNode,
+      TExecMode execMode) noexcept
+    {
+      if (isAllCreated)
+        return;
+
+      auto keptIDs = m_tree.GetEntitiesBreadthFirst();
+      if constexpr (EA::ENTITY_ID_STRATEGY == EntityIdStrategy::EntityKeyed)
+      {
+        auto keptSet = std::unordered_set<EntityID, typename EA::Hash>(keptIDs.begin(), keptIDs.end());
+        std::vector<EntityID> toRemove;
+        for (auto const& item : m_entities)
+        {
+          auto const id = EA::GetEntityID(m_entities, item);
+          if (!keptSet.contains(id))
+            toRemove.push_back(id);
+        }
+        for (auto const& id : toRemove)
+          EA::Erase(m_entities, id);
+      }
+      else if constexpr (
+        EA::ENTITY_ID_STRATEGY == EntityIdStrategy::ContiguousIndex &&
+        requires(EntityContainer& c) {
+          c.resize(std::size_t{});
+          c[std::size_t{}];
+        })
+      {
+        std::sort(keptIDs.begin(), keptIDs.end());
+        std::size_t writeIdx = 0;
+        for (auto const id : keptIDs)
+        {
+          auto const readIdx = static_cast<std::size_t>(id);
+          if (writeIdx != readIdx)
+            m_entities[writeIdx] = std::move(m_entities[readIdx]);
+          ++writeIdx;
+        }
+        m_entities.resize(writeIdx);
+
+        if constexpr (requires { m_tree.Reset(); })
+          m_tree.Reset();
+        else
+          m_tree = TOrthoTreeCore{};
+
+        TOrthoTreeCore::Create(m_tree, m_entities, maxDepthID, std::move(boxSpace), maxElementNoInNode, execMode);
+      }
+    }
+
+  private:
+    template<typename TCandidate>
+    constexpr EntityID GetEntityIDForCandidate(TCandidate const& candidate) const noexcept
+    {
+      if constexpr (std::same_as<std::remove_cvref_t<TCandidate>, Entity>)
+        return EA::GetEntityID(m_entities, candidate);
+      else if constexpr (detail::HasFirst<Entity> && detail::HasFirst<TCandidate>)
+        return static_cast<EntityID>(candidate.first);
+      else
+        return EA::GetEntityID(m_entities, candidate);
+    }
 
   public: // Constructors
     constexpr explicit OrthoTreeManaged() noexcept = default;
@@ -171,7 +239,7 @@ namespace OrthoTree
       requires(EA::ENTITY_ID_STRATEGY != EntityIdStrategy::EntityKeyed && detail::HasCreateSimple<TOrthoTreeCore>)
     {
       auto otc = OrthoTreeManaged();
-      otc.m_entities = std::vector(entities.begin(), entities.end());
+      otc.m_entities = EntityContainer(entities.begin(), entities.end());
       TOrthoTreeCore::Create(otc.m_tree, otc.m_entities, maxElementNoInNode, execMode);
       return otc;
     }
@@ -206,7 +274,13 @@ namespace OrthoTree
       std::size_t maxElementNoInNode = CONFIG::DEFAULT_TARGET_ELEMENT_NUM_IN_NODES) noexcept
       requires(detail::HasCreateWithBoxSpaceV<TOrthoTreeCore>)
     {
-      m_tree.Init(boxSpace, maxDepthID.value_or(CONFIG::MAX_ALLOWED_DEPTH_ID), maxElementNoInNode);
+      constexpr depth_t defaultMaxDepth = []() consteval {
+        if constexpr (requires { TOrthoTreeCore::SI::MAX_THEORETICAL_DEPTH_ID; })
+          return std::min(CONFIG::MAX_ALLOWED_DEPTH_ID, TOrthoTreeCore::SI::MAX_THEORETICAL_DEPTH_ID);
+        else
+          return CONFIG::MAX_ALLOWED_DEPTH_ID;
+      }();
+      m_tree.Init(boxSpace, maxDepthID.value_or(defaultMaxDepth), maxElementNoInNode);
     }
 
     // Constructor for any contiguous container with runtime parallel parameter
@@ -223,7 +297,8 @@ namespace OrthoTree
 #ifndef __cpp_lib_execution
       static_assert(!std::is_same_v<TExecMode, ExecutionTags::Parallel>, "Parallel creation is based on execution policies. __cpp_lib_execution is required.");
 #endif
-      TOrthoTreeCore::Create(m_tree, m_entities, maxDepthID, std::move(boxSpace), maxElementNoInNode, execMode);
+      bool const isAllCreated = TOrthoTreeCore::Create(m_tree, m_entities, maxDepthID, boxSpace, maxElementNoInNode, execMode);
+      FinalizeCreateWithBoxSpace(isAllCreated, maxDepthID, std::move(boxSpace), maxElementNoInNode, execMode);
     }
 
     // Constructor for any copyable container with runtime parallel parameter
@@ -240,7 +315,8 @@ namespace OrthoTree
 #ifndef __cpp_lib_execution
       static_assert(!std::is_same_v<TExecMode, ExecutionTags::Parallel>, "Parallel creation is based on execution policies. __cpp_lib_execution is required.");
 #endif
-      TOrthoTreeCore::Create(m_tree, m_entities, maxDepthID, std::move(boxSpace), maxElementNoInNode, execMode);
+      bool const isAllCreated = TOrthoTreeCore::Create(m_tree, m_entities, maxDepthID, boxSpace, maxElementNoInNode, execMode);
+      FinalizeCreateWithBoxSpace(isAllCreated, maxDepthID, std::move(boxSpace), maxElementNoInNode, execMode);
     }
 
     // Constructor for any movable container with runtime parallel parameter
@@ -257,7 +333,8 @@ namespace OrthoTree
 #ifndef __cpp_lib_execution
       static_assert(!std::is_same_v<TExecMode, ExecutionTags::Parallel>, "Parallel creation is based on execution policies. __cpp_lib_execution is required.");
 #endif
-      TOrthoTreeCore::Create(m_tree, m_entities, maxDepthID, std::move(boxSpace), maxElementNoInNode, execMode);
+      bool const isAllCreated = TOrthoTreeCore::Create(m_tree, m_entities, maxDepthID, boxSpace, maxElementNoInNode, execMode);
+      FinalizeCreateWithBoxSpace(isAllCreated, maxDepthID, std::move(boxSpace), maxElementNoInNode, execMode);
     }
 
     // Constructor for any contiguous container with compile-time parallel parameter
@@ -275,7 +352,8 @@ namespace OrthoTree
 #else
       static_assert(!std::is_same_v<TExecMode, ExecutionTags::Parallel>, "Parallel creation is based on execution policies. __cpp_lib_execution is required.");
 #endif
-      TOrthoTreeCore::Create(m_tree, m_entities, maxDepthID, std::move(boxSpace), maxElementNoInNode, execMode);
+      bool const isAllCreated = TOrthoTreeCore::Create(m_tree, m_entities, maxDepthID, boxSpace, maxElementNoInNode, execMode);
+      FinalizeCreateWithBoxSpace(isAllCreated, maxDepthID, std::move(boxSpace), maxElementNoInNode, execMode);
     }
 
     // Constructor for any copyable container compile-time parallel parameter
@@ -293,7 +371,8 @@ namespace OrthoTree
 #else
       static_assert(!std::is_same_v<TExecMode, ExecutionTags::Parallel>, "Parallel creation is based on execution policies. __cpp_lib_execution is required.");
 #endif
-      TOrthoTreeCore::Create(m_tree, m_entities, maxDepthID, std::move(boxSpace), maxElementNoInNode, execMode);
+      bool const isAllCreated = TOrthoTreeCore::Create(m_tree, m_entities, maxDepthID, boxSpace, maxElementNoInNode, execMode);
+      FinalizeCreateWithBoxSpace(isAllCreated, maxDepthID, std::move(boxSpace), maxElementNoInNode, execMode);
     }
 
     // Constructor for any movable container with compile-time parallel parameter
@@ -311,7 +390,8 @@ namespace OrthoTree
 #else
       static_assert(!std::is_same_v<TExecMode, ExecutionTags::Parallel>, "Parallel creation is based on execution policies. __cpp_lib_execution is required.");
 #endif
-      TOrthoTreeCore::Create(m_tree, m_entities, maxDepthID, std::move(boxSpace), maxElementNoInNode, execMode);
+      bool const isAllCreated = TOrthoTreeCore::Create(m_tree, m_entities, maxDepthID, boxSpace, maxElementNoInNode, execMode);
+      FinalizeCreateWithBoxSpace(isAllCreated, maxDepthID, std::move(boxSpace), maxElementNoInNode, execMode);
     }
 
     template<typename TExecMode = SeqExec>
@@ -324,8 +404,9 @@ namespace OrthoTree
       requires(EA::ENTITY_ID_STRATEGY != EntityIdStrategy::EntityKeyed && detail::HasCreateWithBoxSpaceV<TOrthoTreeCore>)
     {
       auto otc = OrthoTreeManaged();
-      otc.m_entities = std::vector(entities.begin(), entities.end());
-      TOrthoTreeCore::Create(otc.m_tree, otc.m_entities, maxDepthID, std::move(boxSpace), maxElementNoInNode, execMode);
+      otc.m_entities = EntityContainer(entities.begin(), entities.end());
+      bool const isAllCreated = TOrthoTreeCore::Create(otc.m_tree, otc.m_entities, maxDepthID, boxSpace, maxElementNoInNode, execMode);
+      otc.FinalizeCreateWithBoxSpace(isAllCreated, maxDepthID, std::move(boxSpace), maxElementNoInNode, execMode);
       return otc;
     }
 
@@ -340,7 +421,8 @@ namespace OrthoTree
     {
       auto otc = OrthoTreeManaged();
       otc.m_entities = entities;
-      TOrthoTreeCore::Create(otc.m_tree, otc.m_entities, maxDepthID, std::move(boxSpace), maxElementNoInNode, execMode);
+      bool const isAllCreated = TOrthoTreeCore::Create(otc.m_tree, otc.m_entities, maxDepthID, boxSpace, maxElementNoInNode, execMode);
+      otc.FinalizeCreateWithBoxSpace(isAllCreated, maxDepthID, std::move(boxSpace), maxElementNoInNode, execMode);
       return otc;
     }
 
@@ -355,7 +437,8 @@ namespace OrthoTree
     {
       auto otc = OrthoTreeManaged();
       otc.m_entities = std::move(entities);
-      TOrthoTreeCore::Create(otc.m_tree, otc.m_entities, maxDepthID, std::move(boxSpace), maxElementNoInNode, execMode);
+      bool const isAllCreated = TOrthoTreeCore::Create(otc.m_tree, otc.m_entities, maxDepthID, boxSpace, maxElementNoInNode, execMode);
+      otc.FinalizeCreateWithBoxSpace(isAllCreated, maxDepthID, std::move(boxSpace), maxElementNoInNode, execMode);
       return otc;
     }
 
@@ -371,14 +454,21 @@ namespace OrthoTree
     }
 
     // Get entity by ID
-    constexpr Entity const& Get(EntityID entityID) const noexcept { return EA::GetEntity(m_entities, entityID); }
+    constexpr decltype(auto) Get(EntityID entityID) const noexcept { return EA::GetEntity(m_entities, entityID); }
 
     // Add entity with tree rebalancing
     template<typename TEntity = Entity>
     constexpr std::optional<EntityID> Add(TEntity&& newEntity, InsertionMode insertionMode = InsertionMode::Balanced) noexcept
       requires(std::is_convertible_v<TEntity, Entity>)
     {
-      auto const newEntityID = EA::Insert(m_entities, std::forward<decltype(newEntity)>(newEntity));
+      if constexpr (EA::ENTITY_ID_STRATEGY == EntityIdStrategy::EntityKeyed)
+      {
+        auto const entityID = GetEntityIDForCandidate(newEntity);
+        if (EA::Contains(m_entities, entityID))
+          return std::nullopt;
+      }
+
+      auto const newEntityID = EA::Insert(m_entities, std::forward<TEntity>(newEntity));
       bool isInserted = false;
       switch (insertionMode)
       {
@@ -402,15 +492,37 @@ namespace OrthoTree
     template<typename TEntity = Entity>
     constexpr std::optional<EntityID> AddUnique(
       TEntity&& newEntity, TFloatScalar tolerance = GA::BASE_TOLERANCE, InsertionMode insertionMode = InsertionMode::Balanced) noexcept
+      requires(std::is_convertible_v<TEntity, Entity>)
     {
-      auto const newEntityID = EA::Insert(m_entities, std::forward<decltype(newEntity)>(newEntity));
-      if (!m_tree.InsertUnique(newEntityID, EA::GetGeometry(m_entities, newEntityID), m_entities, tolerance, insertionMode))
+      if constexpr (std::same_as<std::remove_cvref_t<TEntity>, Entity>)
       {
-        EA::Erase(m_entities, newEntityID);
-        return std::nullopt;
-      }
+        if constexpr (EA::ENTITY_ID_STRATEGY == EntityIdStrategy::EntityKeyed)
+        {
+          auto const entityID = EA::GetEntityID(m_entities, newEntity);
+          if (EA::Contains(m_entities, entityID))
+            return std::nullopt;
+        }
 
-      return newEntityID;
+        if (m_tree.Contains(EA::GetGeometry(newEntity), m_entities, tolerance))
+          return std::nullopt;
+
+        return Add(std::forward<TEntity>(newEntity), insertionMode);
+      }
+      else
+      {
+        if constexpr (EA::ENTITY_ID_STRATEGY == EntityIdStrategy::EntityKeyed)
+        {
+          auto const entityID = GetEntityIDForCandidate(newEntity);
+          if (EA::Contains(m_entities, entityID))
+            return std::nullopt;
+        }
+
+        Entity convertedEntity(std::forward<TEntity>(newEntity));
+        if (m_tree.Contains(EA::GetGeometry(convertedEntity), m_entities, tolerance))
+          return std::nullopt;
+
+        return Add(std::move(convertedEntity), insertionMode);
+      }
     }
 
     // Add multiple entities (Bulk Insertion)
@@ -426,32 +538,69 @@ namespace OrthoTree
       if (newEntities.empty())
         return true;
 
-      auto failedEntities = std::unordered_set<EntityID>{};
-      auto const isAllEntitiesInserted = m_tree.Insert(newEntities, m_entities, execMode, &failedEntities);
-      if constexpr (EA::ENTITY_ID_STRATEGY != EntityIdStrategy::EntityKeyed)
+      if constexpr (EA::ENTITY_ID_STRATEGY == EntityIdStrategy::EntityKeyed)
       {
-        // For non-keyed entities, we MUST insert everything to keep indices sync with tree IDs
-        if (!isAllEntitiesInserted)
-          return false;
-      }
+        using EntityGeometry = typename EA::Geometry;
+        auto seenIDs = std::unordered_set<EntityID, typename EA::Hash>{};
+        auto uniqueTreeInputs = std::vector<std::pair<EntityID, EntityGeometry>>{};
+        uniqueTreeInputs.reserve(newEntities.size());
 
-      // Now add to the physical container
-      if constexpr (requires { m_entities.reserve(0); })
-        m_entities.reserve(m_entities.size() + newEntities.size());
-
-      for (auto&& entity : newEntities)
-      {
-        if constexpr (EA::ENTITY_ID_STRATEGY == EntityIdStrategy::EntityKeyed)
+        bool hasDuplicateKey = false;
+        for (auto const& entity : newEntities)
         {
-          bool isFailed = std::erase(failedEntities, EA::GetEntityID(entity));
-          if (isFailed)
+          auto const id = GetEntityIDForCandidate(entity);
+          if (EA::Contains(m_entities, id) || !seenIDs.insert(id).second)
+          {
+            hasDuplicateKey = true;
             continue;
+          }
+          uniqueTreeInputs.emplace_back(id, EA::GetGeometry(entity));
         }
 
-        EA::Insert(m_entities, std::forward<decltype(entity)>(entity));
-      }
+        if (uniqueTreeInputs.empty())
+          return !hasDuplicateKey;
 
-      return isAllEntitiesInserted;
+        auto failedEntities = std::unordered_set<EntityID, typename EA::Hash>{};
+        auto const isAllEntitiesInserted = m_tree.Insert(uniqueTreeInputs, m_entities, execMode, &failedEntities);
+
+        if constexpr (requires { m_entities.reserve(0); })
+          m_entities.reserve(m_entities.size() + uniqueTreeInputs.size() - failedEntities.size());
+
+        auto insertedInBatch = std::unordered_set<EntityID, typename EA::Hash>{};
+        for (auto&& entity : newEntities)
+        {
+          auto const id = GetEntityIDForCandidate(entity);
+          if (EA::Contains(m_entities, id) || failedEntities.contains(id) || !insertedInBatch.insert(id).second)
+            continue;
+
+          if constexpr (!std::is_lvalue_reference_v<TEntityRange> && !std::ranges::view<std::remove_cvref_t<TEntityRange>>)
+            EA::Insert(m_entities, std::move(entity));
+          else
+            EA::Insert(m_entities, entity);
+        }
+
+        return isAllEntitiesInserted && !hasDuplicateKey;
+      }
+      else
+      {
+        auto failedEntities = std::unordered_set<EntityID, typename EA::Hash>{};
+        auto const isAllEntitiesInserted = m_tree.Insert(newEntities, m_entities, execMode, &failedEntities);
+        if (!isAllEntitiesInserted)
+          return false;
+
+        if constexpr (requires { m_entities.reserve(0); })
+          m_entities.reserve(m_entities.size() + newEntities.size());
+
+        for (auto&& entity : newEntities)
+        {
+          if constexpr (!std::is_lvalue_reference_v<TEntityRange> && !std::ranges::view<std::remove_cvref_t<TEntityRange>>)
+            EA::Insert(m_entities, std::move(entity));
+          else
+            EA::Insert(m_entities, entity);
+        }
+
+        return true;
+      }
     }
 
     // Replace entity to the changedEntity
@@ -459,6 +608,9 @@ namespace OrthoTree
     constexpr bool Update(EntityID entityID, TEntity&& changedEntity, InsertionMode insertionMode = InsertionMode::Balanced) noexcept
       requires(EA::ENTITY_ID_STRATEGY != EntityIdStrategy::EntityKeyed && std::is_convertible_v<TEntity, Entity>)
     {
+      if (!EA::Contains(m_entities, entityID))
+        return false;
+
       auto oldEntity = EA::Exchange(m_entities, entityID, std::forward<decltype(changedEntity)>(changedEntity));
       bool isInserted = false;
       switch (insertionMode)
@@ -470,7 +622,11 @@ namespace OrthoTree
       case InsertionMode::ExistingLeaf:
       case InsertionMode::LowestLeaf:
         isInserted = m_tree.Update(entityID, EA::GetGeometry(oldEntity), EA::GetGeometry(m_entities, entityID), insertionMode);
+        break;
       }
+
+      if (!isInserted)
+        EA::Exchange(m_entities, entityID, std::move(oldEntity));
 
       return isInserted;
     }
@@ -478,10 +634,13 @@ namespace OrthoTree
     // Replace entity to the changedEntity
     template<typename TEntity = Entity>
     constexpr bool Update(TEntity&& changedEntity, InsertionMode insertionMode = InsertionMode::Balanced) noexcept
-      requires(EA::ENTITY_ID_STRATEGY == EntityIdStrategy::EntityKeyed)
+      requires(EA::ENTITY_ID_STRATEGY == EntityIdStrategy::EntityKeyed && std::is_convertible_v<TEntity, Entity>)
     {
-      auto const entityID = EA::GetEntityID(changedEntity);
-      auto oldEntity = EA::Exchange(m_entities, entityID, std::forward<decltype(changedEntity)>(changedEntity));
+      auto const entityID = GetEntityIDForCandidate(changedEntity);
+      if (!EA::Contains(m_entities, entityID))
+        return false;
+
+      auto oldEntity = EA::Exchange(m_entities, entityID, std::forward<TEntity>(changedEntity));
 
       bool isInserted = false;
       switch (insertionMode)
@@ -493,9 +652,11 @@ namespace OrthoTree
       case InsertionMode::ExistingLeaf:
       case InsertionMode::LowestLeaf:
         isInserted = m_tree.Update(entityID, EA::GetGeometry(oldEntity), EA::GetGeometry(m_entities, entityID), insertionMode);
+        break;
       }
 
-      // failed core update: the original element is not in the tree anymore, therefore restoration would cause data inconsistency between the tree and m_entities.
+      if (!isInserted)
+        EA::Exchange(m_entities, entityID, std::move(oldEntity));
 
       return isInserted;
     }
@@ -506,7 +667,13 @@ namespace OrthoTree
       if (!EA::Contains(m_entities, entityID))
         return false;
 
-      if (!m_tree.Erase(entityID, EA::GetGeometry(m_entities, entityID)))
+      bool const isErased = [&]() noexcept {
+        if constexpr (CONFIG::USE_REVERSE_MAPPING)
+          return m_tree.Erase(entityID);
+        else
+          return m_tree.Erase(entityID, EA::GetGeometry(m_entities, entityID));
+      }();
+      if (!isErased)
         return false;
 
       EA::Erase(m_entities, entityID);
@@ -516,14 +683,20 @@ namespace OrthoTree
     // Clear the tree: remove all node and entity.
     void Clear() noexcept
     {
-      m_tree.Clear();
+      if constexpr (requires { m_tree.Clear(); })
+        m_tree.Clear();
+      else
+        m_tree = TOrthoTreeCore{};
       EA::Clear(m_entities);
     }
 
     // Reset the tree: Same as clear but also reset the handled domain
     void Reset() noexcept
     {
-      m_tree.Reset();
+      if constexpr (requires { m_tree.Reset(); })
+        m_tree.Reset();
+      else
+        m_tree = TOrthoTreeCore{};
       EA::Clear(m_entities);
     }
 
@@ -533,7 +706,7 @@ namespace OrthoTree
       m_tree.Move(moveVector, execMode);
 
       ORTHOTREE_EXEC_POL_DEF(ep); // GCC 11.3
-      std::for_each(ORTHOTREE_EXEC_POL_ADD(ep) m_entities.begin(), m_entities.end(), [&moveVector](EA::Entity& entity) {
+      std::for_each(ORTHOTREE_EXEC_POL_ADD(ep) m_entities.begin(), m_entities.end(), [&moveVector](auto& entity) {
         if constexpr (EA::GEOMETRY_TYPE == GeometryType::Point)
         {
           EA::SetGeometry(entity, GA::Add(EA::GetGeometry(entity), moveVector));
@@ -650,7 +823,7 @@ namespace OrthoTree
 
     static constexpr QueryCondition ByWithin(TBox const& range) noexcept { return TOrthoTreeCore::ByWithin(range); }
     static constexpr QueryCondition ByOverlaps(TBox const& range) noexcept { return TOrthoTreeCore::ByOverlaps(range); }
-    static constexpr QueryCondition ByInFrustum(std::vector<std::pair<TPlane, bool>> boundaryPlanes) noexcept
+    static QueryCondition ByInFrustum(std::vector<std::pair<TPlane, bool>> boundaryPlanes) noexcept
     {
       return TOrthoTreeCore::ByInFrustum(std::move(boundaryPlanes));
     }
@@ -658,8 +831,12 @@ namespace OrthoTree
     {
       return TOrthoTreeCore::ByIntersecting(plane, tolerance);
     }
-    static constexpr QueryCondition BySatisfies(EntityIDCondition condition) noexcept { return TOrthoTreeCore::BySatisfies(std::move(condition)); }
-    static constexpr QueryCondition BySatisfies(EntityCondition condition) noexcept { return TOrthoTreeCore::BySatisfies(std::move(condition)); }
+    template<typename TPredicate>
+      requires requires(TPredicate&& pred) { TOrthoTreeCore::BySatisfies(std::forward<TPredicate>(pred)); }
+    static QueryCondition BySatisfies(TPredicate&& condition) noexcept
+    {
+      return TOrthoTreeCore::BySatisfies(std::forward<TPredicate>(condition));
+    }
 
     // Complex query with multiple conditions. The conditions are combined with logical AND by default, but can be switched to OR by template parameter.
     // See the By* functions and the `FrustumCondition`/ `RangeCondition` / `PlaneIntersectionCondition`/ `EntityIDCondition`/ `EntityCondition` for the accepted condition signatures.

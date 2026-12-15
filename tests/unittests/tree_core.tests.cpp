@@ -1036,3 +1036,152 @@ namespace DynamicHashCoreRegressionTests
     EXPECT_DOUBLE_EQ(4.0, container.at(index_t(42))[0]);
   }
 } // namespace DynamicHashCoreRegressionTests
+
+namespace ManagedRegressionTests
+{
+  struct StrictPointConfig : PointConfiguration<>
+  {
+    static constexpr bool ALLOW_OUT_OF_SPACE_INSERTION = false;
+  };
+
+  TEST(ManagedRegressionTests, EntityKeyed_Add_AddUnique_BulkAdd_Update_Rollback)
+  {
+    using KeyedPointCore = OrthoTreeBase<PointEntityMapAdapter<Point3D>, GeneralGeometryAdapterND<3, BaseGeometryType>, StrictPointConfig>;
+    using KeyedPointM = OrthoTreeManaged<KeyedPointCore>;
+
+    std::unordered_map<index_t, Point3D> initPts = {
+      { 1, { 1.0, 1.0, 1.0 } },
+      { 2, { 2.0, 2.0, 2.0 } },
+    };
+    KeyedPointM tree(std::move(initPts), 3, BoundingBox3D{ { 0.0, 0.0, 0.0 }, { 10.0, 10.0, 10.0 } }, 2);
+
+    // Duplicate key rejected without overwriting existing point
+    EXPECT_FALSE(tree.Add(std::make_pair(index_t(1), Point3D{ 9.0, 9.0, 9.0 })).has_value());
+    EXPECT_DOUBLE_EQ(1.0, tree.Get(1).second[0]);
+
+    // Out-of-space single Add rolls back m_entities
+    EXPECT_FALSE(tree.Add(std::make_pair(index_t(3), Point3D{ 50.0, 50.0, 50.0 })).has_value());
+    EXPECT_EQ(size_t(2), tree.GetData().size());
+
+    // AddUnique checks key and geometry tolerance
+    EXPECT_FALSE(tree.AddUnique(std::make_pair(index_t(2), Point3D{ 8.0, 8.0, 8.0 })).has_value());
+    EXPECT_FALSE(tree.AddUnique(std::make_pair(index_t(4), Point3D{ 1.005, 1.0, 1.0 }), 0.01).has_value());
+    auto const addedUnique = tree.AddUnique(std::make_pair(index_t(4), Point3D{ 4.0, 4.0, 4.0 }), 0.01);
+    ASSERT_TRUE(addedUnique.has_value());
+    EXPECT_EQ(index_t(4), *addedUnique);
+
+    // Bulk Add rejects duplicate keys and out-of-space items while keeping valid ones in sync
+    std::vector<std::pair<index_t, Point3D>> batch = {
+      {  1,   { 6.0, 6.0, 6.0 } }, // duplicate key (existing)
+      {  5,   { 5.0, 5.0, 5.0 } }, // valid
+      {  5,   { 7.0, 7.0, 7.0 } }, // duplicate key (within batch)
+      {  6, { 99.0, 1.0, 1.0 } }, // out-of-space
+    };
+    EXPECT_FALSE(tree.Add(batch));
+    EXPECT_TRUE(tree.GetData().contains(5));
+    EXPECT_TRUE(tree.GetCore().Contains(index_t(5), tree.GetData()));
+    EXPECT_FALSE(tree.GetData().contains(6));
+    EXPECT_DOUBLE_EQ(5.0, tree.Get(5).second[0]);
+
+    // Update: missing key fails, out-of-space fails and rolls back oldEntity
+    EXPECT_FALSE(tree.Update(std::make_pair(index_t(999), Point3D{ 3.0, 3.0, 3.0 })));
+    EXPECT_FALSE(tree.Update(std::make_pair(index_t(5), Point3D{ 99.0, 1.0, 1.0 })));
+    EXPECT_DOUBLE_EQ(5.0, tree.Get(5).second[0]);
+    EXPECT_TRUE(tree.GetCore().Contains(index_t(5), tree.GetData()));
+  }
+
+  TEST(ManagedRegressionTests, CreateWithBoxSpace_OutOfSpace_SyncsContiguousAndKeyed)
+  {
+    using StrictPointCore = OrthoTreeBase<PointEntitySpanAdapter<Point3D>, GeneralGeometryAdapterND<3, BaseGeometryType>, StrictPointConfig>;
+    using StrictPointM = OrthoTreeManaged<StrictPointCore>;
+
+    std::vector<Point3D> pts = {
+      { 1.0, 1.0, 1.0 },
+      { 50.0, 50.0, 50.0 },
+      { 2.0, 2.0, 2.0 },
+    };
+    StrictPointM managed(pts, 3, BoundingBox3D{ { 0.0, 0.0, 0.0 }, { 10.0, 10.0, 10.0 } }, 2);
+    EXPECT_EQ(size_t(2), managed.GetData().size());
+    EXPECT_EQ(size_t(2), managed.GetCore().GetEntitiesBreadthFirst().size());
+    EXPECT_TRUE((AreContainersItemsEqual(
+      managed.RangeSearch(BoundingBox3D{ { 0.0, 0.0, 0.0 }, { 10.0, 10.0, 10.0 } }),
+      std::vector<EntityID>{ 0, 1 })));
+
+    using StrictKeyedCore = OrthoTreeBase<PointEntityMapAdapter<Point3D>, GeneralGeometryAdapterND<3, BaseGeometryType>, StrictPointConfig>;
+    using StrictKeyedM = OrthoTreeManaged<StrictKeyedCore>;
+
+    std::unordered_map<index_t, Point3D> keyed = {
+      { 10, { 1.0, 1.0, 1.0 } },
+      { 20, { 50.0, 50.0, 50.0 } },
+      { 30, { 2.0, 2.0, 2.0 } },
+    };
+    StrictKeyedM managedKeyed(std::move(keyed), 3, BoundingBox3D{ { 0.0, 0.0, 0.0 }, { 10.0, 10.0, 10.0 } }, 2);
+    EXPECT_EQ(size_t(2), managedKeyed.GetData().size());
+    EXPECT_FALSE(managedKeyed.GetData().contains(20));
+    EXPECT_TRUE(managedKeyed.GetData().contains(10));
+    EXPECT_TRUE(managedKeyed.GetData().contains(30));
+  }
+
+  TEST(ManagedRegressionTests, StaticBVHManaged_GetAndClear)
+  {
+    std::vector<Point3D> pts = {
+      { 0.0, 0.0, 0.0 },
+      { 1.0, 1.0, 1.0 },
+      { 2.0, 2.0, 2.0 },
+    };
+    StaticBVHPoint3DM bvh(pts, 1);
+
+    auto const& p1 = bvh.Get(1);
+    EXPECT_DOUBLE_EQ(1.0, p1[0]);
+
+    bvh.Clear();
+    EXPECT_TRUE(bvh.GetData().empty());
+    EXPECT_EQ(size_t(0), bvh.GetCore().GetNodeCount());
+  }
+
+  TEST(ManagedRegressionTests, HighDim16D_ManagedMove)
+  {
+    constexpr dim_t DIM = 16;
+    using Point16 = PointND<DIM>;
+    using Box16 = BoundingBoxND<DIM>;
+    using Tree16M = OrthoTreeManaged<OrthoTreePointND<DIM>>;
+
+    std::vector<Point16> pts(2);
+    pts[0].fill(1.0);
+    pts[1].fill(2.0);
+    Box16 domain{};
+    domain.Max.fill(10.0);
+
+    Tree16M managed(pts, 3, domain, 1);
+    Point16 delta{};
+    delta.fill(3.0);
+    managed.Move(delta);
+    EXPECT_DOUBLE_EQ(4.0, managed.Get(0)[0]);
+    EXPECT_DOUBLE_EQ(5.0, managed.Get(1)[0]);
+
+    Box16 searchBox{};
+    searchBox.Min.fill(3.5);
+    searchBox.Max.fill(4.5);
+    EXPECT_EQ((std::vector<EntityID>{ 0 }), managed.RangeSearch(searchBox));
+  }
+
+  TEST(ManagedRegressionTests, Aliases_CompileAndInstantiate)
+  {
+    DualtreePointMap dualMap;
+    EXPECT_EQ(size_t(0), dualMap.GetNodeCount());
+
+    HexatreePointM hexaPtM;
+    EXPECT_TRUE(hexaPtM.GetData().empty());
+
+    StaticHexatreeBoxM staticHexaBoxM;
+    EXPECT_TRUE(staticHexaBoxM.GetData().empty());
+
+    QuadtreeBoxUDMap<BoxEntityMapAdapter<BoundingBox2D>> udMap;
+    StaticQuadtreeBoxUDMap<BoxEntityMapAdapter<BoundingBox2D>> staticUdMap;
+    EXPECT_EQ(size_t(0), udMap.GetNodeCount());
+    EXPECT_EQ(size_t(0), staticUdMap.GetNodeCount());
+
+    StaticBVHPointManagedND<3, double, true> bvhM;
+    EXPECT_TRUE(bvhM.GetData().empty());
+  }
+} // namespace ManagedRegressionTests

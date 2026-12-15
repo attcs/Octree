@@ -301,10 +301,10 @@ namespace OrthoTree::detail
   }
 
 
-  template<typename T>
-  constexpr index_t getID(std::span<T const> const& container, T const& value) noexcept
+  template<typename T, std::size_t Extent>
+  constexpr index_t getID(std::span<T, Extent> const& container, std::type_identity_t<T> const& value) noexcept
   {
-    return index_t(std::distance(container.data(), &value));
+    return index_t(std::distance<T const*>(container.data(), &value));
   }
 
   template<typename TContainer>

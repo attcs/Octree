@@ -108,7 +108,12 @@ namespace OrthoTree::detail
     {
       auto gridID = m_grid.GetPointGridID(point);
       if (gridID[0] == INVALID_GRIDID) [[unlikely]]
-        return {};
+      {
+        if constexpr (ALLOW_OUT_OF_SPACE_INSERTION)
+          return SI::GetRootKey();
+        else
+          return SI::GetNoneKey();
+      }
 
       return SI::GetNodeID(SI::Encode(gridID), m_maxDepthID);
     }

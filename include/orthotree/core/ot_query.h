@@ -133,14 +133,13 @@ namespace OrthoTree
       EA::Geometry const& entityGeometry,
       EntityContainerView entities,
       TFloatScalar tolerance = GA::BASE_TOLERANCE,
-      InsertionMode insertionMode = InsertionMode::Balanced)
+      InsertionMode insertionMode = InsertionMode::Balanced) noexcept
       requires(EA::ENTITY_ID_STRATEGY != EntityIdStrategy::EntityKeyed)
     {
-      auto const nearestEntityList = GetNearestNeighbors(entityGeometry, 1, 0.0, entities, tolerance);
-      if (!nearestEntityList.empty())
+      if (Core::Contains(entityGeometry, entities, tolerance))
         return false;
 
-      auto const entityID = EntityID(entities.size());
+      auto const entityID = EntityID(EA::GetEntityCount(entities));
       return insertionMode == InsertionMode::Balanced ? Core::Insert(entityID, entityGeometry, entities)
                                                       : Core::InsertIntoLeaf(entityID, entityGeometry, insertionMode);
     }
@@ -151,14 +150,14 @@ namespace OrthoTree
       EA::Geometry const& entityGeometry,
       EntityContainerView entities,
       TFloatScalar tolerance = GA::BASE_TOLERANCE,
-      bool doInsertToLeaf = false)
+      InsertionMode insertionMode = InsertionMode::Balanced) noexcept
       requires(EA::ENTITY_ID_STRATEGY == EntityIdStrategy::EntityKeyed)
     {
-      auto const nearestEntityList = GetNearestNeighbors(entityGeometry, 1, 0.0, entities, tolerance);
-      if (!nearestEntityList.empty())
+      if (Core::Contains(entityGeometry, entities, tolerance))
         return false;
 
-      return doInsertToLeaf ? Core::InsertIntoLeaf(entityID, entityGeometry, true) : Core::Insert(entityID, entityGeometry, entities);
+      return insertionMode == InsertionMode::Balanced ? Core::Insert(entityID, entityGeometry, entities)
+                                                      : Core::InsertIntoLeaf(entityID, entityGeometry, insertionMode);
     }
 
 
@@ -179,6 +178,9 @@ namespace OrthoTree
     // Visit nodes in breadth first order
     constexpr void TraverseNodesBreadthFirst(auto&& procedure, NodeValue rootNodeValue) const noexcept
     {
+      if (Core::GetNodeCount() == 0)
+        return;
+
       auto queue = std::queue<NodeValue>();
       queue.push(rootNodeValue);
       while (!queue.empty())
@@ -203,6 +205,9 @@ namespace OrthoTree
     // Visit nodes in depth first order
     constexpr void TraverseNodesDepthFirst(auto&& procedure, NodeValue pRootValue) const noexcept
     {
+      if (Core::GetNodeCount() == 0)
+        return;
+
       auto nodeStack = std::vector<NodeValue>{};
       nodeStack.reserve(64);
       nodeStack.push_back(pRootValue);
@@ -231,6 +236,9 @@ namespace OrthoTree
     // Visit nodes in priority order
     constexpr void TraverseNodesByPriority(auto&& procedure, auto&& priorityCalculator, NodeValue rootNodeValue) const noexcept
     {
+      if (Core::GetNodeCount() == 0)
+        return;
+
       using TPriorityResult = std::invoke_result_t<decltype(priorityCalculator), NodeValue>;
       using TPriority = typename detail::IsStdOptional<TPriorityResult>::BaseType;
 
@@ -290,18 +298,27 @@ namespace OrthoTree
     // Visit nodes in breadth first order (procedure requires node interface)
     constexpr void TraverseNodesBreadthFirst(auto&& procedure) const noexcept
     {
+      if (Core::GetNodeCount() == 0)
+        return;
+
       TraverseNodesBreadthFirst(std::forward<decltype(procedure)>(procedure), Core::GetRootNodeValue());
     }
 
     // Visit nodes in depth first order (procedure requires node interface)
     constexpr void TraverseNodesDepthFirst(auto&& procedure) const noexcept
     {
+      if (Core::GetNodeCount() == 0)
+        return;
+
       TraverseNodesDepthFirst(std::forward<decltype(procedure)>(procedure), Core::GetRootNodeValue());
     }
 
     // Visit nodes in priority order (procedure and priorityCalculator require node interface)
     constexpr void TraverseNodesByPriority(auto&& procedure, auto&& priorityCalculator) const noexcept
     {
+      if (Core::GetNodeCount() == 0)
+        return;
+
       TraverseNodesByPriority(
         std::forward<decltype(procedure)>(procedure), std::forward<decltype(priorityCalculator)>(priorityCalculator), Core::GetRootNodeValue());
     }
@@ -339,6 +356,9 @@ namespace OrthoTree
     std::vector<EntityID> GetEntitiesBreadthFirst(NodeIDCR rootNodeID = Core::GetRootNodeID(), bool shouldSortInsideNodes = false) const noexcept
     {
       auto entityIDs = std::vector<EntityID>();
+      if (Core::GetNodeCount() == 0)
+        return entityIDs;
+
       TraverseNodesBreadthFirst(
         [&, this](auto const nodeValue) {
           auto const& entities = Core::GetNodeEntities(nodeValue);
@@ -371,6 +391,9 @@ namespace OrthoTree
     std::vector<EntityID> GetEntitiesDepthFirst(NodeID parentKey = Core::GetRootNodeID(), bool shouldSortInsideNodes = false) const noexcept
     {
       auto entityIDs = std::vector<EntityID>{};
+      if (Core::GetNodeCount() == 0)
+        return entityIDs;
+
       CollectAllEntitiesInDFSRecursive(Core::GetNodeValue(parentKey), entityIDs, shouldSortInsideNodes);
       return entityIDs;
     }
@@ -423,13 +446,16 @@ namespace OrthoTree
     std::vector<EntityID> PickSearch(
       TVector const& pickPoint, EntityContainerView entities, TFloatScalar tolerance = GA::BASE_TOLERANCE, TTester&& tester = {}) const noexcept
     {
-      auto foundEntitiyIDs = std::vector<EntityID>();
+      auto foundEntityIDs = std::vector<EntityID>();
+      if (Core::GetNodeCount() == 0)
+        return foundEntityIDs;
+
       auto const& pickPointF = detail::ConvertPoint<FloatGA, GA>(pickPoint);
       auto const rootNodeValue = Core::GetRootNodeValue();
       if (!FloatGA::DoesBoxContainPoint(Core::GetNodeMinPoint(rootNodeValue), Core::GetNodeSize(rootNodeValue), pickPointF, tolerance))
-        return foundEntitiyIDs;
+        return foundEntityIDs;
 
-      foundEntitiyIDs.reserve(100);
+      foundEntityIDs.reserve(100);
 
       TraverseNodesDepthFirst([&, this](auto const nodeValue) {
         if (!FloatGA::DoesBoxContainPoint(Core::GetNodeMinPoint(nodeValue), Core::GetNodeSize(nodeValue), pickPointF, tolerance))
@@ -451,7 +477,7 @@ namespace OrthoTree
           ORTHOTREE_UNREACHABLE();
         };
 
-        std::ranges::copy_if(Core::GetNodeEntities(nodeValue), std::back_inserter(foundEntitiyIDs), [&, this](auto const entityID) {
+        std::ranges::copy_if(Core::GetNodeEntities(nodeValue), std::back_inserter(foundEntityIDs), [&, this](auto const entityID) {
           if (!pointTest(entityID))
             return false;
 
@@ -461,7 +487,7 @@ namespace OrthoTree
         return TraverseControl::Continue;
       });
 
-      return foundEntitiyIDs;
+      return foundEntityIDs;
     }
 
   public:
@@ -481,43 +507,19 @@ namespace OrthoTree
       TTester&& tester = {}) const noexcept
     {
       auto foundEntities = std::vector<EntityID>{};
-
-      auto const entityNo = entities.size();
+      if (Core::GetNodeCount() == 0)
+        return foundEntities;
 
       auto const& rangeF = detail::ConvertBox<FloatGA, GA>(range);
-      if constexpr (EA::ENTITY_ID_STRATEGY != EntityIdStrategy::StableIndex)
-      {
-        auto const rootNodeValue = Core::GetRootNodeValue();
-        if (FloatGA::DoesBoxContainBox(rangeF, Core::GetNodeMinPoint(rootNodeValue), Core::GetNodeSize(rootNodeValue), tolerance))
-        {
-          foundEntities.reserve(entityNo);
 
-          if constexpr (EA::ENTITY_ID_STRATEGY == EntityIdStrategy::ContiguousIndex)
-          {
-            foundEntities.resize(entityNo);
-            std::iota(foundEntities.begin(), foundEntities.end(), 0);
-          }
-          else if constexpr (EA::ENTITY_ID_STRATEGY == EntityIdStrategy::EntityKeyed)
-          {
-            std::transform(entities.begin(), entities.end(), std::back_inserter(foundEntities), [&entities](auto const& item) {
-              return EA::GetEntityID(entities, item);
-            });
-          }
-          else
-          {
-            static_assert(false, "Unsupported entity ID strategy!");
-          }
-
-          return foundEntities;
-        }
-      }
-
-      // If the range has zero volume, it could stuck at any node comparison with point/side touch. It is eliminated to work node bounding box independently.
-      const auto rangeVolume = FloatGA::GetBoxVolume(rangeF);
-      if (rangeVolume <= 0.0)
-      {
+      // If the range is degenerate/inverted on any axis, return empty to remain consistent across all node geometries.
+      bool isDegenerateRange = false;
+      detail::static_for<GA::DIMENSION_NO>([&](auto dimensionID) noexcept {
+        if (!(FloatGA::GetBoxMinC(rangeF, dimensionID) < FloatGA::GetBoxMaxC(rangeF, dimensionID)))
+          isDegenerateRange = true;
+      });
+      if (isDegenerateRange)
         return foundEntities;
-      }
 
       auto const boxTest = [&, this](auto const entityID) {
         if constexpr (EA::GEOMETRY_TYPE == GeometryType::Point)
@@ -549,6 +551,9 @@ namespace OrthoTree
 
         if (FloatGA::DoesBoxContainBox(rangeF, nodeMinPoint, nodeSize, tolerance))
         {
+          if (nodeValue == Core::GetRootNodeValue())
+            foundEntities.reserve(EA::GetEntityCount(entities));
+
           TraverseNodesDepthFirst(
             [&, this](auto const childNodeValue) {
               if constexpr (std::is_same_v<TTester, std::monostate>)
@@ -601,7 +606,7 @@ namespace OrthoTree
       }
       else
       {
-        static_assert(false, "Unsupported geometry type for kNN!");
+        static_assert(false, "Unsupported geometry type for PlaneRelation!");
       }
       ORTHOTREE_UNREACHABLE();
     }
@@ -778,7 +783,7 @@ namespace OrthoTree
       std::span<TPlane const> const& boundaryPlanes, EntityContainerView entities, TFloatScalar tolerance = GA::BASE_TOLERANCE, TTester&& tester = {}) const noexcept
     {
       auto results = std::vector<EntityID>{};
-      if (boundaryPlanes.empty())
+      if (boundaryPlanes.empty() || Core::GetNodeCount() == 0)
         return results;
 
       assert(std::all_of(boundaryPlanes.begin(), boundaryPlanes.end(), [](auto const& plane) -> bool {
@@ -801,9 +806,10 @@ namespace OrthoTree
               detail::ConvertPoint<FloatGA, GA>(GA::GetPlaneNormal(plane)) });
       }
 
-      auto const selector = [&, this](auto const nodeValue) -> bool {
+      auto const selector = [&, this](auto const nodeValue) -> PlaneRelation {
         auto const& nodeMinPoint = Core::GetNodeMinPoint(nodeValue);
         auto const& nodeSize = Core::GetNodeSize(nodeValue);
+        bool hasHit = false;
 
         if constexpr (std::is_same_v<FloatGA, GA>)
         {
@@ -817,8 +823,8 @@ namespace OrthoTree
               tolerance);
             switch (relation)
             {
-            case PlaneRelation::Hit: return true;
-            case PlaneRelation::Negative: return false;
+            case PlaneRelation::Hit: hasHit = true; break;
+            case PlaneRelation::Negative: return PlaneRelation::Negative;
             case PlaneRelation::Positive: break;
             }
           }
@@ -830,18 +836,29 @@ namespace OrthoTree
             auto const relation = FloatGA::GetBoxPlaneRelation(nodeMinPoint, nodeSize, plane.origoDistance, plane.normal, tolerance);
             switch (relation)
             {
-            case PlaneRelation::Hit: return true;
-            case PlaneRelation::Negative: return false;
+            case PlaneRelation::Hit: hasHit = true; break;
+            case PlaneRelation::Negative: return PlaneRelation::Negative;
             case PlaneRelation::Positive: break;
             }
           }
         }
-        return true;
+        return hasHit ? PlaneRelation::Hit : PlaneRelation::Positive;
       };
 
       auto const procedure = [&, this](auto const nodeValue) {
-        if (!selector(nodeValue))
+        switch (selector(nodeValue))
+        {
+        case PlaneRelation::Negative: return TraverseControl::SkipChildren;
+        case PlaneRelation::Positive:
+          TraverseNodesDepthFirst(
+            [&, this](auto const childNodeValue) {
+              std::ranges::copy(Core::GetNodeEntities(childNodeValue), std::back_inserter(results));
+              return TraverseControl::Continue;
+            },
+            nodeValue);
           return TraverseControl::SkipChildren;
+        case PlaneRelation::Hit: break;
+        }
 
         for (auto const entityID : Core::GetNodeEntities(nodeValue))
         {
@@ -899,7 +916,7 @@ namespace OrthoTree
 
     static constexpr QueryCondition ByWithin(TBox const& range) noexcept { return RangeCondition{ range, RangeSearchMode::Inside }; }
     static constexpr QueryCondition ByOverlaps(TBox const& range) noexcept { return RangeCondition{ range, RangeSearchMode::Overlap }; }
-    static constexpr QueryCondition ByInFrustum(std::vector<std::pair<TPlane, bool>> boundaryPlanes) noexcept
+    static QueryCondition ByInFrustum(std::vector<std::pair<TPlane, bool>> boundaryPlanes) noexcept
     {
       return FrustumCondition{ std::move(boundaryPlanes) };
     }
@@ -907,14 +924,69 @@ namespace OrthoTree
     {
       return PlaneIntersectionCondition{ plane, tolerance };
     }
-    static constexpr QueryCondition BySatisfies(EntityIDCondition condition) noexcept { return condition; }
-    static constexpr QueryCondition BySatisfies(EntityCondition condition) noexcept { return condition; }
+    template<typename TPredicate>
+      requires(std::is_invocable_r_v<bool, TPredicate, EntityID> || std::is_invocable_r_v<bool, TPredicate, typename EA::Entity const&>)
+    static QueryCondition BySatisfies(TPredicate&& condition) noexcept
+    {
+      if constexpr (std::is_invocable_r_v<bool, TPredicate, EntityID>)
+        return EntityIDCondition(std::forward<TPredicate>(condition));
+      else
+        return EntityCondition(std::forward<TPredicate>(condition));
+    }
 
     // Complex query with multiple conditions. The conditions are combined with logical AND by default, but can be switched to OR by template parameter.
     template<LogicalOperator OP = LogicalOperator::And>
-    constexpr std::vector<EntityID> Query(auto const& conditions, EntityContainerView entities, TFloatScalar tolerance = GA::BASE_TOLERANCE) const noexcept
+    std::vector<EntityID> Query(auto const& conditions, EntityContainerView entities, TFloatScalar tolerance = GA::BASE_TOLERANCE) const noexcept
     {
       auto results = std::vector<EntityID>{};
+      if (Core::GetNodeCount() == 0)
+        return results;
+
+      struct ConvertedPlane
+      {
+        TFloatScalar origoDistance;
+        NodeVector normal;
+      };
+      struct ConvertedRange
+      {
+        NodeVector minPoint;
+        NodeVector size;
+      };
+      using ConvertedCondition = std::variant<std::vector<ConvertedPlane>, ConvertedRange, ConvertedPlane, std::monostate>;
+
+      auto convertedConditions = std::vector<ConvertedCondition>{};
+      if constexpr (std::ranges::sized_range<decltype(conditions)>)
+        convertedConditions.reserve(std::ranges::size(conditions));
+      for (auto const& condition : conditions)
+      {
+        detail::VisitVariant(
+          condition,
+          [&](FrustumCondition const& frustumCondition) {
+            std::vector<ConvertedPlane> planes;
+            planes.reserve(frustumCondition.boundaryPlanes.size());
+            for (auto const& [plane, isCrossingAllowed] : frustumCondition.boundaryPlanes)
+            {
+              (void)isCrossingAllowed;
+              planes.push_back(
+                ConvertedPlane{
+                  static_cast<TFloatScalar>(GA::GetPlaneOrigoDistance(plane)),
+                  detail::ConvertPoint<FloatGA, GA>(GA::GetPlaneNormal(plane)) });
+            }
+            convertedConditions.emplace_back(std::move(planes));
+          },
+          [&](RangeCondition const& rangeCondition) {
+            auto const& rangeF = detail::ConvertBox<FloatGA, GA>(rangeCondition.range);
+            convertedConditions.emplace_back(ConvertedRange{ FloatGA::GetBoxMinPoint(rangeF), FloatGA::GetBoxSize(rangeF) });
+          },
+          [&](PlaneIntersectionCondition const& planeCondition) {
+            convertedConditions.emplace_back(
+              ConvertedPlane{
+                static_cast<TFloatScalar>(GA::GetPlaneOrigoDistance(planeCondition.plane)),
+                detail::ConvertPoint<FloatGA, GA>(GA::GetPlaneNormal(planeCondition.plane)) });
+          },
+          [&](EntityIDCondition const&) { convertedConditions.emplace_back(std::monostate{}); },
+          [&](EntityCondition const&) { convertedConditions.emplace_back(std::monostate{}); });
+      }
 
       TraverseNodesDepthFirst([&, this](auto const nodeValue) {
         // Node selection
@@ -923,19 +995,17 @@ namespace OrthoTree
         auto const& nodeSize = Core::GetNodeSize(nodeValue);
 
         bool isNodePassed = false;
+        std::size_t condIdx = 0;
         for (auto const& condition : conditions)
         {
+          auto const& converted = convertedConditions[condIdx++];
           auto const isNodePassedCondition = detail::VisitVariant(
             condition,
-            [&](FrustumCondition const& frustumCondition) {
-              for (auto const& [plane, isCrossingAllowed] : frustumCondition.boundaryPlanes)
+            [&](FrustumCondition const&) {
+              auto const& planes = std::get<std::vector<ConvertedPlane>>(converted);
+              for (auto const& plane : planes)
               {
-                auto const relation = FloatGA::GetBoxPlaneRelation(
-                  nodeMinPoint,
-                  nodeSize,
-                  static_cast<TFloatScalar>(GA::GetPlaneOrigoDistance(plane)),
-                  detail::ConvertPoint<FloatGA, GA>(GA::GetPlaneNormal(plane)),
-                  tolerance);
+                auto const relation = FloatGA::GetBoxPlaneRelation(nodeMinPoint, nodeSize, plane.origoDistance, plane.normal, tolerance);
                 switch (relation)
                 {
                 case PlaneRelation::Hit: return true;
@@ -945,24 +1015,14 @@ namespace OrthoTree
               }
               return true;
             },
-            [&](RangeCondition const& rangeCondition) {
-              auto const& [range, rangeSearchMode] = rangeCondition;
-              auto const& rangeF = detail::ConvertBox<FloatGA, GA>(range);
-
-              auto const& searchRangeMinPoint = FloatGA::GetBoxMinPoint(rangeF);
-              auto const searchRangeSize = FloatGA::GetBoxSize(rangeF);
-
-              return FloatGA::AreBoxesOverlappingByMinPoint(searchRangeMinPoint, searchRangeSize, nodeMinPoint, nodeSize, tolerance);
+            [&](RangeCondition const&) {
+              auto const& convRange = std::get<ConvertedRange>(converted);
+              return FloatGA::AreBoxesOverlappingByMinPoint(convRange.minPoint, convRange.size, nodeMinPoint, nodeSize, tolerance);
             },
             [&](PlaneIntersectionCondition const& planeCondition) {
-              auto const& [plane, planeTolerance] = planeCondition;
-
+              auto const& convPlane = std::get<ConvertedPlane>(converted);
               return FloatGA::GetBoxPlaneRelation(
-                       nodeMinPoint,
-                       nodeSize,
-                       static_cast<TFloatScalar>(GA::GetPlaneOrigoDistance(plane)),
-                       detail::ConvertPoint<FloatGA, GA>(GA::GetPlaneNormal(plane)),
-                       planeTolerance) == PlaneRelation::Hit;
+                       nodeMinPoint, nodeSize, convPlane.origoDistance, convPlane.normal, planeCondition.tolerance) == PlaneRelation::Hit;
             },
             [&](EntityIDCondition const&) { return true; },
             [&](EntityCondition const&) { return true; });
@@ -1120,8 +1180,6 @@ namespace OrthoTree
       EntityDistances& neighborEntities,
       TFloatScalar& farthestEntityDistance) noexcept
     {
-      auto neighborEntitiesPessimisticMaxHeap = std::vector<TFloatScalar>{};
-
       for (auto const entityID : nodeEntityIDs)
       {
         // Distances are compared as TFloatScalar: TScalar may be an integer type, whose distances are not integers
@@ -1142,7 +1200,7 @@ namespace OrthoTree
           static_assert(false, "Unsupported geometry type for kNN!");
         }
 
-        if (minDistance >= farthestEntityDistance)
+        if (!(minDistance <= farthestEntityDistance))
           continue;
 
         if constexpr (!std::is_same_v<TEntityDistanceFn, std::monostate>)
@@ -1164,12 +1222,15 @@ namespace OrthoTree
             else
               minDistance = static_cast<TFloatScalar>(entityDistanceResult);
 
-            if (minDistance >= farthestEntityDistance)
+            if (!(minDistance <= farthestEntityDistance))
               continue;
 
             minMaxDistance = minDistance;
           }
         }
+
+        if (detail::isnan(minMaxDistance))
+          continue;
 
         auto const shouldHeapify = neighborEntities.optimistic.size() == neighborCount - 1;
         neighborEntities.optimistic.push_back({ entityID, minDistance });
@@ -1199,7 +1260,7 @@ namespace OrthoTree
             farthestEntityDistance = nthFarthestEntityDistanceLimit;
 
             bool pessimisticRemoved = false;
-            while (neighborEntities.optimistic.front().distance > farthestEntityDistance)
+            while (!neighborEntities.optimistic.empty() && neighborEntities.optimistic.front().distance > farthestEntityDistance)
             {
               auto const removedEntityID = neighborEntities.optimistic.front().entityID;
               auto const it =
@@ -1227,16 +1288,12 @@ namespace OrthoTree
       if (neighborEntities.empty())
         return entityIDs;
 
-      if (neighborEntities.size() < neighborNo)
+      if constexpr (SHOULD_SORT_ENTITIES_BY_DISTANCE)
       {
-        if constexpr (SHOULD_SORT_ENTITIES_BY_DISTANCE)
-        {
+        if (neighborEntities.size() < neighborNo)
           std::sort(neighborEntities.begin(), neighborEntities.end());
-        }
-      }
-      else
-      {
-        std::sort_heap(neighborEntities.begin(), neighborEntities.end());
+        else
+          std::sort_heap(neighborEntities.begin(), neighborEntities.end());
       }
 
       auto const entityNo = neighborEntities.size();
@@ -1273,7 +1330,14 @@ namespace OrthoTree
       TEntityDistanceFn&& entityDistanceFn = {}) const noexcept
     {
       assert(neighborCount > 0 && "At least one neighbor must be requested!");
-      if (neighborCount == 0)
+      if (neighborCount == 0 || Core::GetNodeCount() == 0)
+        return {};
+      if constexpr (std::is_floating_point_v<TScalar>)
+      {
+        if (detail::isnan(maxDistanceWithin))
+          return {};
+      }
+      if (maxDistanceWithin < TScalar(0))
         return {};
 
       auto neighborEntities = EntityDistances{};
@@ -1282,11 +1346,11 @@ namespace OrthoTree
 
       // farthestEntityDistance already contains the numerical tolerance
       auto farthestEntityDistance = maxDistanceWithin == std::numeric_limits<TScalar>::max()
-                                    ? static_cast<TFloatScalar>(std::numeric_limits<TScalar>::max())
+                                    ? std::numeric_limits<TFloatScalar>::max()
                                     : GetValueWithToleranceUpper(static_cast<TFloatScalar>(maxDistanceWithin), tolerance);
       TraverseNodesByPriority(
         [&, this](auto const nodeValue, TFloatScalar nodeDistance) -> TraverseControl {
-          if (nodeDistance >= farthestEntityDistance)
+          if (!(nodeDistance <= farthestEntityDistance))
             return TraverseControl::Terminate;
 
           AddEntityDistance(
@@ -1296,7 +1360,7 @@ namespace OrthoTree
         },
         [&, this](auto const nodeValue) -> std::optional<TFloatScalar> {
           auto wallDistance = GetNodeWallDistance(searchPoint, nodeValue, true);
-          if (wallDistance >= farthestEntityDistance)
+          if (!(wallDistance <= farthestEntityDistance))
             return std::nullopt;
 
           return wallDistance;
@@ -3174,10 +3238,22 @@ namespace OrthoTree
         toleranceIncrement <= std::max<TFloatScalar>(tolerance * 10, TFloatScalar(0.1)) &&
         "toleranceIncrement seems to be large. Probably maxExaminationDistance is used.");
 
+      if (Core::GetNodeCount() == 0 || maxExaminationDistance < TScalar(0))
+        return {};
+      if constexpr (std::is_floating_point_v<TScalar>)
+      {
+        if (detail::isnan(maxExaminationDistance))
+          return {};
+      }
+
       const auto rayHitTester = FloatGA::RayHitTester::Make(
         detail::ConvertPoint<FloatGA, GA>(rayBasePoint), detail::ConvertPoint<FloatGA, GA>(rayHeading), tolerance, toleranceIncrement);
       if (!rayHitTester)
         return {};
+
+      auto const maxExaminationDistanceF = maxExaminationDistance == std::numeric_limits<TScalar>::max()
+                                           ? std::numeric_limits<TFloatScalar>::max()
+                                           : static_cast<TFloatScalar>(maxExaminationDistance);
 
       struct ItemDistance
       {
@@ -3198,7 +3274,7 @@ namespace OrthoTree
 
       TraverseNodesDepthFirst([&, this](auto const nodeValue) {
         auto const nodeHit = rayHitTester->Hit(Core::GetNodeMinPoint(nodeValue), Core::GetNodeSize(nodeValue));
-        if (!nodeHit)
+        if (!nodeHit || nodeHit->enterDistance > maxExaminationDistanceF)
           return TraverseControl::SkipChildren;
 
         for (auto const entityID : Core::GetNodeEntities(nodeValue))
@@ -3215,7 +3291,7 @@ namespace OrthoTree
           if (!entityDistance)
             continue;
 
-          if (!((maxExaminationDistance == 0 || entityDistance->enterDistance <= maxExaminationDistance)))
+          if (entityDistance->enterDistance > maxExaminationDistanceF)
             continue;
 
           auto closestEntityDistance = entityDistance->enterDistance;
@@ -3246,7 +3322,7 @@ namespace OrthoTree
       }
       else
       {
-        std::ranges::sort(foundEntities);
+        std::ranges::stable_sort(foundEntities);
 
         auto foundEntityIDs = std::vector<EntityID>(foundEntities.size());
         std::ranges::transform(foundEntities, foundEntityIDs.begin(), [](auto const& entityDistance) { return entityDistance.entityID; });
@@ -3254,15 +3330,24 @@ namespace OrthoTree
       }
     }
 
-    // Get all box which is intersected by the ray in order
+    // Get all entities which are intersected by the ray in order
+    template<bool SHOULD_SORT_ENTITIES_BY_DISTANCE = true, typename TEntityRayHitTester = std::monostate>
     std::vector<EntityID> RayIntersectedAll(
       TRay const& ray,
       EntityContainerView entities,
       TFloatScalar tolerance = GA::BASE_TOLERANCE,
       TFloatScalar toleranceIncrement = {},
-      TScalar maxExaminationDistance = std::numeric_limits<TScalar>::max()) const noexcept
+      TScalar maxExaminationDistance = std::numeric_limits<TScalar>::max(),
+      TEntityRayHitTester&& entityRayHitTester = {}) const noexcept
     {
-      return RayIntersectedAll(GA::GetRayOrigin(ray), GA::GetRayDirection(ray), entities, tolerance, toleranceIncrement, maxExaminationDistance);
+      return RayIntersectedAll<SHOULD_SORT_ENTITIES_BY_DISTANCE>(
+        GA::GetRayOrigin(ray),
+        GA::GetRayDirection(ray),
+        entities,
+        tolerance,
+        toleranceIncrement,
+        maxExaminationDistance,
+        std::forward<TEntityRayHitTester>(entityRayHitTester));
     }
 
     // Get first entities that hit by the ray
@@ -3286,6 +3371,14 @@ namespace OrthoTree
       TScalar maxDistance = std::numeric_limits<TScalar>::max(),
       TEntityRayHitTester&& entityRayHitTester = {}) const noexcept
     {
+      if (Core::GetNodeCount() == 0 || maxDistance < TScalar(0))
+        return {};
+      if constexpr (std::is_floating_point_v<TScalar>)
+      {
+        if (detail::isnan(maxDistance))
+          return {};
+      }
+
       const auto rayHitTester = FloatGA::RayHitTester::Make(
         detail::ConvertPoint<FloatGA, GA>(rayBasePoint), detail::ConvertPoint<FloatGA, GA>(rayHeading), tolerance, toleranceIncrement);
       if (!rayHitTester)
@@ -3303,7 +3396,9 @@ namespace OrthoTree
 
       // max-heap by enterDistance (largest enterDistance at top)
       auto maxDistanceHeap = std::priority_queue<Candidate, std::vector<Candidate>>{};
-      auto maxExaminationDistance = TFloatScalar(maxDistance);
+      auto maxExaminationDistance = maxDistance == std::numeric_limits<TScalar>::max()
+                                    ? std::numeric_limits<TFloatScalar>::max()
+                                    : static_cast<TFloatScalar>(maxDistance);
       TraverseNodesByPriority(
         [&, this, rayHitTester = *rayHitTester](auto const nodeValue, TFloatScalar nodeEnterDistance) {
           if (nodeEnterDistance > maxExaminationDistance)
@@ -3349,7 +3444,7 @@ namespace OrthoTree
             if (furthestPossibleHitDistance >= maxExaminationDistance)
               continue;
 
-            maxExaminationDistance = (TScalar(1) + toleranceIncrement) * furthestPossibleHitDistance + appliedTolerance;
+            maxExaminationDistance = (TFloatScalar(1) + toleranceIncrement) * furthestPossibleHitDistance + appliedTolerance;
 
             // drop any candidates whose enterDistance > new maxExaminationDistance
             while (!maxDistanceHeap.empty() && maxDistanceHeap.top().enterDistance > maxExaminationDistance)
@@ -3366,12 +3461,13 @@ namespace OrthoTree
           return result->enterDistance;
         });
 
-      std::vector<EntityID> resulEntityIDs;
-      resulEntityIDs.reserve(maxDistanceHeap.size());
+      // Max-heap pops yield candidates in descending enter-distance order (preserved for API compatibility).
+      std::vector<EntityID> resultEntityIDs;
+      resultEntityIDs.reserve(maxDistanceHeap.size());
       for (; !maxDistanceHeap.empty(); maxDistanceHeap.pop())
-        resulEntityIDs.push_back(maxDistanceHeap.top().entityID);
+        resultEntityIDs.push_back(maxDistanceHeap.top().entityID);
 
-      return resulEntityIDs;
+      return resultEntityIDs;
     }
 
     // Get first entities that hit by the ray
@@ -3408,6 +3504,9 @@ namespace OrthoTree
       if (Core::GetNodeCount() != otherTree.GetNodeCount())
         return false;
 
+      if (Core::GetNodeCount() == 0)
+        return true;
+
       return AreNodesEqual(otherTree, Core::GetRootNodeID(), otherTree.GetRootNodeID(), tolerance);
     }
 
@@ -3439,88 +3538,89 @@ namespace OrthoTree
       using OtherFloatGA = typename TOtherCore::FloatGA;
       auto const boxL = Core::GetNodeBox(nodeL);
       auto const boxR = otherTree.TOtherCore::GetNodeBox(nodeR);
-      for (dim_t d = 0; d < GA::DIMENSION_NO; ++d)
-      {
-        if (
-          std::abs(FloatGA::GetBoxMinC(boxL, d) - static_cast<TFloatScalar>(OtherFloatGA::GetBoxMinC(boxR, d))) > tolerance ||
-          std::abs(FloatGA::GetBoxMaxC(boxL, d) - static_cast<TFloatScalar>(OtherFloatGA::GetBoxMaxC(boxR, d))) > tolerance)
-          return false;
-      }
+      auto const areBoxesEqualWithinTol = [tolerance](auto const& bL, auto const& bR) noexcept {
+        for (dim_t d = 0; d < GA::DIMENSION_NO; ++d)
+        {
+          if (
+            std::abs(FloatGA::GetBoxMinC(bL, d) - static_cast<TFloatScalar>(OtherFloatGA::GetBoxMinC(bR, d))) > tolerance ||
+            std::abs(FloatGA::GetBoxMaxC(bL, d) - static_cast<TFloatScalar>(OtherFloatGA::GetBoxMaxC(bR, d))) > tolerance)
+            return false;
+        }
+        return true;
+      };
+      if (!areBoxesEqualWithinTol(boxL, boxR))
+        return false;
 
-      // 3. Children Check
+      // 3. Children Check: pair children by bounding box + subtree isomorphism (bitshift-free for 1D-63D, safe under MBR/BVH)
       auto const& childrenL = Core::GetNodeChildren(nodeL);
       auto const& childrenR = otherTree.TOtherCore::GetNodeChildren(nodeR);
       if (childrenL.size() != childrenR.size())
         return false;
 
-      if (childrenL.size() == 0)
+      auto const childCount = static_cast<std::size_t>(childrenL.size());
+      if (childCount == 0)
         return true;
 
-      // Map octants to children via Geometry
-      auto mapL = std::map<ChildID, NodeID>();
-      auto mapR = std::map<ChildID, typename TOtherCore::NodeID>();
-
-      auto const parentMinL = Core::GetNodeMinPoint(nodeL);
-      auto const parentSizeL = Core::GetNodeSize(nodeL);
-      auto parentCenterL = parentMinL;
-      for (dim_t d = 0; d < GA::DIMENSION_NO; ++d)
-        FloatGA::SetPointC(parentCenterL, d, FloatGA::GetPointC(parentCenterL, d) + FloatGA::GetPointC(parentSizeL, d) * TFloatScalar(0.5));
-
-      auto const parentMinR = otherTree.TOtherCore::GetNodeMinPoint(nodeR);
-      auto const parentSizeR = otherTree.TOtherCore::GetNodeSize(nodeR);
-      auto parentCenterR = parentMinR;
-      for (dim_t d = 0; d < GA::DIMENSION_NO; ++d)
-        OtherFloatGA::SetPointC(
-          parentCenterR, d, OtherFloatGA::GetPointC(parentCenterR, d) + OtherFloatGA::GetPointC(parentSizeR, d) * typename OtherFloatGA::FloatScalar(0.5));
-
-      for (auto const childNodeID : childrenL)
+      struct ChildInfoL
       {
-        auto const childNode = Core::GetNodeValue(childNodeID);
-        auto const childMin = Core::GetNodeMinPoint(childNode);
-        auto const childSize = Core::GetNodeSize(childNode);
-        auto childCenter = childMin;
-        for (dim_t d = 0; d < GA::DIMENSION_NO; ++d)
-          FloatGA::SetPointC(childCenter, d, FloatGA::GetPointC(childCenter, d) + FloatGA::GetPointC(childSize, d) * TFloatScalar(0.5));
+        NodeID id;
+        NodeBox box;
+        std::size_t entityCount;
+        std::size_t subChildCount;
+      };
+      struct ChildInfoR
+      {
+        typename TOtherCore::NodeID id;
+        typename OtherFloatGA::Box box;
+        std::size_t entityCount;
+        std::size_t subChildCount;
+      };
 
-        ChildID octant = 0;
-        for (dim_t d = 0; d < GA::DIMENSION_NO; ++d)
-          if (FloatGA::GetPointC(childCenter, d) > FloatGA::GetPointC(parentCenterL, d))
-            octant |= (ChildID(1) << d);
-        mapL[octant] = childNodeID;
+      std::vector<ChildInfoL> infoL;
+      infoL.reserve(childCount);
+      for (auto const cid : childrenL)
+      {
+        auto const cnode = Core::GetNodeValue(cid);
+        infoL.push_back({ cid, Core::GetNodeBox(cnode), Core::GetNodeEntities(cnode).size(), Core::GetNodeChildren(cnode).size() });
       }
 
-      for (auto const childNodeID : childrenR)
+      std::vector<ChildInfoR> infoR;
+      infoR.reserve(childCount);
+      for (auto const cid : childrenR)
       {
-        auto const childNode = otherTree.TOtherCore::GetNodeValue(childNodeID);
-        auto const childMin = otherTree.TOtherCore::GetNodeMinPoint(childNode);
-        auto const childSize = otherTree.TOtherCore::GetNodeSize(childNode);
-        auto childCenter = childMin;
-        for (dim_t d = 0; d < GA::DIMENSION_NO; ++d)
-          OtherFloatGA::SetPointC(
-            childCenter, d, OtherFloatGA::GetPointC(childCenter, d) + OtherFloatGA::GetPointC(childSize, d) * typename OtherFloatGA::FloatScalar(0.5));
-
-        ChildID octant = 0;
-        for (dim_t d = 0; d < GA::DIMENSION_NO; ++d)
-          if (OtherFloatGA::GetPointC(childCenter, d) > OtherFloatGA::GetPointC(parentCenterR, d)) // Use parentCenterR for the right tree
-            octant |= (ChildID(1) << d);
-        mapR[octant] = childNodeID;
+        auto const cnode = otherTree.TOtherCore::GetNodeValue(cid);
+        infoR.push_back(
+          { cid, otherTree.TOtherCore::GetNodeBox(cnode), otherTree.GetNodeEntities(cnode).size(), otherTree.TOtherCore::GetNodeChildren(cnode).size() });
       }
 
-      if (mapL.size() != mapR.size())
+      std::vector<bool> usedR(childCount, false);
+      auto matchChild = [&](auto& self, std::size_t idxL) noexcept -> bool {
+        if (idxL == childCount)
+          return true;
+
+        auto const& cL = infoL[idxL];
+        for (std::size_t idxR = 0; idxR < childCount; ++idxR)
+        {
+          if (usedR[idxR])
+            continue;
+
+          auto const& cR = infoR[idxR];
+          if (cL.entityCount != cR.entityCount || cL.subChildCount != cR.subChildCount)
+            continue;
+          if (!areBoxesEqualWithinTol(cL.box, cR.box))
+            continue;
+          if (!AreNodesEqual(otherTree, cL.id, cR.id, tolerance))
+            continue;
+
+          usedR[idxR] = true;
+          if (self(self, idxL + 1))
+            return true;
+          usedR[idxR] = false;
+        }
         return false;
+      };
 
-      for (auto const& [octant, keyChildL] : mapL)
-      {
-        auto itR = mapR.find(octant);
-        if (itR == mapR.end())
-          return false;
-
-        auto const keyChildR = itR->second;
-        if (!AreNodesEqual(otherTree, keyChildL, keyChildR, tolerance))
-          return false;
-      }
-
-      return true;
+      return matchChild(matchChild, 0);
     }
   };
 

@@ -684,6 +684,52 @@ namespace AdaptorTest
         };
         EXPECT_TRUE((std::ranges::is_permutation(expectedIDs, overlappingIDs)));
       }
+
+      TEST(GameEngineAdaptorTest, EnemyObjects_AddUnique_And_Update_MoveOnly)
+      {
+        auto objects = GameObjectContainer();
+        objects.emplace(
+          GameObjectID{ 1, 1 },
+          std::make_unique<Enemy>(RigidBox{ RigidPoint{ 0.0f, 0.0f }, RigidPoint{ 1.0f, 1.0f } }));
+
+        auto treeManaged = QuadtreeGameObjectsM(
+          std::move(objects),
+          3,
+          RigidBox{ RigidPoint{ 0.0f, 0.0f }, RigidPoint{ 10.0f, 10.0f } },
+          2);
+
+        // Non-Entity convertible rvalue pair: AddUnique should succeed once, then reject duplicate key or equal geometry
+        auto const addedID = treeManaged.AddUnique(
+          std::make_pair(
+            GameObjectID{ 4, 1 },
+            std::make_unique<Enemy>(RigidBox{ RigidPoint{ 2.0f, 2.0f }, RigidPoint{ 3.0f, 3.0f } })));
+        ASSERT_TRUE(addedID.has_value());
+        EXPECT_EQ((GameObjectID{ 4, 1 }), *addedID);
+
+        EXPECT_FALSE(treeManaged.AddUnique(
+          std::make_pair(
+            GameObjectID{ 4, 1 },
+            std::make_unique<Enemy>(RigidBox{ RigidPoint{ 6.0f, 6.0f }, RigidPoint{ 7.0f, 7.0f } }))).has_value());
+
+        EXPECT_FALSE(treeManaged.AddUnique(
+          std::make_pair(
+            GameObjectID{ 5, 1 },
+            std::make_unique<Enemy>(RigidBox{ RigidPoint{ 2.0f, 2.0f }, RigidPoint{ 3.0f, 3.0f } }))).has_value());
+
+        // Missing key Update fails; existing key Update moves new unique_ptr and updates search index
+        EXPECT_FALSE(treeManaged.Update(
+          std::make_pair(
+            GameObjectID{ 9, 9 },
+            std::make_unique<Enemy>(RigidBox{ RigidPoint{ 4.0f, 4.0f }, RigidPoint{ 5.0f, 5.0f } }))));
+
+        EXPECT_TRUE(treeManaged.Update(
+          std::make_pair(
+            GameObjectID{ 4, 1 },
+            std::make_unique<Enemy>(RigidBox{ RigidPoint{ 8.0f, 8.0f }, RigidPoint{ 9.0f, 9.0f } }))));
+
+        auto const movedHits = treeManaged.RangeSearch(RigidBox{ RigidPoint{ 7.5f, 7.5f }, RigidPoint{ 9.5f, 9.5f } });
+        EXPECT_EQ((std::vector<GameObjectID>{ { 4, 1 } }), movedHits);
+      }
     }
   } // namespace GameEngineAdaptorTest
 
