@@ -98,12 +98,13 @@ namespace OrthoTree
     static constexpr Scalar GetPlaneOrigoDistance(Plane const& plane) noexcept { return plane.OrigoDistance; }
   };
 
-  // Provides general vector/box/ray/plane operations based on a basic adapter interface. If the geometric types are connected to a BLAS, it is
-  // recommended to implement a custom GeneralGeometryAdapterTemplate.
-  template<typename TBaseGeometryAdapter>
+  // Provides general vector/box/ray/plane operations based on a basic adapter interface.
+  // Pass the derived adapter type as TDerived (CRTP) to let inherited operations dispatch to derived overrides (e.g., BLAS/SIMD optimizations).
+  template<typename TBaseGeometryAdapter, typename TDerived = void>
   struct GeneralGeometryAdapter : TBaseGeometryAdapter
   {
     using Base = TBaseGeometryAdapter;
+    using Self = std::conditional_t<std::is_void_v<TDerived>, GeneralGeometryAdapter, TDerived>;
 
     using Scalar = Base::Scalar;
     using FloatScalar = Base::FloatScalar;
@@ -322,7 +323,7 @@ namespace OrthoTree
     {
       return BuildPoint([&](Vector& center) noexcept {
         detail::static_for<DIMENSION_NO>([&](dim_t dimensionID) noexcept {
-          Base::SetPointC(center, dimensionID, static_cast<Scalar>(GetBoxCenterC(box, dimensionID)));
+          Base::SetPointC(center, dimensionID, static_cast<Scalar>(Self::GetBoxCenterC(box, dimensionID)));
         });
       });
     }
@@ -371,7 +372,7 @@ namespace OrthoTree
     }
 
     // FloatScalar: the length of an integer vector is generally not an integer
-    static constexpr FloatScalar Size(Vector const& point) noexcept { return std::sqrt(static_cast<FloatScalar>(Size2(point))); }
+    static constexpr FloatScalar Size(Vector const& point) noexcept { return std::sqrt(static_cast<FloatScalar>(Self::Size2(point))); }
 
     ORTHOTREE_FORCEINLINE static constexpr Scalar Dot(Vector const& ptL, Vector const& ptR) noexcept
     {
@@ -396,7 +397,7 @@ namespace OrthoTree
     // FloatScalar: the distance of integer points is generally not an integer
     static constexpr FloatScalar Distance(Vector const& ptL, Vector const& ptR) noexcept
     {
-      return std::sqrt(static_cast<FloatScalar>(Distance2(ptL, ptR)));
+      return std::sqrt(static_cast<FloatScalar>(Self::Distance2(ptL, ptR)));
     }
 
     struct PointBoxMinMaxDistance
@@ -457,7 +458,7 @@ namespace OrthoTree
 
     static constexpr PointBoxMinMaxDistance MinMaxDistance(Vector const& pt, Box const& box, FloatScalar tolerance) noexcept
     {
-      auto dist = MinMaxDistance2(pt, box, tolerance);
+      auto dist = Self::MinMaxDistance2(pt, box, tolerance);
       dist.min = std::sqrt(dist.min);
       dist.minMax = std::sqrt(dist.minMax);
       return dist;
@@ -465,10 +466,10 @@ namespace OrthoTree
 
     static constexpr bool ArePointsEqual(Vector const& ptL, Vector const& ptR, FloatScalar tolerance) noexcept
     {
-      return Distance2(ptL, ptR) <= tolerance * tolerance;
+      return Self::Distance2(ptL, ptR) <= tolerance * tolerance;
     }
 
-    static constexpr bool IsNormalizedVector(Vector const& normal) noexcept { return std::abs(Size2(normal) - 1.0) < 0.000001; }
+    static constexpr bool IsNormalizedVector(Vector const& normal) noexcept { return std::abs(Self::Size2(normal) - 1.0) < 0.000001; }
 
     ORTHOTREE_FORCEINLINE static constexpr bool DoesBoxContainPoint(Box const& box, Vector const& point, FloatScalar tolerance = Base::BASE_TOLERANCE) noexcept
     {
@@ -581,7 +582,7 @@ namespace OrthoTree
     ORTHOTREE_FORCEINLINE static constexpr bool AreBoxesOverlappingWithTolerance(Box const& a, Box const& b, FloatScalar tolerance) noexcept
     {
       if (tolerance >= FloatScalar(0))
-        return AreBoxesOverlappingStrict(a, b);
+        return Self::AreBoxesOverlappingStrict(a, b);
       if (detail::isnan(tolerance))
         return false;
 
@@ -703,11 +704,11 @@ namespace OrthoTree
     static constexpr bool IsLess(FloatScalar lhs, FloatScalar rhs, FloatScalar tolerance) noexcept { return lhs + tolerance < rhs; }
     static constexpr bool IsAlmostEqualS(Scalar lhs, Scalar rhs, FloatScalar tolerance) noexcept
     {
-      return IsAlmostEqual(FloatScalar(lhs), FloatScalar(rhs), tolerance);
+      return Self::IsAlmostEqual(FloatScalar(lhs), FloatScalar(rhs), tolerance);
     }
     static constexpr bool IsLessS(Scalar lhs, Scalar rhs, FloatScalar tolerance) noexcept
     {
-      return IsLess(FloatScalar(lhs), FloatScalar(rhs), tolerance);
+      return Self::IsLess(FloatScalar(lhs), FloatScalar(rhs), tolerance);
     }
 
     enum class EBoxRelation
@@ -729,12 +730,12 @@ namespace OrthoTree
       for (dim_t dimensionID = 0; dimensionID < DIMENSION_NO; ++dimensionID)
       {
         if (
-          IsLessS(Base::GetBoxMinC(e1, dimensionID), Base::GetBoxMaxC(e2, dimensionID), tolerance) &&
-          IsLessS(Base::GetBoxMinC(e2, dimensionID), Base::GetBoxMaxC(e1, dimensionID), tolerance))
+          Self::IsLessS(Base::GetBoxMinC(e1, dimensionID), Base::GetBoxMaxC(e2, dimensionID), tolerance) &&
+          Self::IsLessS(Base::GetBoxMinC(e2, dimensionID), Base::GetBoxMaxC(e1, dimensionID), tolerance))
           rel |= EBoxRelationCandidate::OverlappedC;
         else if (
-          IsAlmostEqualS(Base::GetBoxMinC(e1, dimensionID), Base::GetBoxMaxC(e2, dimensionID), tolerance) ||
-          IsAlmostEqualS(Base::GetBoxMaxC(e1, dimensionID), Base::GetBoxMinC(e2, dimensionID), tolerance))
+          Self::IsAlmostEqualS(Base::GetBoxMinC(e1, dimensionID), Base::GetBoxMaxC(e2, dimensionID), tolerance) ||
+          Self::IsAlmostEqualS(Base::GetBoxMaxC(e1, dimensionID), Base::GetBoxMinC(e2, dimensionID), tolerance))
           rel |= EBoxRelationCandidate::AdjecentC;
         else
           return EBoxRelation::Separated;
@@ -748,8 +749,8 @@ namespace OrthoTree
       for (dim_t dimensionID = 0; dimensionID < DIMENSION_NO; ++dimensionID)
       {
         if (
-          !IsLessS(Base::GetBoxMinC(e1, dimensionID), Base::GetBoxMaxC(e2, dimensionID), tolerance) ||
-          !IsLessS(Base::GetBoxMinC(e2, dimensionID), Base::GetBoxMaxC(e1, dimensionID), tolerance))
+          !Self::IsLessS(Base::GetBoxMinC(e1, dimensionID), Base::GetBoxMaxC(e2, dimensionID), tolerance) ||
+          !Self::IsLessS(Base::GetBoxMinC(e2, dimensionID), Base::GetBoxMaxC(e1, dimensionID), tolerance))
           return false;
       }
 
@@ -761,14 +762,14 @@ namespace OrthoTree
     {
       if (e1_must_contain_e2)
       {
-        return DoesBoxContainBox(e1, e2, tolerance);
+        return Self::DoesBoxContainBox(e1, e2, tolerance);
       }
       else
       {
         if (!fOverlapPtTouchAllowed)
-          return AreBoxesOverlappedStrict(e1, e2, tolerance);
+          return Self::AreBoxesOverlappedStrict(e1, e2, tolerance);
 
-        auto const rel = GetBoxRelation(e1, e2, tolerance);
+        auto const rel = Self::GetBoxRelation(e1, e2, tolerance);
         return rel == EBoxRelation::Adjecent || rel == EBoxRelation::Overlapped;
       }
     }
@@ -776,9 +777,9 @@ namespace OrthoTree
     // Get point-Hyperplane relation (Plane equation: dotProduct(planeNormal, point) = distanceOfOrigo)
     ORTHOTREE_FORCEINLINE static constexpr PlaneRelation GetPointPlaneRelation(Vector const& point, Scalar distanceOfOrigo, Vector const& planeNormal, FloatScalar tolerance) noexcept
     {
-      assert(IsNormalizedVector(planeNormal));
+      assert(Self::IsNormalizedVector(planeNormal));
 
-      auto const pointProjected = Dot(planeNormal, point);
+      auto const pointProjected = Self::Dot(planeNormal, point);
       if (detail::isnan(pointProjected) || detail::isnan(distanceOfOrigo) || detail::isnan(tolerance))
         return PlaneRelation::Negative;
 
@@ -794,7 +795,7 @@ namespace OrthoTree
     ORTHOTREE_FORCEINLINE static constexpr PlaneRelation GetBoxPlaneRelation(
       Vector const& minPoint, Vector const& size, FloatScalar distanceOfOrigo, Vector const& planeNormal, FloatScalar tolerance) noexcept
     {
-      assert(IsNormalizedVector(planeNormal));
+      assert(Self::IsNormalizedVector(planeNormal));
 
       auto radiusProjected = FloatScalar(tolerance);
       auto centerDot = FloatScalar(0);
@@ -822,7 +823,7 @@ namespace OrthoTree
     ORTHOTREE_FORCEINLINE static constexpr PlaneRelation GetBoxPlaneRelation(
       Box const& box, FloatScalar distanceOfOrigo, Vector const& planeNormal, FloatScalar tolerance) noexcept
     {
-      assert(IsNormalizedVector(planeNormal));
+      assert(Self::IsNormalizedVector(planeNormal));
 
       auto radiusProjected = FloatScalar(tolerance);
       auto centerDot = FloatScalar(0);
@@ -939,7 +940,7 @@ namespace OrthoTree
       constexpr static std::optional<RayHitTester> Make(
         Vector const& origin, Vector const& normalizedDirection, FloatScalar minTolerance, FloatScalar toleranceIncrement) noexcept
       {
-        if (!IsNormalizedVector(normalizedDirection))
+        if (!Self::IsNormalizedVector(normalizedDirection))
         {
           assert(false && "Normalized vector is required for Ray direction!");
           return std::nullopt;

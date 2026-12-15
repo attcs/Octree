@@ -392,7 +392,8 @@ namespace OrthoTree
     };
 
     template<typename TUnrealBaseGeometryAdapter>
-    struct UnrealGeometryAdapter : GeneralGeometryAdapter<TUnrealBaseGeometryAdapter>
+    struct UnrealGeometryAdapter
+      : GeneralGeometryAdapter<TUnrealBaseGeometryAdapter, UnrealGeometryAdapter<TUnrealBaseGeometryAdapter>>
     {
       using Base = TUnrealBaseGeometryAdapter;
 
@@ -420,7 +421,7 @@ namespace OrthoTree
         if constexpr (std::is_floating_point_v<Scalar>)
           return v * static_cast<Scalar>(scalarFactor);
         else
-          return GeneralGeometryAdapter<TUnrealBaseGeometryAdapter>::Multiply(v, scalarFactor);
+          return GeneralGeometryAdapter<TUnrealBaseGeometryAdapter, UnrealGeometryAdapter<TUnrealBaseGeometryAdapter>>::Multiply(v, scalarFactor);
       }
 
       static constexpr Scalar Dot(Vector const& v1, Vector const& v2) noexcept { return Vector::DotProduct(v1, v2); }

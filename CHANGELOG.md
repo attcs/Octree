@@ -28,6 +28,7 @@ Performance improvements
 Miscellaneous
 * InternalGeometryModule (IGM) is removed.
 * Microsoft Test framework is replaced with GTEST.
+* CRTP-based geometric adapter for optional function overriding.
 * Expanded regression unit test coverage across `detail/`, core trees (`StaticBVH`, static/dynamic `OrthoTree`), queries, `OrthoTreeManaged`, and move-only adapters.
 
 ## 2026-12 v3.3.0

@@ -83,7 +83,8 @@ namespace OrthoTree
     };
 
     template<typename TScalar, int AmbientDim>
-    struct EigenGeometryAdapter : GeneralGeometryAdapter<EigenBaseGeometryAdapter<TScalar, AmbientDim>>
+    struct EigenGeometryAdapter
+      : GeneralGeometryAdapter<EigenBaseGeometryAdapter<TScalar, AmbientDim>, EigenGeometryAdapter<TScalar, AmbientDim>>
     {
       using Base = EigenBaseGeometryAdapter<TScalar, AmbientDim>;
 
