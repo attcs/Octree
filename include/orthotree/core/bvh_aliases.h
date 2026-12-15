@@ -39,6 +39,9 @@ SOFTWARE.
 
 namespace OrthoTree
 {
+  template<typename TEntityAdapter, typename TGeometryAdapter, typename TConfiguration>
+  using StaticBVHLinearBase = OrthoTreeQueryBase<StaticBVHLinearCore<TEntityAdapter, TGeometryAdapter, TConfiguration>>;
+
   template<dim_t DIMENSION_NO, typename TScalar = BaseGeometryType, bool IS_CONTIOGUOS_CONTAINER = true, int CHILD_NUM = 2>
   using StaticBVHPointND = StaticBVHLinearBase<
     std::conditional_t<IS_CONTIOGUOS_CONTAINER, PointEntitySpanAdapter<PointND<DIMENSION_NO, TScalar>>, PointEntityMapAdapter<PointND<DIMENSION_NO, TScalar>>>,

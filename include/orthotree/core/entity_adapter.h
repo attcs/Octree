@@ -115,8 +115,9 @@ namespace OrthoTree
     {
       if constexpr (ENTITY_ID_STRATEGY == EntityIdStrategy::EntityKeyed)
       {
+        auto const id = detail::getKeyPart(entities, entity);
         detail::emplace(entities, std::forward<decltype(entity)>(entity));
-        return detail::getKeyPart(entities, entity);
+        return id;
       }
       else
       {
@@ -133,7 +134,12 @@ namespace OrthoTree
         detail::erase(entities, entityID);
       else
       {
-        if (entityID >= entities.size())
+        if constexpr (std::is_signed_v<EntityID>)
+        {
+          if (entityID < 0)
+            return;
+        }
+        if (static_cast<std::size_t>(entityID) >= entities.size())
           return;
 
         if constexpr (ENTITY_ID_STRATEGY == EntityIdStrategy::ContiguousIndex)
@@ -146,7 +152,13 @@ namespace OrthoTree
     {
       if constexpr (ENTITY_ID_STRATEGY == EntityIdStrategy::EntityKeyed)
       {
-        return Entity{ entityID, std::exchange(entities.find(entityID)->second, std::forward<decltype(entity.second)>(entity.second)) };
+        auto it = entities.find(entityID);
+        assert(it != entities.end());
+        using EntityRef = decltype(entity);
+        if constexpr (std::is_lvalue_reference_v<EntityRef>)
+          return Entity{ entityID, std::exchange(it->second, entity.second) };
+        else
+          return Entity{ entityID, std::exchange(it->second, std::move(entity.second)) };
       }
       else
       {
@@ -158,12 +170,19 @@ namespace OrthoTree
     static constexpr void Clear(EntityContainer& entities) noexcept { detail::clear(entities); }
 
     // Check entity containment in the container
-    static constexpr bool Contains(EntityContainer& entities, EntityID entityID) noexcept
+    static constexpr bool Contains(EntityContainer const& entities, EntityID entityID) noexcept
     {
       if constexpr (ENTITY_ID_STRATEGY == EntityIdStrategy::EntityKeyed)
         return detail::contains(entities, entityID);
       else
-        return entityID < entities.size();
+      {
+        if constexpr (std::is_signed_v<EntityID>)
+        {
+          if (entityID < 0)
+            return false;
+        }
+        return static_cast<std::size_t>(entityID) < entities.size();
+      }
     }
   };
 

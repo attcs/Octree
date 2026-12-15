@@ -122,6 +122,12 @@ namespace OrthoTree
         return Distance2(v1, v2) <= tolerance * tolerance;
       }
 
+      static bool AreBoxesEqual(Box const& boxL, Box const& boxR, FloatScalar tolerance) noexcept
+      {
+        return ((boxL.min().template cast<FloatScalar>() - boxR.min().template cast<FloatScalar>()).cwiseAbs().array() <= tolerance).all() &&
+               ((boxL.max().template cast<FloatScalar>() - boxR.max().template cast<FloatScalar>()).cwiseAbs().array() <= tolerance).all();
+      }
+
       static constexpr bool IsNormalizedVector(Vector const& normal) noexcept { return std::abs(Size2(normal) - 1.0) < 0.000001; }
 
       static Box GetBoxOfPoints(std::span<Vector const> const& points) noexcept

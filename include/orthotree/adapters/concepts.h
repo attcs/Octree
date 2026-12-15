@@ -93,9 +93,11 @@ namespace OrthoTree
   template<class TAdapter, dim_t DIMENSION_NO, typename TVector, typename TBox, typename TRay, typename TPlane, typename TScalar, typename TFloatScalar>
   concept GeometryAdapterConcept = requires {
     requires BaseGeometryAdapterConcept<TAdapter, DIMENSION_NO, TVector, TBox, TRay, TPlane, TScalar, TFloatScalar>;
-  } && requires(TBox const& box, TVector const& point, TFloatScalar tolerance) {
+  } && requires(TBox const& box, TVector const& point, TVector const& p2, TFloatScalar tolerance) {
+    { TAdapter::ArePointsEqual(point, p2, tolerance) } -> std::convertible_to<bool>;
     { TAdapter::DoesBoxContainPoint(box, point, tolerance) } -> std::convertible_to<bool>;
   } && requires(TBox const& e1, TBox const& e2, bool e1_must_contain_e2, bool fOverlapPtTouchAllowed, TFloatScalar tolerance) {
+    { TAdapter::AreBoxesEqual(e1, e2, tolerance) } -> std::convertible_to<bool>;
     { TAdapter::AreBoxesOverlapped(e1, e2, e1_must_contain_e2, fOverlapPtTouchAllowed, tolerance) } -> std::convertible_to<bool>;
   } && requires(TBox const& e1, TBox const& e2, TFloatScalar tolerance) {
     { TAdapter::AreBoxesOverlappedStrict(e1, e2, tolerance) } -> std::convertible_to<bool>;

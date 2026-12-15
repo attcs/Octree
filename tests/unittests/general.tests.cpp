@@ -1096,27 +1096,29 @@ namespace GeneralTest
 
       [[maybe_unused]] auto const ptPre = &tPre;
       [[maybe_unused]] auto const ptAfter = &tAfter;
-      auto const nodesPre = tPre.GetNodes();
-      auto const nodesAfter = tAfter.GetNodes();
+      auto const& nodesPre = tPre.GetNodes();
+      auto const& nodesAfter = tAfter.GetNodes();
 
-      auto const nNode = nodesPre.size();
-      auto vMatch = vector<bool>(nNode);
-      std::transform(std::begin(nodesPre), std::end(nodesPre), std::begin(nodesAfter), begin(vMatch), [&](auto const& pairPre, auto const& pairAfter) {
-        // same order, same box sizes
+      if (nodesPre.size() != nodesAfter.size())
+        return false;
 
-        if (pairPre.first != pairAfter.first)
+      for (auto const& pairPre : nodesPre)
+      {
+        auto const itAfter = nodesAfter.find(pairPre.first);
+        if (itAfter == nodesAfter.end())
           return false;
 
         auto vMoveActual = PointND<N>{};
         auto const& centerPre = ptPre->GetNodeMinPoint(&pairPre);
-        auto const& centerAfter = ptAfter->GetNodeMinPoint(&pairAfter);
+        auto const& centerAfter = ptAfter->GetNodeMinPoint(&*itAfter);
         for (dim_t dimensionID = 0; dimensionID < N; ++dimensionID)
           GA::SetPointC(vMoveActual, dimensionID, centerAfter[dimensionID] - centerPre[dimensionID]);
 
-        return GA::ArePointsEqual(vMoveActual, vMoveExpected, rAcc);
-      });
+        if (!GA::ArePointsEqual(vMoveActual, vMoveExpected, rAcc))
+          return false;
+      }
 
-      return std::ranges::all_of(vMatch, [](auto const bMatch) { return bMatch; });
+      return true;
     }
 
 

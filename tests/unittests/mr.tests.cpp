@@ -675,5 +675,112 @@ namespace MemoryResourceTests
         mr.Deallocate(t.ms);
       }
     }
+
+    TEST(MemoryResourceTest, AllocatePrimary_SmallSizesUsePrimary)
+    {
+      MemoryResource<int> mr;
+      mr.Init(32);
+
+      auto seg1 = mr.AllocatePrimary(1);
+      auto seg4 = mr.AllocatePrimary(4);
+      auto seg8 = mr.AllocatePrimary(8);
+
+      EXPECT_EQ(PRIMARY_PAGEID, seg1.pageID);
+      EXPECT_EQ(PRIMARY_PAGEID, seg4.pageID);
+      EXPECT_EQ(PRIMARY_PAGEID, seg8.pageID);
+
+      seg1.segment[0] = 11;
+      for (int i = 0; i < 4; ++i)
+        seg4.segment[i] = 40 + i;
+      for (int i = 0; i < 8; ++i)
+        seg8.segment[i] = 80 + i;
+
+      mr.IncreaseSegment(seg1, 2);
+      EXPECT_EQ(size_t(3), seg1.segment.size());
+      EXPECT_EQ(11, seg1.segment[0]);
+
+      mr.DecreaseSegment(seg4, 2);
+      EXPECT_EQ(size_t(2), seg4.segment.size());
+      EXPECT_EQ(40, seg4.segment[0]);
+      EXPECT_EQ(41, seg4.segment[1]);
+
+      mr.Deallocate(seg1);
+      mr.Deallocate(seg4);
+      mr.Deallocate(seg8);
+    }
+
+    TEST(MemoryResourceTest, Reset_ClearsBucketsAndAllowsReuse)
+    {
+      MemoryResource<int> mr;
+      mr.Init(64);
+
+      for (size_t cap : { size_t(4), size_t(8), size_t(16), size_t(24), size_t(32) })
+      {
+        auto seg = mr.Allocate(cap);
+        EXPECT_NE(PRIMARY_PAGEID, seg.pageID);
+        seg.segment[0] = static_cast<int>(cap);
+      }
+
+      mr.Reset();
+      mr.Init(64);
+
+      for (size_t cap : { size_t(4), size_t(8), size_t(16), size_t(24), size_t(32) })
+      {
+        auto seg = mr.Allocate(cap);
+        EXPECT_EQ(cap, seg.segment.size());
+        for (size_t i = 0; i < cap; ++i)
+          seg.segment[i] = static_cast<int>(cap + i);
+        EXPECT_EQ(static_cast<int>(cap), seg.segment[0]);
+        mr.Deallocate(seg);
+      }
+    }
+
+#ifdef ORTHOTREE_IS_PMR_USED
+    TEST(MemoryResourceTest, EmbeddedResourcePmrMap_CopyAndMoveLifecycle)
+    {
+      using PmrMap = OrthoTree::detail::EmbeddedResourcePmrMap<std::pmr::unordered_map<uint64_t, int>>;
+
+      PmrMap src;
+      src.reserve(32);
+      for (uint64_t k = 1; k <= 10; ++k)
+        src.emplace(k, static_cast<int>(k * 10));
+
+      // Copy construction keeps independent storage
+      PmrMap copied(src);
+      EXPECT_EQ(src.size(), copied.size());
+      copied[1] = 999;
+      EXPECT_EQ(10, src.at(1));
+      EXPECT_EQ(999, copied.at(1));
+
+      // Copy assignment
+      PmrMap assigned;
+      assigned.emplace(42, 42);
+      assigned = src;
+      EXPECT_EQ(src.size(), assigned.size());
+      EXPECT_FALSE(assigned.contains(42));
+      assigned[2] = 888;
+      EXPECT_EQ(20, src.at(2));
+
+      // Move construction & scope exit destruction of moved-from map must not UAF
+      {
+        PmrMap temp(src);
+        PmrMap moved(std::move(temp));
+        EXPECT_EQ(size_t(10), moved.size());
+        EXPECT_EQ(100, moved.at(10));
+        EXPECT_TRUE(temp.empty());
+      }
+
+      // Move assignment
+      {
+        PmrMap temp(src);
+        PmrMap movedAssign;
+        movedAssign.emplace(77, 77);
+        movedAssign = std::move(temp);
+        EXPECT_EQ(size_t(10), movedAssign.size());
+        EXPECT_FALSE(movedAssign.contains(77));
+        EXPECT_TRUE(temp.empty());
+      }
+    }
+#endif
   }
 } // namespace MemoryResourceTests

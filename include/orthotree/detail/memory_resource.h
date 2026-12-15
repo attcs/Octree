@@ -722,6 +722,17 @@ namespace OrthoTree::detail
       }
     }
 
+    MemorySegment AllocatePrimary(std::size_t capacity) noexcept
+    {
+      ORTHOTREE_CRASH_IF(capacity > std::numeric_limits<Index>::max(), "Too many elements. Use ORTHOTREE__LARGE_DATASET!");
+      assert(capacity > 0);
+
+      if (auto ms = m_primary.Allocate(capacity); !ms.segment.empty())
+        return ms;
+
+      return Allocate(capacity);
+    }
+
     void Deallocate(MemorySegment const& ms) noexcept
     {
       if (ms.segment.empty())

@@ -24,6 +24,72 @@ namespace StaticTree
 
     auto const octree = StaticOctreePointMap(points, std::nullopt, std::nullopt, 1);
   }
+
+  TEST(StaticTree, EmptyAndDefaultConstructed_SafeAccess)
+  {
+    StaticOctreePoint emptyTree;
+    EXPECT_EQ(size_t(0), emptyTree.GetNodeCount());
+    auto const box = emptyTree.GetBox();
+    EXPECT_DOUBLE_EQ(0.0, box.Min[0]);
+    EXPECT_DOUBLE_EQ(0.0, box.Max[0]);
+
+    auto const children = emptyTree.GetNodeChildren(0);
+    EXPECT_EQ(children.begin(), children.end());
+
+    std::vector<Point3D> emptyPoints;
+    EXPECT_TRUE(emptyTree.Create(emptyPoints, std::nullopt, std::nullopt));
+    EXPECT_EQ(size_t(0), emptyTree.GetNodeCount());
+  }
+
+  TEST(StaticTree, GetMaxPossibleNodeCount_No256Overflow)
+  {
+    constexpr std::size_t N = 200;
+    std::vector<Point2D> points;
+    points.reserve(N);
+    for (std::size_t i = 0; i < N; ++i)
+      points.push_back({ static_cast<double>(i % 20), static_cast<double>(i / 20) });
+
+    auto const fullBox = BoundingBox2D{
+      { -1.0, -1.0 },
+      { 25.0, 25.0 }
+    };
+    StaticQuadtreePoint tree(points, depth_t(5), fullBox, 1);
+    EXPECT_GT(tree.GetNodeCount(), std::size_t(255));
+
+    auto const found = tree.RangeSearch(fullBox, points);
+    EXPECT_EQ(N, found.size());
+  }
+
+  TEST(StaticTree, RuleOfFive_CopyAndMove)
+  {
+    std::vector<Point3D> points = {
+      { 0.0, 0.0, 0.0 },
+      { 2.0, 2.0, 2.0 },
+      { 5.0, 5.0, 5.0 },
+      { 8.0, 8.0, 8.0 },
+    };
+    auto const queryBox = BoundingBox3D{
+      { -1.0, -1.0, -1.0 },
+      {  6.0,  6.0,  6.0 }
+    };
+
+    StaticOctreePoint original(points, 4, std::nullopt, 1);
+    auto const expected = original.RangeSearch(queryBox, points);
+
+    StaticOctreePoint copied(original);
+    EXPECT_EQ(expected, copied.RangeSearch(queryBox, points));
+
+    StaticOctreePoint copyAssigned;
+    copyAssigned = original;
+    EXPECT_EQ(expected, copyAssigned.RangeSearch(queryBox, points));
+
+    StaticOctreePoint moved(std::move(copied));
+    EXPECT_EQ(expected, moved.RangeSearch(queryBox, points));
+
+    StaticOctreePoint moveAssigned;
+    moveAssigned = std::move(copyAssigned);
+    EXPECT_EQ(expected, moveAssigned.RangeSearch(queryBox, points));
+  }
 } // namespace StaticTree
 
 namespace EntityAdapterFlexibilityTest
@@ -634,3 +700,339 @@ namespace OrthoTreeManagedAddTest
     EXPECT_EQ(size_t(2), container.GetEntitiesBreadthFirst().size());
   }
 } // namespace OrthoTreeManagedAddTest
+
+namespace DynamicHashCoreRegressionTests
+{
+  struct NoOosPointConfig : PointConfiguration<NodeGeometryStorage::MinPoint, true>
+  {
+    static constexpr bool ALLOW_OUT_OF_SPACE_INSERTION = false;
+  };
+
+  using NoOosPointTree =
+    OrthoTreeBase<PointEntitySpanAdapter<Point3D>, GeneralGeometryAdapterND<3, BaseGeometryType>, NoOosPointConfig>;
+  using NoOosPointMapTree =
+    OrthoTreeBase<PointEntityMapAdapter<Point3D>, GeneralGeometryAdapterND<3, BaseGeometryType>, NoOosPointConfig>;
+
+  struct StableIndexPointAdapter : public PointEntitySpanAdapter<Point3D>
+  {
+    static constexpr EntityIdStrategy ENTITY_ID_STRATEGY = EntityIdStrategy::StableIndex;
+  };
+
+  using StableIndexPointTree =
+    OrthoTreeBase<StableIndexPointAdapter, GeneralGeometryAdapterND<3, BaseGeometryType>, PointConfiguration<NodeGeometryStorage::MinPoint, true>>;
+
+  TEST(DynamicHashCoreRegressionTests, Create_SmallDataset_ThenMutate)
+  {
+    std::vector<Point3D> points = {
+      { 1.0, 1.0, 1.0 },
+      { 2.0, 2.0, 2.0 },
+      { 3.0, 3.0, 3.0 },
+      { 4.0, 4.0, 4.0 },
+      { 5.0, 5.0, 5.0 },
+    };
+
+    OctreePoint tree(points, 4, BoundingBox3D{ { 0.0, 0.0, 0.0 }, { 10.0, 10.0, 10.0 } }, 2);
+    EXPECT_TRUE(tree.Contains(index_t(0), points));
+
+    Point3D const p5{ 6.0, 6.0, 6.0 };
+    points.push_back(p5);
+    EXPECT_TRUE(tree.Insert(index_t(5), p5, points));
+
+    Point3D const p2New{ 7.5, 7.5, 7.5 };
+    points[2] = p2New;
+    EXPECT_TRUE(tree.Update(index_t(2), p2New, points));
+    EXPECT_TRUE(tree.Erase(index_t(1)));
+
+    points.erase(points.begin() + 1);
+    EXPECT_EQ(size_t(5), tree.GetEntitiesBreadthFirst().size());
+
+    auto const found = tree.RangeSearch(BoundingBox3D{ { 7.0, 7.0, 7.0 }, { 8.0, 8.0, 8.0 } }, points);
+    ASSERT_EQ(size_t(1), found.size());
+    EXPECT_TRUE(tree.Contains(found[0], points));
+  }
+
+  TEST(DynamicHashCoreRegressionTests, Create_OutOfSpaceDenied_ReturnsFalseAndDeallocatesTail)
+  {
+    auto const domain = BoundingBox3D{
+      {  0.0,  0.0,  0.0 },
+      { 10.0, 10.0, 10.0 }
+    };
+    std::vector<Point3D> points = {
+      {   1.0,   1.0,   1.0 },
+      { 100.0, 100.0, 100.0 },
+      {   2.0,   2.0,   2.0 },
+      { -50.0, -50.0, -50.0 },
+      {   3.0,   3.0,   3.0 },
+    };
+
+    NoOosPointTree tree;
+    EXPECT_FALSE(tree.Create(points, 4, domain, 2));
+    auto const remaining = tree.GetEntitiesBreadthFirst();
+    EXPECT_EQ(size_t(3), remaining.size());
+    EXPECT_TRUE(tree.Contains(index_t(0), points));
+    EXPECT_TRUE(tree.Contains(index_t(2), points));
+    EXPECT_TRUE(tree.Contains(index_t(4), points));
+
+    Point3D const extra{ 4.0, 4.0, 4.0 };
+    points.push_back(extra);
+    EXPECT_TRUE(tree.Insert(index_t(5), extra, points));
+
+    std::vector<Point3D> allOutside = {
+      {  50.0,  50.0,  50.0 },
+      { -20.0, -20.0, -20.0 },
+    };
+    NoOosPointTree emptyTree;
+    EXPECT_FALSE(emptyTree.Create(allOutside, 4, domain, 2));
+    EXPECT_TRUE(emptyTree.GetEntitiesBreadthFirst().empty());
+  }
+
+  TEST(DynamicHashCoreRegressionTests, Insert_DefaultOctreeBox_UpdatesLeafMBR)
+  {
+    OctreeBox tree;
+    tree.Init(BoundingBox3D{ { 0.0, 0.0, 0.0 }, { 10.0, 10.0, 10.0 } }, 4);
+    EXPECT_EQ(BoxConfiguration<true>::DEFAULT_TARGET_ELEMENT_NUM_IN_NODES, tree.GetMaxElementNum());
+
+    std::vector<BoundingBox3D> boxes = {
+      { { 1.0, 2.0, 3.0 }, { 4.0, 5.0, 6.0 } },
+    };
+    EXPECT_TRUE(tree.Insert(index_t(0), boxes[0], boxes));
+
+    auto const found = tree.RangeSearch(BoundingBox3D{ { 2.0, 3.0, 4.0 }, { 3.0, 4.0, 5.0 } }, boxes, RangeSearchMode::Overlap);
+    ASSERT_EQ(size_t(1), found.size());
+    EXPECT_EQ(index_t(0), found[0]);
+  }
+
+  TEST(DynamicHashCoreRegressionTests, Clear_ResetsChildIndexMemoryReverseMapAndAllowsReuse)
+  {
+    OctreeBox defaultTree;
+    defaultTree.Clear();
+    EXPECT_EQ(size_t(0), defaultTree.GetNodeCount());
+
+    std::vector<BoundingBox3D> boxes = {
+      { { 0.5, 0.5, 0.5 }, { 1.5, 1.5, 1.5 } },
+      { { 2.5, 2.5, 2.5 }, { 3.5, 3.5, 3.5 } },
+      { { 5.5, 5.5, 5.5 }, { 6.5, 6.5, 6.5 } },
+      { { 7.5, 7.5, 7.5 }, { 8.5, 8.5, 8.5 } },
+    };
+    OctreeBox tree(boxes, 4, BoundingBox3D{ { 0.0, 0.0, 0.0 }, { 10.0, 10.0, 10.0 } }, 1);
+    EXPECT_GT(tree.GetNodeCount(), size_t(1));
+
+    tree.Clear();
+    EXPECT_EQ(size_t(1), tree.GetNodeCount());
+    EXPECT_FALSE(tree.Contains(index_t(0), boxes));
+    EXPECT_FALSE(tree.Erase(index_t(0)));
+    EXPECT_TRUE(tree.GetEntitiesBreadthFirst().empty());
+
+    std::vector<BoundingBox3D> newBoxes = {
+      { { 4.0, 4.0, 4.0 }, { 4.5, 4.5, 4.5 } },
+    };
+    EXPECT_TRUE(tree.Insert(index_t(0), newBoxes[0], newBoxes));
+    auto const found = tree.RangeSearch(BoundingBox3D{ { 3.9, 3.9, 3.9 }, { 4.6, 4.6, 4.6 } }, newBoxes);
+    ASSERT_EQ(size_t(1), found.size());
+    EXPECT_EQ(index_t(0), found[0]);
+  }
+
+  template<NodeGeometryStorage STORAGE>
+  void VerifyMoveForStorage()
+  {
+    using Tree = OrthoTreeBoxND<3, true, double, true, STORAGE>;
+    std::vector<BoundingBox3D> boxes = {
+      { { 1.0, 1.0, 1.0 }, { 2.0, 2.0, 2.0 } },
+      { { 6.0, 6.0, 6.0 }, { 7.0, 7.0, 7.0 } },
+    };
+    Tree tree(boxes, 4, BoundingBox3D{ { 0.0, 0.0, 0.0 }, { 10.0, 10.0, 10.0 } }, 1);
+
+    auto const delta = Point3D{ 15.0, -5.0, 2.5 };
+    auto const boxBefore = tree.GetBox();
+    tree.Move(delta);
+    auto const boxAfter = tree.GetBox();
+
+    for (dim_t d = 0; d < 3; ++d)
+    {
+      EXPECT_NEAR(boxBefore.Min[d] + delta[d], boxAfter.Min[d], 1e-9);
+      EXPECT_NEAR(boxBefore.Max[d] + delta[d], boxAfter.Max[d], 1e-9);
+    }
+
+    auto movedBoxes = boxes;
+    for (auto& b : movedBoxes)
+      for (dim_t d = 0; d < 3; ++d)
+      {
+        b.Min[d] += delta[d];
+        b.Max[d] += delta[d];
+      }
+
+    auto const queryBox = BoundingBox3D{
+      { 15.5, -4.5, 3.0 },
+      { 17.5, -2.5, 5.0 }
+    };
+    auto const found = tree.RangeSearch(queryBox, movedBoxes, RangeSearchMode::Overlap);
+    ASSERT_EQ(size_t(1), found.size());
+    EXPECT_EQ(index_t(0), found[0]);
+  }
+
+  TEST(DynamicHashCoreRegressionTests, Move_AllStorageModes_UpdatesBoundsAndSpaceIndexing)
+  {
+    VerifyMoveForStorage<NodeGeometryStorage::None>();
+    VerifyMoveForStorage<NodeGeometryStorage::MinPoint>();
+    VerifyMoveForStorage<NodeGeometryStorage::MBR>();
+  }
+
+  TEST(DynamicHashCoreRegressionTests, Update_OutOfSpaceDenied_IsAtomic)
+  {
+    std::vector<Point3D> points = {
+      { 1.0, 1.0, 1.0 },
+      { 5.0, 5.0, 5.0 },
+    };
+    NoOosPointTree tree(points, 4, BoundingBox3D{ { 0.0, 0.0, 0.0 }, { 10.0, 10.0, 10.0 } }, 2);
+
+    Point3D const outside{ 50.0, 50.0, 50.0 };
+    EXPECT_FALSE(tree.Update(index_t(0), outside, points));
+    EXPECT_TRUE(tree.Contains(index_t(0), points));
+
+    EXPECT_FALSE(tree.Update(index_t(0), points[0], outside, points));
+    EXPECT_TRUE(tree.Contains(index_t(0), points));
+    EXPECT_EQ(size_t(2), tree.GetEntitiesBreadthFirst().size());
+  }
+
+  TEST(DynamicHashCoreRegressionTests, UpdateIndexes_ParallelAndReverseMapSwapChain)
+  {
+    std::unordered_map<index_t, Point3D> points = {
+      { 1, { 1.0, 1.0, 1.0 } },
+      { 2, { 2.0, 2.0, 2.0 } },
+      { 3, { 6.0, 6.0, 6.0 } },
+      { 4, { 7.0, 7.0, 7.0 } },
+    };
+    OctreePointMap tree(points, 4, BoundingBox3D{ { 0.0, 0.0, 0.0 }, { 10.0, 10.0, 10.0 } }, 1);
+
+    std::unordered_map<index_t, std::optional<index_t>> renameMap = {
+      {   1, index_t(2) },
+      {   2, index_t(3) },
+      {   3, index_t(1) },
+      {   4, std::nullopt },
+      { 999, index_t(1000) },
+    };
+    tree.UpdateIndexes(std::move(renameMap), PAR_EXEC);
+
+    std::unordered_map<index_t, Point3D> renamedPoints = {
+      { 2, { 1.0, 1.0, 1.0 } },
+      { 3, { 2.0, 2.0, 2.0 } },
+      { 1, { 6.0, 6.0, 6.0 } },
+    };
+
+    EXPECT_TRUE(tree.Contains(index_t(1), renamedPoints));
+    EXPECT_TRUE(tree.Contains(index_t(2), renamedPoints));
+    EXPECT_TRUE(tree.Contains(index_t(3), renamedPoints));
+    EXPECT_FALSE(tree.Contains(index_t(4), renamedPoints));
+
+    auto const near1 = tree.RangeSearch(BoundingBox3D{ { 5.5, 5.5, 5.5 }, { 6.5, 6.5, 6.5 } }, renamedPoints);
+    ASSERT_EQ(size_t(1), near1.size());
+    EXPECT_EQ(index_t(1), near1[0]);
+
+    EXPECT_TRUE(tree.Erase(index_t(2)));
+    EXPECT_FALSE(tree.Contains(index_t(2), renamedPoints));
+  }
+
+  TEST(DynamicHashCoreRegressionTests, BulkInsert_FailedEntities_OutOfSpaceDenied)
+  {
+    std::unordered_map<index_t, Point3D> existing;
+    NoOosPointMapTree tree;
+    tree.Init(BoundingBox3D{ { 0.0, 0.0, 0.0 }, { 10.0, 10.0, 10.0 } }, 4, 2);
+
+    std::unordered_map<index_t, Point3D> batch = {
+      {  1,   { 1.0, 1.0, 1.0 } },
+      {  2, { 50.0, 1.0, 1.0 } },
+      {  3,   { 2.0, 2.0, 2.0 } },
+      { 99, { -5.0, 2.0, 2.0 } },
+    };
+    existing.insert(batch.begin(), batch.end());
+
+    std::unordered_set<index_t> failed;
+    EXPECT_FALSE(tree.Insert(batch, existing, SEQ_EXEC, &failed));
+    EXPECT_EQ(size_t(2), failed.size());
+    EXPECT_TRUE(failed.contains(2));
+    EXPECT_TRUE(failed.contains(99));
+    EXPECT_TRUE(tree.Contains(index_t(1), existing));
+    EXPECT_TRUE(tree.Contains(index_t(3), existing));
+    EXPECT_FALSE(tree.Contains(index_t(2), existing));
+  }
+
+  TEST(DynamicHashCoreRegressionTests, BulkInsert_HighDim18D_BitsetRadixPartition)
+  {
+    constexpr dim_t DIM = 18;
+    using Tree18 = OrthoTreePointND<DIM>;
+    using Point18 = PointND<DIM>;
+    using Box18 = BoundingBoxND<DIM>;
+
+    Box18 domain{};
+    domain.Max.fill(10.0);
+
+    Tree18 tree;
+    tree.Init(domain, 3, 2);
+
+    constexpr std::size_t N = 300;
+    std::vector<Point18> pts(N);
+    for (std::size_t i = 0; i < N; ++i)
+    {
+      for (dim_t d = 0; d < DIM; ++d)
+        pts[i][d] = static_cast<double>((i * (d + 1) * 37) % 1000) / 100.0;
+    }
+
+    std::vector<Point18> emptyExisting;
+    EXPECT_TRUE(tree.Insert(std::span(pts), std::span(emptyExisting)));
+    EXPECT_EQ(N, tree.GetEntitiesBreadthFirst().size());
+  }
+
+  TEST(DynamicHashCoreRegressionTests, StableIndex_EraseAndContainsWithReverseMap)
+  {
+    std::vector<Point3D> pts = {
+      { 1.0, 1.0, 1.0 },
+      { 2.0, 2.0, 2.0 },
+      { 6.0, 6.0, 6.0 },
+      { 7.0, 7.0, 7.0 },
+    };
+    StableIndexPointTree tree(pts, 4, BoundingBox3D{ { 0.0, 0.0, 0.0 }, { 10.0, 10.0, 10.0 } }, 2);
+
+    EXPECT_TRUE(tree.Contains(index_t(1), pts));
+    EXPECT_TRUE(tree.Erase(index_t(1)));
+    EXPECT_FALSE(tree.Contains(index_t(1), pts));
+    EXPECT_FALSE(tree.Erase(index_t(1)));
+
+    EXPECT_TRUE(tree.Contains(index_t(0), pts));
+    EXPECT_TRUE(tree.Contains(index_t(2), pts));
+    EXPECT_TRUE(tree.Contains(index_t(3), pts));
+  }
+
+  TEST(DynamicHashCoreRegressionTests, ContainsGeometry_FindsEntityInAncestorNode)
+  {
+    OctreeBox tree;
+    tree.Init(BoundingBox3D{ { 0.0, 0.0, 0.0 }, { 8.0, 8.0, 8.0 } }, 3, 2);
+
+    std::vector<BoundingBox3D> boxes = {
+      { { 0.1, 0.1, 0.1 }, { 0.9, 0.9, 0.9 } },
+      { { 0.2, 0.2, 0.2 }, { 0.8, 0.8, 0.8 } },
+    };
+
+    // Place box 0 into the existing root while deepest leaf does not exist yet,
+    // then create the deepest leaf for box 1 so GetNodeIt(boxes[0]) lands on the leaf.
+    EXPECT_TRUE(tree.InsertIntoLeaf(index_t(0), boxes[0], InsertionMode::ExistingLeaf));
+    EXPECT_TRUE(tree.InsertIntoLeaf(index_t(1), boxes[1], InsertionMode::LowestLeaf));
+    EXPECT_TRUE(tree.Contains(boxes[0], boxes));
+    EXPECT_TRUE(tree.Contains(boxes[1], boxes));
+  }
+
+  TEST(DynamicHashCoreRegressionTests, EntityAdapter_InsertKeyedMoveAndExchangeLvalue)
+  {
+    using Adapter = PointEntityMapAdapter<Point3D>;
+    Adapter::EntityContainer container;
+
+    auto const id = Adapter::Insert(container, std::make_pair(index_t(42), Point3D{ 1.0, 2.0, 3.0 }));
+    EXPECT_EQ(index_t(42), id);
+    EXPECT_TRUE(Adapter::Contains(std::as_const(container), index_t(42)));
+
+    Adapter::Entity replacement{ index_t(42), Point3D{ 4.0, 5.0, 6.0 } };
+    auto const old = Adapter::Exchange(container, index_t(42), replacement);
+    EXPECT_DOUBLE_EQ(1.0, old.second[0]);
+    EXPECT_DOUBLE_EQ(4.0, replacement.second[0]);
+    EXPECT_DOUBLE_EQ(4.0, container.at(index_t(42))[0]);
+  }
+} // namespace DynamicHashCoreRegressionTests

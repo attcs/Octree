@@ -217,6 +217,17 @@ namespace OrthoTree
       return true;
     }
 
+    static constexpr bool AreBoxesEqual(Box const& boxL, Box const& boxR, FloatScalar tolerance) noexcept
+    {
+      for (dim_t dimensionID = 0; dimensionID < DIMENSION_NO; ++dimensionID)
+      {
+        if (std::abs(static_cast<FloatScalar>(Base::GetBoxMinC(boxL, dimensionID)) - static_cast<FloatScalar>(Base::GetBoxMinC(boxR, dimensionID))) > tolerance ||
+            std::abs(static_cast<FloatScalar>(Base::GetBoxMaxC(boxL, dimensionID)) - static_cast<FloatScalar>(Base::GetBoxMaxC(boxR, dimensionID))) > tolerance)
+          return false;
+      }
+      return true;
+    }
+
     ORTHOTREE_FORCEINLINE static constexpr Vector Add(Vector const& ptL, Vector const& ptR) noexcept
     {
       return BuildPoint([&](Vector& point) noexcept {
@@ -1203,6 +1214,7 @@ namespace OrthoTree
         { TAdapter::UniteBoxes(b, cb) } -> std::same_as<void>;
         { TAdapter::UniteBoxWithPoint(b, cv) } -> std::same_as<void>;
         { TAdapter::AreBoxesEqualExact(cb, cb) } -> std::convertible_to<bool>;
+        { TAdapter::AreBoxesEqual(cb, cb, s) } -> std::convertible_to<bool>;
         { TAdapter::GetBoxMinPoint(cb) } -> std::convertible_to<typename TAdapter::Vector>;
         { TAdapter::GetBoxCenter(cb) } -> std::same_as<typename TAdapter::Vector>;
         { TAdapter::GetBoxSize(cb) } -> std::same_as<typename TAdapter::Vector>;

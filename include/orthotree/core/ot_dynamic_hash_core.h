@@ -29,6 +29,7 @@ SOFTWARE.
 #include "../detail/inplace_vector.h"
 #include "../detail/memory_resource.h"
 #include "../detail/partitioning.h"
+#include "../detail/sequence_view.h"
 #include "../detail/si_morton.h"
 #include "../detail/si_mortongrid.h"
 #include "../detail/zip_view.h"
@@ -73,13 +74,12 @@ namespace OrthoTree
     {
       std::size_t operator()(T code) const noexcept
       {
-#if defined(_MSC_VER)
-        if constexpr (sizeof(T) == 8)
+        if constexpr (std::is_integral_v<T> && sizeof(T) == 8)
         {
           if constexpr (sizeof(std::size_t) == 4)
           {
-            uint32_t lo = (uint32_t)(code);
-            uint32_t hi = (uint32_t)(code >> 32);
+            uint32_t lo = static_cast<uint32_t>(code);
+            uint32_t hi = static_cast<uint32_t>(code >> 32);
             uint32_t folded = lo ^ hi;
             folded ^= folded >> 16;
             folded *= 0x45d9f3bU;
@@ -88,20 +88,26 @@ namespace OrthoTree
           }
           else
           {
-            code ^= code >> 30;
-            code *= 0xbf58476d1ce4e5b9ULL;
-            code ^= code >> 27;
-            code *= 0x94d049bb133111ebULL;
-            return static_cast<std::size_t>(code ^ (code >> 31));
+            auto x = static_cast<uint64_t>(code);
+            x ^= x >> 30;
+            x *= 0xbf58476d1ce4e5b9ULL;
+            x ^= x >> 27;
+            x *= 0x94d049bb133111ebULL;
+            return static_cast<std::size_t>(x ^ (x >> 31));
           }
+        }
+        else if constexpr (std::is_integral_v<T> && sizeof(T) == 4)
+        {
+          auto x = static_cast<uint32_t>(code);
+          x = ((x >> 16) ^ x) * 0x45d9f3bU;
+          x = ((x >> 16) ^ x) * 0x45d9f3bU;
+          x = (x >> 16) ^ x;
+          return static_cast<std::size_t>(x);
         }
         else
         {
           return std::hash<T>{}(code);
         }
-#else
-        return std::hash<uint64_t>{}(code);
-#endif
       }
     };
 
@@ -143,6 +149,7 @@ namespace OrthoTree
 
       void Clear() noexcept
       {
+        m_childIndex = {};
         m_entities = {};
         m_children = {};
       }
@@ -331,7 +338,8 @@ namespace OrthoTree
     // Default constructor. Requires InitBase call before usage.
     constexpr DynamicHashOrthoTreeCore() = default;
 
-    constexpr DynamicHashOrthoTreeCore(DynamicHashOrthoTreeCore&&) = default;
+    constexpr DynamicHashOrthoTreeCore(DynamicHashOrthoTreeCore&&) noexcept = default;
+    constexpr DynamicHashOrthoTreeCore& operator=(DynamicHashOrthoTreeCore&&) noexcept = default;
 
     // Initialize the base octree structure
     constexpr DynamicHashOrthoTreeCore(
@@ -371,14 +379,14 @@ namespace OrthoTree
       assert(isSuccessfullyInsertedAllElements);
     }
 
-    DynamicHashOrthoTreeCore(DynamicHashOrthoTreeCore const& other)
+    DynamicHashOrthoTreeCore(DynamicHashOrthoTreeCore const& other) noexcept
     : Base(other)
     , m_nodes(other.m_nodes)
     , m_reverseMap(other.m_reverseMap)
     , m_spaceIndexing(other.m_spaceIndexing)
     {
       auto segments = std::vector<typename detail::MemoryResource<EntityID>::MemorySegment*>(m_nodes.size());
-      int i = 0;
+      std::size_t i = 0;
       for (auto& [key, node] : m_nodes)
       {
         segments[i] = &node.GetEntitySegment();
@@ -387,7 +395,7 @@ namespace OrthoTree
       other.m_memoryResource.Clone(m_memoryResource, segments);
     }
 
-    DynamicHashOrthoTreeCore& operator=(DynamicHashOrthoTreeCore const& other)
+    DynamicHashOrthoTreeCore& operator=(DynamicHashOrthoTreeCore const& other) noexcept
     {
       if (this == &other)
         return *this;
@@ -400,7 +408,7 @@ namespace OrthoTree
 
       // using MR = detail::MemoryResource<EntityID>;
       auto segments = std::vector<typename detail::MemoryResource<EntityID>::MemorySegment*>(m_nodes.size());
-      int i = 0;
+      std::size_t i = 0;
       for (auto& [key, node] : m_nodes)
       {
         segments[i] = &node.GetEntitySegment();
@@ -413,6 +421,9 @@ namespace OrthoTree
   public:
     constexpr TBox GetBox() const noexcept
     {
+      if (m_nodes.empty())
+        return GA::MakeBox();
+
       auto box = GA::MakeBox();
 
       auto const& minPoint = [&]() -> decltype(auto) {
@@ -492,6 +503,12 @@ namespace OrthoTree
     {
       if constexpr (CONFIG::NODE_GEOMETRY_STORAGE == NodeGeometryStorage::None)
       {
+        if constexpr (CONFIG::ALLOW_OUT_OF_SPACE_INSERTION)
+        {
+          if (nodeValue->first == GetRootNodeID())
+            return NodeVector(Base::GetTreeBoxRealMinPoint());
+        }
+
         auto const nodeCenter = m_spaceIndexing.CalculateNodeCenter(nodeValue->first);
         auto const depthID = SI::GetDepthID(nodeValue->first);
         auto const& nodeHalfSize = Base::GetNodeSize(depthID + 1);
@@ -579,7 +596,7 @@ namespace OrthoTree
       }
     }
 
-    bool IsNodeGeometryInitialized(NodeGeometry const& nodeGeometry)
+    bool IsNodeGeometryInitialized(NodeGeometry const& nodeGeometry) const noexcept
     {
       if constexpr (CONFIG::NODE_GEOMETRY_STORAGE == NodeGeometryStorage::MBR)
       {
@@ -633,7 +650,7 @@ namespace OrthoTree
     constexpr void Init(
       TBox const& box,
       depth_t maxDepthID,
-      std::size_t maxElementNo = 11,
+      std::size_t maxElementNo = CONFIG::DEFAULT_TARGET_ELEMENT_NUM_IN_NODES,
       std::size_t estimatedEntityNo = detail::MemoryResource<EntityID>::DEFAULT_PAGE_SIZE) noexcept
     {
       InitBase(detail::ConvertBox<FloatGA, GA>(box), maxDepthID, maxElementNo, estimatedEntityNo);
@@ -648,7 +665,7 @@ namespace OrthoTree
       LocationIterator EndLocationIt;
     };
     template<bool ARE_LOCATIONS_SORTED>
-    constexpr void ProcessNode(depth_t depthID, LocationIterator& locationIt, NodeProcessingData& nodeProcessingData)
+    constexpr void ProcessNode(depth_t depthID, LocationIterator& locationIt, NodeProcessingData& nodeProcessingData) noexcept
     {
       auto& [node, endLocationIt] = nodeProcessingData;
 
@@ -759,12 +776,13 @@ namespace OrthoTree
       std::size_t maxElementNoInNode = CONFIG::DEFAULT_TARGET_ELEMENT_NUM_IN_NODES,
       TExecMode execMode = {}) noexcept
     {
-      auto const boxSpace = boxSpaceOptional ? detail::ConvertBox<FloatGA, GA>(*boxSpaceOptional) : Base::ComputeBoundingBox(entities);
-
       auto const entityNo = entities.size();
-      auto const maxDepthID = (!maxDepthIn || maxDepthIn == depth_t{})
-                              ? detail::EstimateMaxDepth<GA::DIMENSION_NO, SI::MAX_THEORETICAL_DEPTH_ID>(entityNo, maxElementNoInNode)
-                              : *maxDepthIn;
+      auto const boxSpace =
+        boxSpaceOptional ? detail::ConvertBox<FloatGA, GA>(*boxSpaceOptional) : (entityNo > 0 ? Base::ComputeBoundingBox(entities) : FloatGA::MakeBox());
+
+      constexpr depth_t MAX_DEPTH_LIMIT = std::min(CONFIG::MAX_ALLOWED_DEPTH_ID, SI::MAX_THEORETICAL_DEPTH_ID);
+      auto const maxDepthID =
+        (!maxDepthIn || maxDepthIn == depth_t{}) ? detail::EstimateMaxDepth<GA::DIMENSION_NO, MAX_DEPTH_LIMIT>(entityNo, maxElementNoInNode) : *maxDepthIn;
       InitBase(boxSpace, maxDepthID, maxElementNoInNode, entityNo);
 
       if (entityNo == 0)
@@ -775,7 +793,8 @@ namespace OrthoTree
         detail::resize(m_reverseMap, entityNo);
 
       auto mortonIDs = std::vector<typename SI::Location>(entityNo);
-      auto entityIDsView = m_memoryResource.Allocate(entityNo).segment;
+      auto entityIDsSegment = m_memoryResource.AllocatePrimary(entityNo);
+      auto entityIDsView = entityIDsSegment.segment;
 
       auto locationsZip = detail::zip_view(mortonIDs, entityIDsView);
       using Location = decltype(locationsZip)::iterator::value_type;
@@ -785,10 +804,20 @@ namespace OrthoTree
         return { m_spaceIndexing.GetLocation(EA::GetGeometry(entity)), EA::GetEntityID(entities, entity) };
       });
 
+      bool outOfSpace = false;
       auto endIt = locationsZip.end();
       if constexpr (!ARE_ENTITIES_SURELY_IN_MODELSPACE && !CONFIG::ALLOW_OUT_OF_SPACE_INSERTION)
       {
         endIt = std::partition(locationsZip.begin(), endIt, [](auto const& element) { return element.GetFirst().GetDepthID() != INVALID_DEPTH; });
+        outOfSpace = endIt != locationsZip.end();
+        if (outOfSpace)
+        {
+          auto const droppedSegment = typename detail::MemoryResource<EntityID>::MemorySegment{
+            entityIDsSegment.pageID,
+            std::span<EntityID>(endIt.GetSecond(), static_cast<std::size_t>(std::distance(endIt, locationsZip.end())))
+          };
+          m_memoryResource.Deallocate(droppedSegment);
+        }
       }
 
       constexpr bool ARE_LOCATIONS_SORTED = std::is_same_v<TExecMode, ExecutionTags::Parallel>;
@@ -800,15 +829,18 @@ namespace OrthoTree
 
       auto rootNode = *m_nodes.begin();
       m_nodes.clear();
-      detail::reserve(m_nodes, detail::EstimateNodeNumber<GA::DIMENSION_NO, SI::MAX_THEORETICAL_DEPTH_ID>(entityNo, maxDepthID, maxElementNoInNode));
+      detail::reserve(m_nodes, detail::EstimateNodeNumber<GA::DIMENSION_NO, MAX_DEPTH_LIMIT>(entityNo, maxDepthID, maxElementNoInNode));
       BuildSubtree<ARE_LOCATIONS_SORTED>(locationsZip.begin(), endIt, std::move(rootNode), m_nodes);
 
-      if (boxSpaceOptional && !ARE_ENTITIES_SURELY_IN_MODELSPACE)
-        InitializeRootNodeBox(entities);
-      else
-        InitializeSubtreeMinimalNodeGeometry(GetMutableRootNodeValue(), entities);
+      if (endIt != locationsZip.begin())
+      {
+        if (boxSpaceOptional && !ARE_ENTITIES_SURELY_IN_MODELSPACE)
+          InitializeRootNodeBox(entities);
+        else
+          InitializeSubtreeMinimalNodeGeometry(GetMutableRootNodeValue(), entities);
+      }
 
-      return true;
+      return !outOfSpace;
     }
 
     // Create
@@ -882,16 +914,27 @@ namespace OrthoTree
         });
         auto const& changedNodesInDFS = changedNodes;
 
+        constexpr bool IS_CONTIGUOUS_GEOMETRY_RANGE =
+          (EA::ENTITY_ID_STRATEGY != EntityIdStrategy::EntityKeyed) &&
+          std::is_convertible_v<std::ranges::range_value_t<decltype(newEntities)>, typename EA::Geometry>;
+
         auto entityGeometries =
-          std::conditional_t<EA::ENTITY_ID_STRATEGY == EntityIdStrategy::EntityKeyed, std::unordered_map<EntityID, EntityGeometry>, std::vector<EntityGeometry>>{};
+          std::conditional_t<IS_CONTIGUOUS_GEOMETRY_RANGE, std::vector<EntityGeometry>, std::unordered_map<EntityID, EntityGeometry>>{};
         detail::reserve(entityGeometries, detail::size(newEntities));
 
         ORTHOTREE_EXEC_POL_DEF(epu);
-        if constexpr (EA::ENTITY_ID_STRATEGY == EntityIdStrategy::EntityKeyed)
+        if constexpr (IS_CONTIGUOUS_GEOMETRY_RANGE)
+        {
+          entityGeometries.resize(detail::size(newEntities));
+          std::for_each(ORTHOTREE_EXEC_POL_ADD(epu) newEntities.begin(), newEntities.end(), [&](auto const& item) {
+            entityGeometries[detail::getKeyPart(newEntities, item)] = item;
+          });
+        }
+        else
         {
           std::for_each(newEntities.begin(), newEntities.end(), [&](auto const& item) {
             using T = std::remove_cvref_t<decltype(item)>;
-            if constexpr (std::is_convertible_v<T, typename EA::Entity>)
+            if constexpr (EA::ENTITY_ID_STRATEGY == EntityIdStrategy::EntityKeyed && std::is_convertible_v<T, typename EA::Entity>)
             {
               entityGeometries.try_emplace(EA::GetEntityID(item), EA::GetGeometry(item));
             }
@@ -910,38 +953,12 @@ namespace OrthoTree
             }
           });
         }
-        else
-        {
-          entityGeometries.resize(detail::size(newEntities));
-          std::for_each(ORTHOTREE_EXEC_POL_ADD(epu) newEntities.begin(), newEntities.end(), [&](auto const& item) {
-            using T = std::remove_cvref_t<decltype(item)>;
-
-            if constexpr (std::is_convertible_v<T, typename EA::Geometry>)
-            {
-              entityGeometries[detail::getKeyPart(newEntities, item)] = item;
-            }
-            else if constexpr (requires(T v) {
-                                 []<typename U>(U&& u) {
-                                   auto [a, b] = u;
-                                 }(v);
-                               })
-            {
-              auto const& [entityID, entityGeometry] = item;
-              assert(entityID >= existingEntityNum);
-              entityGeometries[entityID - existingEntityNum] = entityGeometry;
-            }
-            else
-            {
-              static_assert(false, "EntityID cannot be determined for non-keyed entities in a non-contiguous container.");
-            }
-          });
-        }
 
         auto getNewEntityGeometry = [&](EntityID id) -> EntityGeometry const& {
-          if constexpr (EA::ENTITY_ID_STRATEGY == EntityIdStrategy::EntityKeyed)
-            return entityGeometries.at(id);
-          else
+          if constexpr (IS_CONTIGUOUS_GEOMETRY_RANGE)
             return entityGeometries[id - existingEntityNum];
+          else
+            return entityGeometries.at(id);
         };
 
         // Reverse DFS order
@@ -1092,8 +1109,9 @@ namespace OrthoTree
 
         if (!isAllEntitiesInserted && failedEntities)
         {
-          failedEntities->reserve(std::distance(endIt, buffer.end()));
-          std::transform(endIt, buffer.end(), std::back_inserter(*failedEntities), [](auto const& element) { return element.id; });
+          failedEntities->reserve(failedEntities->size() + static_cast<std::size_t>(std::distance(endIt, buffer.end())));
+          for (auto it = endIt; it != buffer.end(); ++it)
+            failedEntities->insert(it->id);
         }
 
         if constexpr (EA::ENTITY_ID_STRATEGY != EntityIdStrategy::EntityKeyed)
@@ -1109,7 +1127,7 @@ namespace OrthoTree
       // Configurable digit width
       // Considering 32kB L1 cache with 64B width cache lines: 512 cache lines total is the limit.
       // 3D: 6 bits/64 buckets with 2 cache lines per bucket: 128 cache lines. Other stack variabbles (e.g. histogram / offsets) are also cached.
-      constexpr uint32_t kRadixBits = DIMENSION_NO > 8 ? std::min<uint32_t>(12, DIMENSION_NO) : (9 / DIMENSION_NO) * DIMENSION_NO;
+      constexpr uint32_t kRadixBits = DIMENSION_NO > 16 ? 6u : (DIMENSION_NO > 8 ? 8u : (9 / DIMENSION_NO) * DIMENSION_NO);
       constexpr uint32_t kRadixMaxSize = 1u << kRadixBits;
 
       auto const totalBits = static_cast<uint32_t>(maxDepthID * DIMENSION_NO);
@@ -1118,8 +1136,8 @@ namespace OrthoTree
       auto bucketSort = [&](auto& activeBuckets, auto& histogram, auto& offsets, auto& buffer, auto const& GetBucketID) {
         auto leaderBucketIt = activeBuckets.begin();
         uint32_t leaderBucketID = 0;
-        auto leaderBucketEndIdx = 0;
-        int fromIdx = 0;
+        uint32_t leaderBucketEndIdx = 0;
+        uint32_t fromIdx = 0;
         for (;;)
         {
           if (fromIdx == leaderBucketEndIdx)
@@ -1159,7 +1177,10 @@ namespace OrthoTree
         uint32_t const radixMask = (1u << numBits) - 1;
 
         auto const GetBucketID = [radixShift, radixMask](SI::LocationIDCR key) noexcept -> uint32_t {
-          return static_cast<uint32_t>(key >> radixShift) & radixMask;
+          if constexpr (SI::IS_LINEAR_TREE)
+            return static_cast<uint32_t>(key >> radixShift) & radixMask;
+          else
+            return static_cast<uint32_t>(((key >> radixShift) & typename SI::LocationID(radixMask)).to_ulong());
         };
 
         // Histogram + active bucket tracking + per-bucket LCA fold
@@ -1408,7 +1429,7 @@ namespace OrthoTree
     auto GetParentIt(NodeID nodeID) const noexcept { return GetParentIt(m_nodes, nodeID); }
     auto GetParentIt(NodeID nodeID) noexcept { return GetParentIt(m_nodes, nodeID); }
     auto GetNodeIt(auto const& searchGeometry) const noexcept { return GetNodeIt(m_nodes, m_spaceIndexing.GetNodeID(searchGeometry)); }
-    auto GetNodeIt(auto const& searchGeometry) { return GetNodeIt(m_nodes, m_spaceIndexing.GetNodeID(searchGeometry)); }
+    auto GetNodeIt(auto const& searchGeometry) noexcept { return GetNodeIt(m_nodes, m_spaceIndexing.GetNodeID(searchGeometry)); }
 
     constexpr void UpdateReverseMap(EntityID entityID, NodeIDCR nodeID) noexcept
     {
@@ -1425,7 +1446,7 @@ namespace OrthoTree
       }
     }
 
-    NodeBox InitializeSubtreeMinimalNodeGeometry(MutableNodeValue nodeValue, EntityContainerView entities)
+    NodeBox InitializeSubtreeMinimalNodeGeometry(MutableNodeValue nodeValue, EntityContainerView entities) noexcept
     {
       if constexpr (CONFIG::NODE_GEOMETRY_STORAGE == NodeGeometryStorage::MBR)
       {
@@ -1454,7 +1475,7 @@ namespace OrthoTree
 
     // Cascade update of node geometry by a new geometry
     template<bool IS_ROOT_UPDATE = false>
-    void UpdateMinimalNodeGeometry(MutableNodeValue nodeValue, NodeBox const& newGeometryBox)
+    void UpdateMinimalNodeGeometry(MutableNodeValue nodeValue, NodeBox const& newGeometryBox) noexcept
     {
       if constexpr (CONFIG::NODE_GEOMETRY_STORAGE == NodeGeometryStorage::MBR)
       {
@@ -1525,7 +1546,7 @@ namespace OrthoTree
     }
 
     // Cascade initialization of node geometry
-    void InitializeMinimalNodeGeometry(MutableNodeValue nodeValue, bool isCascadeMode = false, std::optional<NodeBox> entityBox = std::nullopt)
+    void InitializeMinimalNodeGeometry(MutableNodeValue nodeValue, bool isCascadeMode = false, std::optional<NodeBox> entityBox = std::nullopt) noexcept
     {
       if constexpr (CONFIG::NODE_GEOMETRY_STORAGE == NodeGeometryStorage::MBR)
       {
@@ -1563,7 +1584,7 @@ namespace OrthoTree
     }
 
     // Cascade initialization of node geometry
-    void InitializeMinimalNodeGeometry(MutableNodeValue nodeValue, EntityContainerView entities, bool isCascadeMode = false)
+    void InitializeMinimalNodeGeometry(MutableNodeValue nodeValue, EntityContainerView entities, bool isCascadeMode = false) noexcept
     {
       if constexpr (CONFIG::NODE_GEOMETRY_STORAGE == NodeGeometryStorage::MBR)
       {
@@ -1578,7 +1599,7 @@ namespace OrthoTree
       }
     }
 
-    void InitializeRootNodeBox(EntityContainerView entities)
+    void InitializeRootNodeBox(EntityContainerView entities) noexcept
     {
       auto rootNodeValue = GetMutableRootNodeValue();
       if constexpr (CONFIG::NODE_GEOMETRY_STORAGE == NodeGeometryStorage::MBR)
@@ -1676,7 +1697,7 @@ namespace OrthoTree
       InsertedIntoRoot,
       Denied
     };
-    OutOfSpaceInsertionResult HandleOutOfSpaceInsertion(EntityID entityID, EA::Geometry const& entityGeometry)
+    OutOfSpaceInsertionResult HandleOutOfSpaceInsertion(EntityID entityID, EA::Geometry const& entityGeometry) noexcept
     {
       if (!IsGeometryInTree(entityGeometry, GA::BASE_TOLERANCE))
       {
@@ -1778,6 +1799,8 @@ namespace OrthoTree
       // No overflow or non-refinable or max depth reached
       if ((!isPreviouslyOverflowed && !isOverflowed) || (isPreviouslyOverflowed && isNonRefinable) || depthID == Base::GetMaxDepthID())
       {
+        if (!isNonRefinable)
+          UpdateMinimalNodeGeometry(nodeValue, detail::ConvertEntityToBox<FloatGA, GA>(entityGeometry));
         AddNodeEntity(nodeValue, entityID);
         return true;
       }
@@ -1938,6 +1961,12 @@ namespace OrthoTree
       }
       else
       {
+        if constexpr (!CONFIG::ALLOW_OUT_OF_SPACE_INSERTION)
+        {
+          if (!IsGeometryInTree(newEntityGeometry, GA::BASE_TOLERANCE))
+            return false;
+        }
+
         if (!EraseBase<true>(entityID, oldEntityGeometry))
           return false; // entityID was not registered previously.
 
@@ -1952,6 +1981,12 @@ namespace OrthoTree
     // Update id with rebalancing by the new bounding box information
     bool Update(EntityID entityID, EA::Geometry const& newEntityGeometry, EntityContainerView entities) noexcept
     {
+      if constexpr (!CONFIG::ALLOW_OUT_OF_SPACE_INSERTION)
+      {
+        if (!IsGeometryInTree(newEntityGeometry, GA::BASE_TOLERANCE))
+          return false;
+      }
+
       if (!EraseBase<true>(entityID))
         return false;
 
@@ -1971,6 +2006,12 @@ namespace OrthoTree
       }
       else
       {
+        if constexpr (!CONFIG::ALLOW_OUT_OF_SPACE_INSERTION)
+        {
+          if (!IsGeometryInTree(newEntityGeometry, GA::BASE_TOLERANCE))
+            return false;
+        }
+
         if (!EraseBase<true>(entityID, oldEntityGeometry))
           return false; // entityID was not registered previously.
 
@@ -1990,8 +2031,8 @@ namespace OrthoTree
     {
       auto const updateMapEndIterator = updateMap.end();
 
-      auto const UpdateNodes = [&](auto& node) {
-        auto& entityIDs = node.second.GetEntities();
+      auto const UpdateNode = [&](Node& node) -> std::size_t {
+        auto& entityIDs = node.GetEntities();
         auto entityNo = entityIDs.size();
         for (std::size_t i = 0; i < entityNo; ++i)
         {
@@ -2018,27 +2059,123 @@ namespace OrthoTree
             updateMap.erase(it);
         }
 
-        ResizeNodeEntities(node.second, entityNo);
+        return entityNo;
       };
 
       if constexpr (CONFIG::USE_REVERSE_MAPPING)
       {
-        auto nodes = std::unordered_set<NodeID>{};
-        for (auto const [oldEntityID, newEntityID] : updateMap)
-        {
-          nodes.emplace(detail::at(m_reverseMap, oldEntityID));
+        auto nodeSet = std::unordered_set<NodeID>{};
+        std::vector<EntityID> oldKeysToInvalidate;
+        std::vector<std::pair<EntityID, NodeID>> newMappings;
+        oldKeysToInvalidate.reserve(updateMap.size());
+        newMappings.reserve(updateMap.size());
 
-          if (!newEntityID && EA::ENTITY_ID_STRATEGY == EntityIdStrategy::EntityKeyed)
-            detail::erase(m_reverseMap, oldEntityID);
+        for (auto const& [oldEntityID, newEntityID] : updateMap)
+        {
+          auto const pNodeID = detail::get_if(m_reverseMap, oldEntityID);
+          if (!pNodeID || *pNodeID == GetNoneNodeID())
+            continue;
+
+          auto const nodeID = *pNodeID;
+          nodeSet.emplace(nodeID);
+          oldKeysToInvalidate.push_back(oldEntityID);
+
+          if constexpr (EA::ENTITY_ID_STRATEGY == EntityIdStrategy::ContiguousIndex)
+          {
+            newMappings.emplace_back(newEntityID, nodeID);
+          }
+          else if (newEntityID)
+          {
+            newMappings.emplace_back(*newEntityID, nodeID);
+          }
         }
 
-        ORTHOTREE_EXEC_POL_DEF(ep);
-        std::for_each(ORTHOTREE_EXEC_POL_ADD(ep) nodes.begin(), nodes.end(), [&](auto nodeID) { UpdateNodes(*m_nodes.find(nodeID)); });
+        // Invalidate/erase old keys before inserting new keys so swaps/chains are order-independent.
+        for (auto const oldEntityID : oldKeysToInvalidate)
+        {
+          if constexpr (EA::ENTITY_ID_STRATEGY == EntityIdStrategy::EntityKeyed)
+            detail::erase(m_reverseMap, oldEntityID);
+          else
+            detail::set(m_reverseMap, oldEntityID, GetNoneNodeID());
+        }
+
+        for (auto const& [newEntityID, nodeID] : newMappings)
+          UpdateReverseMap(newEntityID, nodeID);
+
+        std::vector<Node*> targetNodes;
+        targetNodes.reserve(nodeSet.size());
+        for (auto const nodeID : nodeSet)
+        {
+          if (auto nodeIt = m_nodes.find(nodeID); nodeIt != m_nodes.end())
+            targetNodes.push_back(&nodeIt->second);
+        }
+
+        if constexpr (std::is_same_v<TExecMode, SeqExec>)
+        {
+          for (Node* nodePtr : targetNodes)
+          {
+            auto const entityNo = UpdateNode(*nodePtr);
+            if constexpr (EA::ENTITY_ID_STRATEGY != EntityIdStrategy::ContiguousIndex)
+            {
+              if (entityNo < nodePtr->GetEntitiesSize())
+                ResizeNodeEntities(*nodePtr, entityNo);
+            }
+          }
+        }
+        else
+        {
+          auto newSizes = std::vector<std::size_t>(targetNodes.size());
+          auto const indices = detail::SequenceView<std::size_t>(0, targetNodes.size());
+          ORTHOTREE_EXEC_POL_DEF(ep);
+          std::for_each(ORTHOTREE_EXEC_POL_ADD(ep) indices.begin(), indices.end(), [&](std::size_t idx) {
+            newSizes[idx] = UpdateNode(*targetNodes[idx]);
+          });
+          if constexpr (EA::ENTITY_ID_STRATEGY != EntityIdStrategy::ContiguousIndex)
+          {
+            for (std::size_t idx = 0; idx < targetNodes.size(); ++idx)
+            {
+              if (newSizes[idx] < targetNodes[idx]->GetEntitiesSize())
+                ResizeNodeEntities(*targetNodes[idx], newSizes[idx]);
+            }
+          }
+        }
       }
       else
       {
-        ORTHOTREE_EXEC_POL_DEF(ep);
-        std::for_each(ORTHOTREE_EXEC_POL_ADD(ep) m_nodes.begin(), m_nodes.end(), UpdateNodes);
+        if constexpr (std::is_same_v<TExecMode, SeqExec>)
+        {
+          for (auto& [_, node] : m_nodes)
+          {
+            auto const entityNo = UpdateNode(node);
+            if constexpr (EA::ENTITY_ID_STRATEGY != EntityIdStrategy::ContiguousIndex)
+            {
+              if (entityNo < node.GetEntitiesSize())
+                ResizeNodeEntities(node, entityNo);
+            }
+          }
+        }
+        else
+        {
+          std::vector<Node*> targetNodes;
+          targetNodes.reserve(m_nodes.size());
+          for (auto& [_, node] : m_nodes)
+            targetNodes.push_back(&node);
+
+          auto newSizes = std::vector<std::size_t>(targetNodes.size());
+          auto const indices = detail::SequenceView<std::size_t>(0, targetNodes.size());
+          ORTHOTREE_EXEC_POL_DEF(ep);
+          std::for_each(ORTHOTREE_EXEC_POL_ADD(ep) indices.begin(), indices.end(), [&](std::size_t idx) {
+            newSizes[idx] = UpdateNode(*targetNodes[idx]);
+          });
+          if constexpr (EA::ENTITY_ID_STRATEGY != EntityIdStrategy::ContiguousIndex)
+          {
+            for (std::size_t idx = 0; idx < targetNodes.size(); ++idx)
+            {
+              if (newSizes[idx] < targetNodes[idx]->GetEntitiesSize())
+                ResizeNodeEntities(*targetNodes[idx], newSizes[idx]);
+            }
+          }
+        }
       }
 
 #ifdef ORTHOTREE__DEBUG_CHECKS
@@ -2062,12 +2199,30 @@ namespace OrthoTree
     // Remove all elements and ids, except Root
     void Clear() noexcept
     {
-      auto& rootNode = m_nodes.at(GetRootNodeID());
-      rootNode.Clear();
-      auto rootNodeCopy = rootNode;
+      if (m_nodes.empty())
+        return;
+
+      if constexpr (CONFIG::USE_REVERSE_MAPPING)
+        detail::clear(m_reverseMap);
+
+      m_memoryResource.Reset();
+      m_memoryResource.Init();
+
+      if constexpr (CONFIG::ALLOW_OUT_OF_SPACE_INSERTION)
+      {
+        if constexpr (CONFIG::NODE_GEOMETRY_STORAGE == NodeGeometryStorage::None)
+        {
+          Base::SetRealTreeMinPoint(m_spaceIndexing.GetMinPoint());
+          Base::SetTreeSize(m_spaceIndexing.GetSize());
+        }
+        else if constexpr (CONFIG::NODE_GEOMETRY_STORAGE == NodeGeometryStorage::MinPoint)
+        {
+          Base::SetTreeSize(FloatGA::Multiply(m_spaceIndexing.GetSize(), TFloatScalar(CONFIG::LOOSE_FACTOR)));
+        }
+      }
 
       m_nodes.clear();
-      m_nodes.emplace(GetRootNodeID(), std::move(rootNodeCopy));
+      m_nodes.emplace(CreateNode(GetRootNodeID()));
     }
 
 
@@ -2075,13 +2230,9 @@ namespace OrthoTree
     template<typename TExecMode = SeqExec>
     void Move(TVector const& moveVector, TExecMode execMode = {}) noexcept
     {
-      if constexpr (CONFIG::NODE_GEOMETRY_STORAGE == NodeGeometryStorage::None)
+      auto const moveF = detail::ConvertPoint<FloatGA, GA>(moveVector);
+      if constexpr (CONFIG::NODE_GEOMETRY_STORAGE == NodeGeometryStorage::MinPoint || CONFIG::NODE_GEOMETRY_STORAGE == NodeGeometryStorage::MBR)
       {
-        return;
-      }
-      else if constexpr (CONFIG::NODE_GEOMETRY_STORAGE == NodeGeometryStorage::MinPoint || CONFIG::NODE_GEOMETRY_STORAGE == NodeGeometryStorage::MBR)
-      {
-        auto const& moveF = detail::ConvertPoint<FloatGA, GA>(moveVector);
         ORTHOTREE_EXEC_POL_DEF(ep); // GCC 11.3
         std::for_each(ORTHOTREE_EXEC_POL_ADD(ep) m_nodes.begin(), m_nodes.end(), [&moveF](auto& pairKeyNode) {
           if constexpr (CONFIG::NODE_GEOMETRY_STORAGE == NodeGeometryStorage::MinPoint)
@@ -2095,12 +2246,14 @@ namespace OrthoTree
             FloatGA::MovePoint(box.minPoint, moveF);
           }
         });
-        m_spaceIndexing.Move(moveVector);
       }
-      else
+      else if constexpr (CONFIG::NODE_GEOMETRY_STORAGE != NodeGeometryStorage::None)
       {
         static_assert(false, "Unsupported NODE_GEOMETRY_STORAGE value!");
       }
+
+      Base::MoveTreeBox(moveF);
+      m_spaceIndexing.Move(moveVector);
     }
 
   private:
@@ -2147,6 +2300,8 @@ namespace OrthoTree
         {
           if constexpr (EA::ENTITY_ID_STRATEGY == EntityIdStrategy::EntityKeyed)
             detail::erase(m_reverseMap, entityID);
+          else if constexpr (EA::ENTITY_ID_STRATEGY == EntityIdStrategy::StableIndex)
+            detail::set(m_reverseMap, entityID, GetNoneNodeID());
         }
       }
       else
@@ -2155,6 +2310,8 @@ namespace OrthoTree
           DecreaseEntityIDs(entityID);
         else if constexpr (CONFIG::USE_REVERSE_MAPPING && EA::ENTITY_ID_STRATEGY == EntityIdStrategy::EntityKeyed)
           detail::erase(m_reverseMap, entityID);
+        else if constexpr (CONFIG::USE_REVERSE_MAPPING && EA::ENTITY_ID_STRATEGY == EntityIdStrategy::StableIndex)
+          detail::set(m_reverseMap, entityID, GetNoneNodeID());
       }
     }
 
@@ -2166,11 +2323,11 @@ namespace OrthoTree
       if constexpr (CONFIG::USE_REVERSE_MAPPING)
       {
         auto pNodeID = detail::get_if(m_reverseMap, entityID);
-        if (!pNodeID)
+        if (!pNodeID || *pNodeID == GetNoneNodeID())
           return false;
 
         auto nodeIt = m_nodes.find(*pNodeID);
-        if (!RemoveNodeEntity(nodeIt->second, entityID))
+        if (nodeIt == m_nodes.end() || !RemoveNodeEntity(nodeIt->second, entityID))
           return false;
 
         RemoveNodeIfPossible(nodeIt);
@@ -2197,14 +2354,14 @@ namespace OrthoTree
     }
 
     template<bool IS_PART_OF_UPDATE = false>
-    constexpr bool EraseBase(EntityID entitiyID, EA::Geometry const& entityGeometry) noexcept
+    constexpr bool EraseBase(EntityID entityID, EA::Geometry const& entityGeometry) noexcept
     {
       auto nodeIt = GetNodeIt(entityGeometry);
       if (nodeIt == m_nodes.end())
         return false; // entity's geometry is not in the handled space
 
       // entityID may be in a parent node, so we need to check all the way up to the root
-      while (!RemoveNodeEntity(nodeIt->second, entitiyID))
+      while (!RemoveNodeEntity(nodeIt->second, entityID))
       {
         nodeIt = GetParentIt(nodeIt->first);
         if (nodeIt == m_nodes.end())
@@ -2212,7 +2369,7 @@ namespace OrthoTree
       }
 
       RemoveNodeIfPossible(nodeIt);
-      ErasePostUpdate<IS_PART_OF_UPDATE>(entitiyID);
+      ErasePostUpdate<IS_PART_OF_UPDATE>(entityID);
       return true;
     }
 
@@ -2226,33 +2383,37 @@ namespace OrthoTree
   public: // Search functions
     bool Contains(EA::Geometry const& geometry, EntityContainerView entities, TFloatScalar tolerance = GA::BASE_TOLERANCE) const noexcept
     {
-      auto const nodeIt = GetNodeIt(geometry);
-      if (nodeIt == m_nodes.end())
-        return false;
+      for (auto nodeIt = GetNodeIt(geometry); nodeIt != m_nodes.end(); nodeIt = GetParentIt(nodeIt->first))
+      {
+        auto const& nodeEntityIDs = GetNodeEntities(&*nodeIt);
+        bool const found = std::any_of(nodeEntityIDs.begin(), nodeEntityIDs.end(), [&](auto const& entityID) {
+          if constexpr (EA::GEOMETRY_TYPE == GeometryType::Point)
+          {
+            return GA::ArePointsEqual(geometry, EA::GetGeometry(entities, entityID), tolerance);
+          }
+          else if constexpr (EA::GEOMETRY_TYPE == GeometryType::Box)
+          {
+            return GA::AreBoxesEqual(geometry, EA::GetGeometry(entities, entityID), tolerance);
+          }
+          else
+          {
+            static_assert(false, "Unsupported geometry type!");
+          }
+          ORTHOTREE_UNREACHABLE();
+        });
+        if (found)
+          return true;
+      }
 
-      auto const& nodeEntityIDs = GetNodeEntities(&*nodeIt);
-      return std::any_of(nodeEntityIDs.begin(), nodeEntityIDs.end(), [&](auto const& entityID) {
-        if constexpr (EA::GEOMETRY_TYPE == GeometryType::Point)
-        {
-          return GA::ArePointsEqual(geometry, EA::GetGeometry(entities, entityID), tolerance);
-        }
-        else if constexpr (EA::GEOMETRY_TYPE == GeometryType::Box)
-        {
-          return GA::AreBoxesEqual(geometry, EA::GetGeometry(entities, entityID), tolerance);
-        }
-        else
-        {
-          static_assert(false, "Unsupported geometry type!");
-        }
-        ORTHOTREE_UNREACHABLE();
-      });
+      return false;
     }
 
     bool Contains(EntityID const& entityID, EntityContainerView entities, TFloatScalar tolerance = GA::BASE_TOLERANCE) const noexcept
     {
       if constexpr (CONFIG::USE_REVERSE_MAPPING)
       {
-        return detail::get_if(m_reverseMap, entityID) != nullptr;
+        auto const pNodeID = detail::get_if(m_reverseMap, entityID);
+        return pNodeID != nullptr && *pNodeID != GetNoneNodeID();
       }
       else
       {

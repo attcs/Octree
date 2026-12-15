@@ -354,6 +354,92 @@ namespace BVHTests
       auto ids = CollectAllEntities(bvh);
       EXPECT_TRUE((ids.size() == 2));
     }
+
+    TEST(StaticBVHLinearCoreTests, EmptyAndDefaultConstructed_SafeAccess)
+    {
+      StaticBVHPoint3D bvh;
+      EXPECT_EQ(size_t(0), bvh.GetNodeCount());
+      EXPECT_EQ(depth_t(0), bvh.GetDepthNo());
+      EXPECT_EQ(INVALID_DEPTH, bvh.GetMaxDepthID());
+
+      auto const box = bvh.GetBox();
+      EXPECT_DOUBLE_EQ(0.0, box.Min[0]);
+      EXPECT_DOUBLE_EQ(0.0, box.Max[0]);
+
+      auto const children = bvh.GetNodeChildren(0);
+      EXPECT_EQ(children.begin(), children.end());
+    }
+
+    TEST(StaticBVHLinearCoreTests, ReCreate_ClearsPreviousStateAndHandlesEmpty)
+    {
+      std::vector<Point3D> points20;
+      for (int i = 0; i < 20; ++i)
+        points20.push_back({ double(i), double(i * 2), double(i * 3) });
+
+      StaticBVHPoint3D bvh;
+      EXPECT_TRUE(bvh.Create(points20, 2));
+      EXPECT_EQ(size_t(20), CollectAllEntities(bvh).size());
+
+      std::vector<Point3D> points3 = {
+        { 0.0, 0.0, 0.0 },
+        { 1.0, 0.0, 0.0 },
+        { 2.0, 0.0, 0.0 },
+      };
+      EXPECT_TRUE(bvh.Create(points3, 2));
+      EXPECT_EQ(size_t(3), CollectAllEntities(bvh).size());
+
+      EXPECT_TRUE(bvh.Create(std::vector<Point3D>{}, 2));
+      EXPECT_EQ(size_t(0), bvh.GetNodeCount());
+      EXPECT_EQ(depth_t(0), bvh.GetDepthNo());
+      EXPECT_EQ(INVALID_DEPTH, bvh.GetMaxDepthID());
+    }
+
+    TEST(StaticBVHLinearCoreTests, StoragePromotion_AvoidsNodeStorage256Overflow)
+    {
+      constexpr std::size_t N = 150;
+      std::vector<BoundingBox3D> boxes;
+      boxes.reserve(N);
+      for (std::size_t i = 0; i < N; ++i)
+      {
+        double const x = static_cast<double>(i * 3);
+        boxes.push_back({ { x, 0.0, 0.0 }, { x + 1.0, 1.0, 1.0 } });
+      }
+
+      StaticBVHBox3D bvh;
+      EXPECT_TRUE(bvh.Create(boxes, 1));
+      EXPECT_GT(bvh.GetNodeCount(), N);
+      EXPECT_EQ(N, CollectAllEntities(bvh).size());
+
+      auto const found = bvh.RangeSearch(BoundingBox3D{ { -1.0, -1.0, -1.0 }, { 500.0, 2.0, 2.0 } }, boxes);
+      EXPECT_EQ(N, found.size());
+    }
+
+    TEST(StaticBVHLinearCoreTests, FindBestSplitAxis_CoincidentAndExtremeValues)
+    {
+      std::vector<Point3D> points = {
+        {   1.0,   1.0, 1.0 },
+        {   1.0,   1.0, 1.0 },
+        { -1e100, 0.0, 0.0 },
+        {  1e100, 0.0, 0.0 },
+        { std::numeric_limits<double>::quiet_NaN(), 0.0, 0.0 },
+      };
+
+      StaticBVHPoint3D bvh;
+      EXPECT_TRUE(bvh.Create(points, 1));
+      EXPECT_EQ(points.size(), CollectAllEntities(bvh).size());
+    }
+
+#ifdef GTEST_HAS_DEATH_TEST
+    TEST(StaticBVHLinearCoreTests, Create_ZeroMaxElementNo_Crashes)
+    {
+      std::vector<Point3D> points = {
+        { 0.0, 0.0, 0.0 },
+        { 1.0, 1.0, 1.0 },
+      };
+      StaticBVHPoint3D bvh;
+      EXPECT_DEATH({ bvh.Create(points, 0); }, "");
+    }
+#endif
   }
 
 

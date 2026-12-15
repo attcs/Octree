@@ -850,7 +850,7 @@ namespace Box_InsertTest
     std::vector<BoundingBox3D> boxes0;
     OctreeBox tree(
       boxes0,
-      21,
+      19,
       BoundingBox3D{
         { -10, -10, -10 },
         { +10, +10, +10 }
@@ -872,6 +872,62 @@ namespace Box_InsertTest
     }
     tree.UpdateIndexes({});
   }
+
+  struct OctreeBoxDepth21Config : BoxConfiguration<true>
+  {
+    static constexpr depth_t MAX_ALLOWED_DEPTH_ID = depth_t{ 21 };
+  };
+
+  TEST(Box_InsertTest, AddToEmptyTree_Depth21)
+  {
+    using OctreeBoxDepth21 =
+      OrthoTreeBase<BoxEntitySpanAdapter<BoundingBox3D>, GeneralGeometryAdapterND<3, BaseGeometryType>, OctreeBoxDepth21Config>;
+
+    std::vector<BoundingBox3D> boxes0;
+    OctreeBoxDepth21 tree(
+      boxes0,
+      21,
+      BoundingBox3D{
+        { -10, -10, -10 },
+        { +10, +10, +10 }
+      },
+      2);
+    EXPECT_EQ(depth_t{ 21 }, tree.GetMaxDepthID());
+
+    std::vector<BoundingBox3D> boxes = {
+      { { -2.00375, -0.20375, +0.19625 }, { -1.52125, -0.19625, +0.20375 } },
+      { { -0.88692, -1.05210, -0.80026 }, { +0.88692, +0.72175, +0.97359 } },
+      { { -0.78692, -1.05210, -0.80026 }, { +0.98692, +0.72175, +0.97359 } },
+      { { -0.68692, -1.05210, -0.80026 }, { +1.08692, +0.72175, +0.97359 } },
+      { { -0.58692, -1.05210, -0.80026 }, { +1.18692, +0.72175, +0.97359 } },
+    };
+
+    for (EntityID i = 0; i < boxes.size(); ++i)
+    {
+      EXPECT_TRUE((tree.InsertIntoLeaf(i, boxes[i], InsertionMode::LowestLeaf)));
+      boxes0.emplace_back(boxes[i]);
+    }
+    tree.UpdateIndexes({});
+  }
+
+#ifdef GTEST_HAS_DEATH_TEST
+  TEST(Box_InsertTest, AddToEmptyTree_Depth21_ExceedsDefaultMaxDepth)
+  {
+    EXPECT_DEATH(
+      {
+        std::vector<BoundingBox3D> boxes0;
+        OctreeBox tree(
+          boxes0,
+          21,
+          BoundingBox3D{
+            { -10, -10, -10 },
+            { +10, +10, +10 }
+          },
+          2);
+      },
+      "");
+  }
+#endif
 
   TEST(Box_InsertTest, CreateWithDataThenInsert)
   {

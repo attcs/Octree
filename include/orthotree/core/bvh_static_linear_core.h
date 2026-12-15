@@ -2,7 +2,6 @@
 
 #include "../adapters/general.h"
 #include "../core/entity_adapter.h"
-#include "../core/ot_query.h"
 #include "../detail/sequence_view.h"
 #include "types.h"
 
@@ -10,9 +9,10 @@
 #include <array>
 #include <cmath>
 #include <limits>
+#include <map>
 #include <queue>
 #include <span>
-#include <stack>
+#include <unordered_map>
 #include <variant>
 #include <vector>
 
@@ -105,8 +105,8 @@ namespace OrthoTree
     }
 
   public:
-    constexpr depth_t GetMaxDepthID() const { return m_maxDepthNo - 1; }
-    constexpr depth_t GetDepthNo() const { return m_maxDepthNo; }
+    constexpr depth_t GetMaxDepthID() const noexcept { return m_maxDepthNo == 0 ? INVALID_DEPTH : m_maxDepthNo - 1; }
+    constexpr depth_t GetDepthNo() const noexcept { return m_maxDepthNo; }
     constexpr std::size_t GetMaxElementNum() const noexcept { return m_maxElementNum; }
 
     constexpr TBox GetBox() const noexcept
@@ -146,7 +146,7 @@ namespace OrthoTree
     {
       return std::visit(
         [nodeID](auto const& nodes) {
-          if (nodeID >= NodeValue(nodes.nodeChildSegmentBegins.size()) - 1)
+          if (nodes.nodeChildSegmentBegins.size() <= 1 || nodeID < 0 || static_cast<std::size_t>(nodeID) >= nodes.nodeChildSegmentBegins.size() - 1)
             return detail::SequenceView<NodeID>(static_cast<NodeID>(0), static_cast<NodeID>(0));
 
           return detail::SequenceView<NodeID>(
@@ -238,7 +238,13 @@ namespace OrthoTree
         Geometry const scale = Geometry(CONFIG::SAH_BIN_COUNT) / (boundsMax - boundsMin);
         for (auto const& ed : entities)
         {
-          int binIdx = std::min(CONFIG::SAH_BIN_COUNT - 1, static_cast<int>((FloatGA::GetPointC(ed.center, dimID) - boundsMin) * scale));
+          auto const rawIdx = (FloatGA::GetPointC(ed.center, dimID) - boundsMin) * scale;
+          int binIdx = 0;
+          if (rawIdx >= Geometry(CONFIG::SAH_BIN_COUNT - 1))
+            binIdx = CONFIG::SAH_BIN_COUNT - 1;
+          else if (rawIdx > Geometry(0))
+            binIdx = static_cast<int>(rawIdx);
+
           ++bins[binIdx].count;
           FloatGA::UniteBoxes(bins[binIdx].bounds, ed.box);
         }
@@ -256,7 +262,7 @@ namespace OrthoTree
             leftCount[i] = leftSum;
             if (bins[i].count > 0)
               FloatGA::UniteBoxes(leftBox, bins[i].bounds);
-            leftArea[i] = FloatGA::GetBoxSurfaceArea(leftBox);
+            leftArea[i] = leftSum > 0 ? FloatGA::GetBoxSurfaceArea(leftBox) : Geometry(0);
           }
         }
         {
@@ -268,7 +274,7 @@ namespace OrthoTree
             rightCount[i - 1] = rightSum;
             if (bins[i].count > 0)
               FloatGA::UniteBoxes(rightBox, bins[i].bounds);
-            rightArea[i - 1] = FloatGA::GetBoxSurfaceArea(rightBox);
+            rightArea[i - 1] = rightSum > 0 ? FloatGA::GetBoxSurfaceArea(rightBox) : Geometry(0);
           }
         }
 
@@ -293,7 +299,7 @@ namespace OrthoTree
     }
 
 
-    constexpr NodeID CreateBVHNode(uint8_t depthID, uint32_t nodeEntityBeginID, uint32_t nodeEntityCount, uint32_t childNodeCount) noexcept
+    constexpr NodeID CreateBVHNode(uint8_t depthID, storage_index_t nodeEntityBeginID, storage_index_t nodeEntityCount, uint32_t childNodeCount) noexcept
     {
       auto const nodeID = static_cast<NodeID>(GetNodeCount());
 
@@ -333,15 +339,15 @@ namespace OrthoTree
     {
       struct NodeProcessingData
       {
-        uint32_t beginID;
-        uint32_t length;
+        storage_index_t beginID;
+        storage_index_t length;
         uint8_t depthID;
       };
 
       if constexpr (std::is_same_v<TExecMode, SeqExec>)
       {
         std::queue<NodeProcessingData> q;
-        q.push({ 0, static_cast<uint32_t>(buildData.size()), 0 });
+        q.push({ 0, static_cast<storage_index_t>(buildData.size()), 0 });
 
         while (!q.empty())
         {
@@ -357,8 +363,8 @@ namespace OrthoTree
 
           struct SubRange
           {
-            uint32_t beginID;
-            uint32_t length;
+            storage_index_t beginID;
+            storage_index_t length;
           };
           std::array<SubRange, CHILD_NUM> subRanges;
           subRanges[0] = { r.beginID, r.length };
@@ -383,11 +389,11 @@ namespace OrthoTree
             auto partIt = std::partition(subSpan.begin(), subSpan.end(), [&](auto const& ed) {
               return FloatGA::GetPointC(ed.center, split.axis) < split.splitPos;
             });
-            uint32_t leftCount = static_cast<uint32_t>(partIt - subSpan.begin());
-            leftCount = std::clamp(leftCount, uint32_t(1), sub.length - 1);
+            storage_index_t leftCount = static_cast<storage_index_t>(partIt - subSpan.begin());
+            leftCount = std::clamp<storage_index_t>(leftCount, 1, sub.length - 1);
 
-            uint32_t origBegin = sub.beginID;
-            uint32_t origLength = sub.length;
+            storage_index_t origBegin = sub.beginID;
+            storage_index_t origLength = sub.length;
             sub = { origBegin, leftCount };
             subRanges[rangeCount] = { origBegin + leftCount, origLength - leftCount };
             ++rangeCount;
@@ -411,14 +417,14 @@ namespace OrthoTree
       else
       {
         std::vector<NodeProcessingData> currentLevel;
-        currentLevel.push_back({ 0, static_cast<uint32_t>(buildData.size()), 0 });
+        currentLevel.push_back({ 0, static_cast<storage_index_t>(buildData.size()), 0 });
 
         while (!currentLevel.empty())
         {
           struct SubRange
           {
-            uint32_t beginID;
-            uint32_t length;
+            storage_index_t beginID;
+            storage_index_t length;
           };
           struct SplitResult
           {
@@ -461,11 +467,11 @@ namespace OrthoTree
               auto partIt = std::partition(subSpan.begin(), subSpan.end(), [&](auto const& ed) {
                 return FloatGA::GetPointC(ed.center, split.axis) < split.splitPos;
               });
-              uint32_t leftCount = static_cast<uint32_t>(partIt - subSpan.begin());
-              leftCount = std::clamp(leftCount, uint32_t(1), sub.length - 1);
+              storage_index_t leftCount = static_cast<storage_index_t>(partIt - subSpan.begin());
+              leftCount = std::clamp<storage_index_t>(leftCount, 1, sub.length - 1);
 
-              uint32_t origBegin = sub.beginID;
-              uint32_t origLength = sub.length;
+              storage_index_t origBegin = sub.beginID;
+              storage_index_t origLength = sub.length;
               sub = { origBegin, leftCount };
               res.subRanges[res.rangeCount] = { origBegin + leftCount, origLength - leftCount };
               ++res.rangeCount;
@@ -526,7 +532,7 @@ namespace OrthoTree
         std::visit(
           [&](auto const& nodes) {
             auto const [entityBeginID, entityLength] = nodes.nodeEntitySegment[nodeID];
-            for (uint32_t j = entityBeginID, endID = entityBeginID + entityLength; j < endID; ++j)
+            for (storage_index_t j = entityBeginID, endID = static_cast<storage_index_t>(entityBeginID) + entityLength; j < endID; ++j)
               detail::UniteInBox<FloatGA, GA>(nodeBox, EA::GetGeometry(entities, m_entityStorage[j]));
 
             if (nodes.nodeChildSegmentBegins.size() <= static_cast<size_t>(nodeID) + 1)
@@ -566,12 +572,17 @@ namespace OrthoTree
     template<typename TExecMode = SeqExec>
     bool Create(EA::EntityContainerView entities, std::size_t maxElementNoInNode = CONFIG::DEFAULT_TARGET_ELEMENT_NUM_IN_NODES, TExecMode execMode = {}) noexcept
     {
+      ORTHOTREE_CRASH_IF(maxElementNoInNode == 0, "maxElementNoInNode must be larger than 0.");
+
+      m_nodes = NodeStorage256{};
+      m_entityStorage.clear();
+      m_nodeGeometry.clear();
+      m_maxElementNum = maxElementNoInNode;
+      m_maxDepthNo = 0;
+
       auto const entityCount = entities.size();
       if (entityCount == 0)
         return true;
-
-      m_maxElementNum = maxElementNoInNode;
-      m_maxDepthNo = 0;
 
       // Estimate max depth: log_{CHILD_NUM}(entityCount / maxElementNoInNode)
       auto const maxDepthID = [&]() -> uint8_t {
@@ -602,11 +613,12 @@ namespace OrthoTree
         return std::make_pair(EntityBuildData{ entityID, center, entityBox }, entityID);
       });
 
-      // Initialize node storage variant
+      // Initialize node storage variant using worst-case node bound
+      auto const maxNodeCount = entityCount * 2;
       auto const estimatedNodeCount = std::max<std::size_t>(16, entityCount / std::max<std::size_t>(1, maxElementNoInNode) * 4);
-      if (IsFit<NodeStorage256>(entityCount, estimatedNodeCount))
+      if (IsFit<NodeStorage256>(entityCount, maxNodeCount))
         m_nodes = NodeStorage256{ .nodeChildSegmentBegins = { 1 }, .nodeEntitySegment = {} };
-      else if (IsFit<NodeStorage65536>(entityCount, estimatedNodeCount))
+      else if (IsFit<NodeStorage65536>(entityCount, maxNodeCount))
         m_nodes = NodeStorage65536{ .nodeChildSegmentBegins = { 1 }, .nodeEntitySegment = {} };
       else
         m_nodes = NodeStorageGeneral{ .nodeChildSegmentBegins = { 1 }, .nodeEntitySegment = {} };
@@ -649,7 +661,4 @@ namespace OrthoTree
 
     static constexpr bool AreChildNodesOverlapping() noexcept { return true; }
   };
-
-  template<typename TEntityAdapter, typename TGeometryAdapter, typename TConfiguration>
-  using StaticBVHLinearBase = OrthoTreeQueryBase<StaticBVHLinearCore<TEntityAdapter, TGeometryAdapter, TConfiguration>>;
 } // namespace OrthoTree

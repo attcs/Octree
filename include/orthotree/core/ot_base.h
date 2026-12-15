@@ -101,7 +101,9 @@ namespace OrthoTree
     constexpr void InitBase(NodeVector const& treeMinPoint, NodeVector const& treeSize, depth_t maxDepthID, std::size_t maxElementNo) noexcept
     {
       ORTHOTREE_CRASH_IF(maxDepthID < 1, "maxDepthID must be larger than 0!");
-      ORTHOTREE_CRASH_IF(maxDepthID > SI::MAX_THEORETICAL_DEPTH_ID, "maxDepthID is larger than the applicable with the current GA::DIMENSION_NO!");
+      ORTHOTREE_CRASH_IF(
+        maxDepthID > std::min(CONFIG::MAX_ALLOWED_DEPTH_ID, SI::MAX_THEORETICAL_DEPTH_ID),
+        "maxDepthID is larger than the applicable with the current GA::DIMENSION_NO and Configuration::MAX_ALLOWED_DEPTH_ID!");
       ORTHOTREE_CRASH_IF(maxDepthID >= std::numeric_limits<uint8_t>::max(), "maxDepthID is too large.");
       ORTHOTREE_CRASH_IF(maxElementNo == 0, "maxElementNo must be larger than 0. It is allowed max entity number for one node.");
       ORTHOTREE_CRASH_IF(CHAR_BIT * sizeof(GridID) < maxDepthID, "GridID and maxDepthID are not compatible.");
@@ -164,7 +166,7 @@ namespace OrthoTree
     }
 
   public:
-    constexpr depth_t GetExaminationLevelID(depth_t depthID) const { return m_maxDepthID - depthID; }
+    constexpr depth_t GetExaminationLevelID(depth_t depthID) const noexcept { return m_maxDepthID - depthID; }
 
 
     constexpr NodeVector CalculateNodeSize(depth_t depthID) const noexcept
@@ -180,10 +182,15 @@ namespace OrthoTree
     static constexpr bool AreChildNodesOverlapping() noexcept { return CONFIG::LOOSE_FACTOR > 1.0; }
 
   protected:
-    constexpr decltype(auto) GetNodeSize(depth_t depthID) const
+    constexpr decltype(auto) GetNodeSize(depth_t depthID) const noexcept
     {
       if constexpr (CONFIG::NODE_GEOMETRY_STORAGE == NodeGeometryStorage::None)
       {
+        if constexpr (CONFIG::ALLOW_OUT_OF_SPACE_INSERTION)
+        {
+          if (depthID == 0)
+            return NodeVector(m_realTreeBox.size);
+        }
         return CalculateNodeSize(depthID);
       }
       else
@@ -238,6 +245,18 @@ namespace OrthoTree
       else if constexpr (CONFIG::NODE_GEOMETRY_STORAGE == NodeGeometryStorage::MinPoint)
       {
         m_nodeSize[0] = treeSize;
+      }
+    }
+
+    constexpr void MoveTreeBox(NodeVector const& moveF) noexcept
+    {
+      if constexpr (CONFIG::NODE_GEOMETRY_STORAGE == NodeGeometryStorage::None || CONFIG::NODE_GEOMETRY_STORAGE == NodeGeometryStorage::MBR)
+      {
+        FloatGA::MovePoint(m_nominalTreeBox.minPoint, moveF);
+      }
+      if constexpr (CONFIG::NODE_GEOMETRY_STORAGE == NodeGeometryStorage::None && CONFIG::ALLOW_OUT_OF_SPACE_INSERTION)
+      {
+        FloatGA::MovePoint(m_realTreeBox.minPoint, moveF);
       }
     }
   };

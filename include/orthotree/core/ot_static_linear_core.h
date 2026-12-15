@@ -98,7 +98,10 @@ namespace OrthoTree
     // Default constructor. Requires Create call before usage.
     constexpr StaticLinearOrthoTreeCore() = default;
 
-    constexpr StaticLinearOrthoTreeCore(StaticLinearOrthoTreeCore&&) = default;
+    constexpr StaticLinearOrthoTreeCore(StaticLinearOrthoTreeCore const&) = default;
+    constexpr StaticLinearOrthoTreeCore& operator=(StaticLinearOrthoTreeCore const&) = default;
+    constexpr StaticLinearOrthoTreeCore(StaticLinearOrthoTreeCore&&) noexcept = default;
+    constexpr StaticLinearOrthoTreeCore& operator=(StaticLinearOrthoTreeCore&&) noexcept = default;
 
     // Initialize the base octree structure with entity collection
     template<typename TExecMode = SeqExec>
@@ -131,6 +134,9 @@ namespace OrthoTree
   public:
     constexpr TBox GetBox() const noexcept
     {
+      if (GetNodeCount() == 0)
+        return GA::MakeBox();
+
       auto box = GA::MakeBox();
       auto const& minPoint = [&]() -> decltype(auto) {
         if constexpr (CONFIG::NODE_GEOMETRY_STORAGE == NodeGeometryStorage::MBR)
@@ -193,7 +199,7 @@ namespace OrthoTree
     {
       return std::visit(
         [nodeID](auto const& nodes) {
-          if (nodeID >= nodes.nodeChildSegmentBegins.size() - 1)
+          if (nodes.nodeChildSegmentBegins.size() <= 1 || nodeID >= nodes.nodeChildSegmentBegins.size() - 1)
             return detail::SequenceView<NodeID>(static_cast<NodeID>(0), static_cast<NodeID>(0));
 
           return detail::SequenceView<NodeID>(
@@ -279,7 +285,7 @@ namespace OrthoTree
 
   private:
     template<typename TExecMode = SeqExec>
-    void InitializeMinimalNodeGeometry(EntityContainerView entities, TExecMode execMode = {})
+    void InitializeMinimalNodeGeometry(EntityContainerView entities, TExecMode execMode = {}) noexcept
     {
       if constexpr (CONFIG::NODE_GEOMETRY_STORAGE == NodeGeometryStorage::MBR)
       {
@@ -298,10 +304,10 @@ namespace OrthoTree
           std::visit(
             [&](auto const& nodes) {
               auto const [beginID, length] = nodes.nodeEntitySegment[nodeID];
-              for (uint32_t j = beginID, endID = beginID + length; j < endID; ++j)
+              for (storage_index_t j = beginID, endID = static_cast<storage_index_t>(beginID) + length; j < endID; ++j)
                 detail::UniteInBox<FloatGA, GA>(nodeBox, EA::GetGeometry(entities, m_entityStorage[j]));
 
-              if (nodes.nodeChildSegmentBegins.size() <= nodeID + 1)
+              if (nodes.nodeChildSegmentBegins.size() <= static_cast<std::size_t>(nodeID) + 1)
                 return;
 
               auto const childBeginNodeID = nodes.nodeChildSegmentBegins[nodeID];
@@ -330,18 +336,33 @@ namespace OrthoTree
   private:
     constexpr std::size_t GetMaxPossibleNodeCount(std::size_t entityCount) const noexcept
     {
+      if (entityCount == 0)
+        return 0;
+
       // Assuming perfect tree
       // - All entities are in a leaf node as a single entity
 
-      auto const calculateNodeNum = [](depth_t depthID) {
-        return (detail::pow2(GA::DIMENSION_NO * depthID) - 1) / (SI::CHILD_NO - 1);
+      auto const calculateNodeNum = [](depth_t depthID) noexcept -> std::size_t {
+        auto const totalBits = static_cast<std::size_t>(GA::DIMENSION_NO) * (static_cast<std::size_t>(depthID) + 1);
+        if (totalBits >= sizeof(std::size_t) * CHAR_BIT)
+          return std::numeric_limits<std::size_t>::max();
+
+        return (detail::pow2(totalBits) - 1) / (SI::CHILD_NO - 1);
       };
 
       auto const maxNodeNumByMaxDepth = calculateNodeNum(Base::GetMaxDepthID());
-      auto const possiblyFullLevels = std::min(Base::GetMaxDepthID(), std::bit_width(entityCount - 1) / GA::DIMENSION_NO);
-      auto const maxNodeNumByEntities = calculateNodeNum(possiblyFullLevels) + (Base::GetMaxDepthID() - possiblyFullLevels) * entityCount;
+      auto const possiblyFullLevels = std::min(Base::GetMaxDepthID(), static_cast<depth_t>(std::bit_width(entityCount - 1) / GA::DIMENSION_NO));
+      auto const fullNodes = calculateNodeNum(possiblyFullLevels);
+      auto const tailLevels = Base::GetMaxDepthID() - possiblyFullLevels;
 
-      return static_cast<std::size_t>(std::min(maxNodeNumByEntities, maxNodeNumByMaxDepth));
+      std::size_t maxNodeNumByEntities = std::numeric_limits<std::size_t>::max();
+      if (fullNodes != std::numeric_limits<std::size_t>::max())
+      {
+        if (tailLevels == 0 || entityCount <= (std::numeric_limits<std::size_t>::max() - fullNodes) / tailLevels)
+          maxNodeNumByEntities = fullNodes + tailLevels * entityCount;
+      }
+
+      return std::min(maxNodeNumByEntities, maxNodeNumByMaxDepth);
     }
 
     constexpr void InitNodeGeometry(NodeID nodeID, SI::Location location, MGSI const& spaceIndexing) noexcept
@@ -381,7 +402,7 @@ namespace OrthoTree
 #pragma GCC diagnostic ignored "-Wstringop-overflow"
 #pragma GCC diagnostic ignored "-Warray-bounds"
 #endif
-    constexpr NodeID CreateNode(SI::Location location, uint32_t nodeEntityBeginID, uint32_t nodeEntityCount, uint32_t childNodeCount, MGSI const& spaceIndexing)
+    constexpr NodeID CreateNode(SI::Location location, storage_index_t nodeEntityBeginID, storage_index_t nodeEntityCount, uint32_t childNodeCount, MGSI const& spaceIndexing) noexcept
     {
       auto const nodeID = static_cast<NodeID>(m_nodeDepthIDs.size());
 
@@ -424,13 +445,13 @@ namespace OrthoTree
       struct NodeProcessingData
       {
         typename SI::Location location = {};
-        uint32_t beginID = 0, length = 0;
+        storage_index_t beginID = 0, length = 0;
       };
 
       using LCAC = typename SI::template LowestCommonAncestorCalculator<EA::GEOMETRY_TYPE != OrthoTree::GeometryType::Point>;
 
       auto nodeQueue = std::queue<NodeProcessingData>();
-      nodeQueue.push(NodeProcessingData{ {}, 0, detail::size<uint32_t>(rootBeginLocationIt, rootEndLocationIt) });
+      nodeQueue.push(NodeProcessingData{ {}, 0, detail::size<storage_index_t>(rootBeginLocationIt, rootEndLocationIt) });
 
       while (!nodeQueue.empty())
       {
@@ -449,7 +470,7 @@ namespace OrthoTree
         auto endIt = beginIt + nodeEntityCount;
         auto const endID = nodeEntityBeginID + nodeEntityCount;
 
-        uint32_t nonRefinableEntityCount = 0;
+        storage_index_t nonRefinableEntityCount = 0;
         if constexpr (EA::GEOMETRY_TYPE == OrthoTree::GeometryType::Box)
         {
           auto nonRefinableEndIt = beginIt;
@@ -465,7 +486,7 @@ namespace OrthoTree
 
           if (beginIt != nonRefinableEndIt)
           {
-            nonRefinableEntityCount = detail::size<uint32_t>(beginIt, nonRefinableEndIt);
+            nonRefinableEntityCount = detail::size<storage_index_t>(beginIt, nonRefinableEndIt);
             if (nonRefinableEntityCount == nodeEntityCount)
             {
               CreateNode(location, nodeEntityBeginID, nodeEntityCount, 0, spaceIndexing);
@@ -507,7 +528,7 @@ namespace OrthoTree
             }
           }();
 
-          auto childEntityCount = detail::size<uint32_t>(beginIt, childEndIt);
+          auto childEntityCount = detail::size<storage_index_t>(beginIt, childEndIt);
           nodeQueue.push(NodeProcessingData{ lcah.GetLocation(Base::GetMaxDepthID()), beginID, childEntityCount });
 
           ++childNodeCount;
@@ -529,11 +550,12 @@ namespace OrthoTree
       std::size_t maxElementNumInNode = CONFIG::DEFAULT_TARGET_ELEMENT_NUM_IN_NODES,
       TExecMode execMode = {}) noexcept
     {
-      auto const boxSpace = boxSpaceOptional ? detail::ConvertBox<FloatGA, GA>(*boxSpaceOptional) : Base::ComputeBoundingBox(entities);
       auto const entityCount = entities.size();
-      auto const maxDepthID = (!maxDepthIn || maxDepthIn == depth_t{})
-                              ? detail::EstimateMaxDepth<GA::DIMENSION_NO, SI::MAX_THEORETICAL_DEPTH_ID>(entityCount, maxElementNumInNode)
-                              : *maxDepthIn;
+      auto const boxSpace =
+        boxSpaceOptional ? detail::ConvertBox<FloatGA, GA>(*boxSpaceOptional) : (entityCount > 0 ? Base::ComputeBoundingBox(entities) : FloatGA::MakeBox());
+      constexpr depth_t MAX_DEPTH_LIMIT = std::min(CONFIG::MAX_ALLOWED_DEPTH_ID, SI::MAX_THEORETICAL_DEPTH_ID);
+      auto const maxDepthID =
+        (!maxDepthIn || maxDepthIn == depth_t{}) ? detail::EstimateMaxDepth<GA::DIMENSION_NO, MAX_DEPTH_LIMIT>(entityCount, maxElementNumInNode) : *maxDepthIn;
       auto const spaceIndexing = MGSI(maxDepthID, boxSpace);
       InitBase(spaceIndexing.GetMinPoint(), spaceIndexing.GetSize(), maxDepthID, maxElementNumInNode);
 
@@ -581,7 +603,7 @@ namespace OrthoTree
         m_nodes = NodeStorageGeneral{ .nodeChildSegmentBegins = { 1 }, .nodeEntitySegment = {} };
 
       auto const estimatedNodeNum =
-        detail::EstimateNodeNumber<GA::DIMENSION_NO, SI::MAX_THEORETICAL_DEPTH_ID>(entityCount, maxDepthID, maxElementNumInNode);
+        detail::EstimateNodeNumber<GA::DIMENSION_NO, MAX_DEPTH_LIMIT>(entityCount, maxDepthID, maxElementNumInNode);
 
       std::visit(
         [&](auto& nodes) {

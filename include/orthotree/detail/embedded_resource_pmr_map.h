@@ -53,10 +53,8 @@ namespace OrthoTree::detail
 
     // Copy ctor: new resource, copy elements into it
     EmbeddedResourcePmrMap(const EmbeddedResourcePmrMap& other)
-    : m_data(&m_resource)
-    {
-      m_data.insert(other.m_data.begin(), other.m_data.end());
-    }
+    : m_data(other.m_data, &m_resource)
+    {}
 
     // Copy assignment: keep own resource, copy elements
     EmbeddedResourcePmrMap& operator=(const EmbeddedResourcePmrMap& other)
@@ -64,8 +62,7 @@ namespace OrthoTree::detail
       if (this == &other)
         return *this;
 
-      m_data.clear();
-      m_data.insert(other.m_data.begin(), other.m_data.end());
+      m_data = other.m_data;
       return *this;
     }
 
@@ -75,7 +72,6 @@ namespace OrthoTree::detail
     {
       m_data.insert(std::make_move_iterator(other.m_data.begin()), std::make_move_iterator(other.m_data.end()));
       other.m_data.clear();
-      other.m_resource.release();
     }
 
     // Move assignment
@@ -87,7 +83,6 @@ namespace OrthoTree::detail
       m_data.clear();
       m_data.insert(std::make_move_iterator(other.m_data.begin()), std::make_move_iterator(other.m_data.end()));
       other.m_data.clear();
-      other.m_resource.release();
       return *this;
     }
 

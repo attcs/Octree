@@ -26,10 +26,13 @@ SOFTWARE.
 
 #include "../detail/common.h"
 
+#if defined(ORTHOTREE_IS_PMR_USED) || (!defined(ORTHOTREE__DISABLE_PMR) && __has_include(<memory_resource>))
+#define ORTHOTREE__HAS_PMR_HEADER 1
 #include "../detail/embedded_resource_pmr_map.h"
+#include <memory_resource>
+#endif
 
 #include <map>
-#include <memory_resource>
 #include <type_traits>
 #include <unordered_map>
 #include <vector>
@@ -67,7 +70,7 @@ namespace OrthoTree
     // If true, out-of-handled space element will be stored in the root node. Otherwise, insertion will fail.
     static constexpr bool ALLOW_OUT_OF_SPACE_INSERTION = true;
 
-    // If tree, Reverse mapping (entityID -> nodeID) will be stored to speed up removal and update operations. Maintaining reverse mapping has significant overhead. (Dynamic datasets)
+    // If true, Reverse mapping (entityID -> nodeID) will be stored to speed up removal and update operations. Maintaining reverse mapping has significant overhead. (Dynamic datasets)
     static constexpr bool USE_REVERSE_MAPPING = USE_REVERSE_MAPPING_;
 
     // It determines the internal location data type sizes.
@@ -84,6 +87,7 @@ namespace OrthoTree
 
     // Associative container used for node storage (default: std::unordered_map)
     // Pointer-stability is checked via detail::is_reference_stable(), non-std containers are handled as non-pointer-stable.
+#ifdef ORTHOTREE__HAS_PMR_HEADER
     template<typename TKey, typename TValue, typename THash>
     using UMapNodeContainer =
       std::conditional_t<USE_PMR, detail::EmbeddedResourcePmrMap<std::pmr::unordered_map<TKey, TValue, THash>>, std::unordered_map<TKey, TValue, THash>>;
@@ -91,6 +95,15 @@ namespace OrthoTree
     template<typename TKey, typename TValue, typename TComp>
     using MapNodeContainer =
       std::conditional_t<USE_PMR, detail::EmbeddedResourcePmrMap<std::pmr::map<TKey, TValue, TComp>>, std::map<TKey, TValue, TComp>>;
+#else
+    static_assert(!USE_PMR, "PMR requested, but <memory_resource> is not available or disabled.");
+
+    template<typename TKey, typename TValue, typename THash>
+    using UMapNodeContainer = std::unordered_map<TKey, TValue, THash>;
+
+    template<typename TKey, typename TValue, typename TComp>
+    using MapNodeContainer = std::map<TKey, TValue, TComp>;
+#endif
 
     // Associative container used for reverse mapping storage (default: std::unordered_map) for keyed entities
     template<typename TKey, typename TValue, typename THash>
@@ -100,6 +113,10 @@ namespace OrthoTree
     template<typename TValue>
     using ReverseMapIndexed = std::vector<TValue>;
   };
+
+#ifdef ORTHOTREE__HAS_PMR_HEADER
+#undef ORTHOTREE__HAS_PMR_HEADER
+#endif
 
   template<NodeGeometryStorage NODE_GEOMETRY_STORAGE = NodeGeometryStorage::MinPoint, bool USE_REVERSE_MAPPING = true>
   using PointConfiguration = Configuration<1.0, NODE_GEOMETRY_STORAGE, USE_REVERSE_MAPPING>;

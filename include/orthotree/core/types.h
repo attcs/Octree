@@ -27,7 +27,6 @@ SOFTWARE.
 #include <cstddef>
 #include <cstdint>
 #include <limits>
-#include <optional>
 #include <type_traits>
 #include <vector>
 
@@ -50,8 +49,10 @@ namespace OrthoTree
  
 #ifdef ORTHOTREE__LARGE_DATASET
   using serialized_size_t = std::uint64_t;
+  using storage_index_t = std::uint64_t;
 #else
   using serialized_size_t = std::uint32_t;
+  using storage_index_t = std::uint32_t;
 #endif
 
   // Type of the dimension
@@ -168,11 +169,7 @@ namespace OrthoTree
     struct NodeStorageGeneral
     {
       using NodeSegmentIndex = uint32_t;
-#ifdef ORTHOTREE__LARGE_DATASET
-      using EntitySegment = Segment<uint64_t, uint64_t>;
-#else
-      using EntitySegment = Segment<uint32_t, uint32_t>;
-#endif
+      using EntitySegment = Segment<storage_index_t, storage_index_t>;
       std::vector<NodeSegmentIndex> nodeChildSegmentBegins;
       std::vector<EntitySegment> nodeEntitySegment;
     };
