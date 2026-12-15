@@ -142,7 +142,7 @@ namespace OrthoTree::detail
 
   private:
     GridSpaceIndexing<TGeometryAdapter> m_grid;
-    depth_t m_maxDepthID;
+    depth_t m_maxDepthID = INVALID_DEPTH;
   };
 
 } // namespace OrthoTree::detail

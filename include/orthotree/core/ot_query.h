@@ -543,10 +543,12 @@ namespace OrthoTree
 
       auto const& searchRangeMinPoint = FloatGA::GetBoxMinPoint(rangeF);
       auto const searchRangeSize = FloatGA::GetBoxSize(rangeF);
+      auto const nodeOverlapTolerance =
+        (EA::GEOMETRY_TYPE == GeometryType::Box && rangeSearchMode == RangeSearchMode::Overlap) ? -tolerance : tolerance;
       TraverseNodesDepthFirst([&, this](auto const nodeValue) {
         auto const& nodeMinPoint = Core::GetNodeMinPoint(nodeValue);
         auto const& nodeSize = Core::GetNodeSize(nodeValue);
-        if (!FloatGA::AreBoxesOverlappingByMinPoint(searchRangeMinPoint, searchRangeSize, nodeMinPoint, nodeSize, tolerance))
+        if (!FloatGA::AreBoxesOverlappingByMinPoint(searchRangeMinPoint, searchRangeSize, nodeMinPoint, nodeSize, nodeOverlapTolerance))
           return TraverseControl::SkipChildren;
 
         if (FloatGA::DoesBoxContainBox(rangeF, nodeMinPoint, nodeSize, tolerance))
@@ -1015,9 +1017,11 @@ namespace OrthoTree
               }
               return true;
             },
-            [&](RangeCondition const&) {
+            [&](RangeCondition const& rangeCondition) {
               auto const& convRange = std::get<ConvertedRange>(converted);
-              return FloatGA::AreBoxesOverlappingByMinPoint(convRange.minPoint, convRange.size, nodeMinPoint, nodeSize, tolerance);
+              auto const nodeOverlapTolerance =
+                (EA::GEOMETRY_TYPE == GeometryType::Box && rangeCondition.rangeSearchMode == RangeSearchMode::Overlap) ? -tolerance : tolerance;
+              return FloatGA::AreBoxesOverlappingByMinPoint(convRange.minPoint, convRange.size, nodeMinPoint, nodeSize, nodeOverlapTolerance);
             },
             [&](PlaneIntersectionCondition const& planeCondition) {
               auto const& convPlane = std::get<ConvertedPlane>(converted);

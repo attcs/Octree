@@ -32,9 +32,9 @@ SOFTWARE.
 #ifdef UNREAL_DUMMY_TYPES
 
 #ifdef UNREAL_DUMMY_TYPES__SUPPRESS_ASSERTS
-#define NOT_IMPLEMENTED
+#define ORTHOTREE_UNREAL_NOT_IMPLEMENTED
 #else
-#define NOT_IMPLEMENTED assert(false)
+#define ORTHOTREE_UNREAL_NOT_IMPLEMENTED assert(false)
 #endif
 
 namespace UnrealDummyTypes
@@ -46,75 +46,75 @@ namespace UnrealDummyTypes
   {
     float Size() const
     {
-      NOT_IMPLEMENTED;
+      ORTHOTREE_UNREAL_NOT_IMPLEMENTED;
       return {};
     }
 
     float SizeSquared() const
     {
-      NOT_IMPLEMENTED;
+      ORTHOTREE_UNREAL_NOT_IMPLEMENTED;
       return {};
     }
 
     bool IsUnit(float) const
     {
-      NOT_IMPLEMENTED;
+      ORTHOTREE_UNREAL_NOT_IMPLEMENTED;
       return true;
     }
 
     static float Dist(FVector_ const&, FVector_ const&)
     {
-      NOT_IMPLEMENTED;
+      ORTHOTREE_UNREAL_NOT_IMPLEMENTED;
       return {};
     }
 
     static float DistSquared(FVector_ const&, FVector_ const&)
     {
-      NOT_IMPLEMENTED;
+      ORTHOTREE_UNREAL_NOT_IMPLEMENTED;
       return {};
     }
 
     static float DotProduct(FVector_ const&, FVector_ const&)
     {
-      NOT_IMPLEMENTED;
+      ORTHOTREE_UNREAL_NOT_IMPLEMENTED;
       return {};
     }
 
     FVector_ operator+=(FVector_ const&) const
     {
-      NOT_IMPLEMENTED;
+      ORTHOTREE_UNREAL_NOT_IMPLEMENTED;
       return {};
     }
 
     FVector_ operator+(FVector_ const&) const
     {
-      NOT_IMPLEMENTED;
+      ORTHOTREE_UNREAL_NOT_IMPLEMENTED;
       return {};
     }
 
     FVector_ operator-=(FVector_ const&) const
     {
-      NOT_IMPLEMENTED;
+      ORTHOTREE_UNREAL_NOT_IMPLEMENTED;
       return {};
     }
 
     FVector_ operator-(FVector_ const&) const
     {
-      NOT_IMPLEMENTED;
+      ORTHOTREE_UNREAL_NOT_IMPLEMENTED;
       return {};
     }
 
     template<typename TScalar>
     FVector_ operator*=(TScalar) const
     {
-      NOT_IMPLEMENTED;
+      ORTHOTREE_UNREAL_NOT_IMPLEMENTED;
       return {};
     }
 
     template<typename TScalar>
     FVector_ operator*(TScalar) const
     {
-      NOT_IMPLEMENTED;
+      ORTHOTREE_UNREAL_NOT_IMPLEMENTED;
       return {};
     }
   };
@@ -169,61 +169,61 @@ namespace UnrealDummyTypes
 
     FVector_ GetCenter() const
     {
-      NOT_IMPLEMENTED;
+      ORTHOTREE_UNREAL_NOT_IMPLEMENTED;
       return FVector_{};
     }
 
     FVector_ GetSize() const
     {
-      NOT_IMPLEMENTED;
+      ORTHOTREE_UNREAL_NOT_IMPLEMENTED;
       return FVector_{};
     }
 
     float GetVolume() const
     {
-      NOT_IMPLEMENTED;
+      ORTHOTREE_UNREAL_NOT_IMPLEMENTED;
       return 0.0f;
     }
 
     bool Intersect(FBoxTemplate const&) const
     {
-      NOT_IMPLEMENTED;
+      ORTHOTREE_UNREAL_NOT_IMPLEMENTED;
       return false;
     }
 
     bool IsInside(FBoxTemplate const&) const
     {
-      NOT_IMPLEMENTED;
+      ORTHOTREE_UNREAL_NOT_IMPLEMENTED;
       return false;
     }
 
     bool IsInside(FVector_ const&) const
     {
-      NOT_IMPLEMENTED;
+      ORTHOTREE_UNREAL_NOT_IMPLEMENTED;
       return false;
     }
 
     bool IsInsideOrOn(FVector_ const&) const
     {
-      NOT_IMPLEMENTED;
+      ORTHOTREE_UNREAL_NOT_IMPLEMENTED;
       return false;
     }
 
     FBoxTemplate Overlap(FBoxTemplate const&)
     {
-      NOT_IMPLEMENTED;
+      ORTHOTREE_UNREAL_NOT_IMPLEMENTED;
       return {};
     }
 
     FBoxTemplate ExpandBy(FVector_ const& v) const
     {
-      NOT_IMPLEMENTED;
+      ORTHOTREE_UNREAL_NOT_IMPLEMENTED;
       return {};
     }
 
     FBoxTemplate ShiftBy(FVector_ const& v) const
     {
-      NOT_IMPLEMENTED;
+      ORTHOTREE_UNREAL_NOT_IMPLEMENTED;
       return {};
     }
   };
@@ -268,6 +268,7 @@ namespace UnrealDummyTypes
   using FPlane2D = FPlaneTemplate<FVector2D>;
   using FPlane = FPlaneTemplate<FVector>;
 } // namespace UnrealDummyTypes
+#undef ORTHOTREE_UNREAL_NOT_IMPLEMENTED
 #endif
 
 #ifdef UNREAL_DUMMY_TYPES
@@ -289,7 +290,7 @@ namespace OrthoTree
     struct UnrealBaseGeometryAdapter2D
     {
       using Scalar = FGeometry_;
-      using FloatScalar = FGeometry_;
+      using FloatScalar = std::conditional_t<std::is_floating_point_v<FGeometry_>, FGeometry_, float>;
       using Vector = FVector2D_;
       using Box = FBox2D_;
       using Ray = FRay2DTemplate<FVector2D_>;
@@ -334,7 +335,7 @@ namespace OrthoTree
       static constexpr FVector2D_ const& GetRayOrigin(FRay2D_ const& ray) noexcept { return ray.Origin; }
 
       static constexpr FVector2D_ const& GetPlaneNormal(FPlane2D_ const& plane) noexcept { return plane.Direction; }
-      static constexpr FGeometry_ GetPlaneOrigoDistance(FPlane2D_ const& plane) noexcept
+      static FGeometry_ GetPlaneOrigoDistance(FPlane2D_ const& plane) noexcept
       {
         return FVector2D_::DotProduct(plane.Origin, plane.Direction);
       }
@@ -345,7 +346,7 @@ namespace OrthoTree
     struct UnrealBaseGeometryAdapter3D
     {
       using Scalar = FGeometry_;
-      using FloatScalar = FGeometry_;
+      using FloatScalar = std::conditional_t<std::is_floating_point_v<FGeometry_>, FGeometry_, float>;
       using Vector = FVector_;
       using Box = FBox_;
       using Ray = FRay_;
@@ -408,7 +409,7 @@ namespace OrthoTree
 
       static constexpr Scalar Size2(Vector const& v) noexcept { return v.SizeSquared(); }
 
-      static constexpr Scalar Size(Vector const& point) noexcept { return point.Size(); }
+      static constexpr FloatScalar Size(Vector const& point) noexcept { return static_cast<FloatScalar>(point.Size()); }
 
       static constexpr Vector Add(Vector const& v1, Vector const& v2) noexcept { return v1 + v2; }
 
@@ -424,7 +425,7 @@ namespace OrthoTree
 
       static constexpr Scalar Dot(Vector const& v1, Vector const& v2) noexcept { return Vector::DotProduct(v1, v2); }
 
-      static constexpr Scalar Distance(Vector const& v1, Vector const& v2) noexcept { return Vector::Dist(v1, v2); }
+      static constexpr FloatScalar Distance(Vector const& v1, Vector const& v2) noexcept { return static_cast<FloatScalar>(Vector::Dist(v1, v2)); }
 
       static constexpr Scalar Distance2(Vector const& v1, Vector const& v2) noexcept { return Vector::DistSquared(v1, v2); }
 
@@ -517,11 +518,11 @@ namespace OrthoTree
     using OctreeBoxTemplate =
       OrthoTreeBase<BoxEntitySpanAdapter<FBox_>, UnrealGeometryAdapter3D<FGeometry_, FVector_, FBox_, FRay_, FPlane_>, BoxConfiguration<IS_LOOSE_TREE>>;
 
-    template<typename FGeometry_, typename FVector_, typename FBox_, bool IS_LOOSE_TREE = true, typename TContainer_ = std::unordered_map<index_t, FVector_>>
+    template<typename FGeometry_, typename FVector_, typename FBox_, bool IS_LOOSE_TREE = true, typename TContainer_ = std::unordered_map<index_t, FBox_>>
     using QuadtreeBoxMapTemplate =
       OrthoTreeBase<BoxEntityMapAdapter<FBox_, TContainer_>, UnrealGeometryAdapter2D<FGeometry_, FVector_, FBox_>, BoxConfiguration<IS_LOOSE_TREE>>;
 
-    template<typename FGeometry_, typename FVector_, typename FBox_, typename FRay_, typename FPlane_, bool IS_LOOSE_TREE = true, typename TContainer_ = std::unordered_map<index_t, FVector_>>
+    template<typename FGeometry_, typename FVector_, typename FBox_, typename FRay_, typename FPlane_, bool IS_LOOSE_TREE = true, typename TContainer_ = std::unordered_map<index_t, FBox_>>
     using OctreeBoxMapTemplate =
       OrthoTreeBase<BoxEntityMapAdapter<FBox_, TContainer_>, UnrealGeometryAdapter3D<FGeometry_, FVector_, FBox_, FRay_, FPlane_>, BoxConfiguration<IS_LOOSE_TREE>>;
 

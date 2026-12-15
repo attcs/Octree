@@ -26,6 +26,7 @@ SOFTWARE.
 #ifdef _MSC_VER
 // Warning: std::optional + Eigen::AlignedBox: "structure was padded due to alignment specifier"
 // Disable: This value will be immediately converted to another type, there is no alignment relevant instructions.
+#pragma warning(push)
 #pragma warning(disable : 4324)
 #endif
 
@@ -97,7 +98,13 @@ namespace OrthoTree
 
       static constexpr Scalar Size2(Vector const& v) noexcept { return v.squaredNorm(); }
 
-      static constexpr Scalar Size(Vector const& v) noexcept { return v.norm(); }
+      static constexpr FloatScalar Size(Vector const& v) noexcept
+      {
+        if constexpr (std::is_same_v<Scalar, FloatScalar>)
+          return v.norm();
+        else
+          return v.template cast<FloatScalar>().norm();
+      }
 
       static constexpr Vector Add(Vector const& v1, Vector const& v2) noexcept { return v1 + v2; }
 
@@ -113,13 +120,16 @@ namespace OrthoTree
 
       static constexpr Scalar Dot(Vector const& v1, Vector const& v2) noexcept { return v1.dot(v2); }
 
-      static constexpr Scalar Distance(Vector const& v1, Vector const& v2) noexcept { return Size(v1 - v2); }
+      static constexpr FloatScalar Distance(Vector const& v1, Vector const& v2) noexcept { return Size(v1 - v2); }
 
       static constexpr Scalar Distance2(Vector const& v1, Vector const& v2) noexcept { return Size2(v1 - v2); }
 
       static constexpr bool ArePointsEqual(Vector const& v1, Vector const& v2, FloatScalar tolerance) noexcept
       {
-        return Distance2(v1, v2) <= tolerance * tolerance;
+        if (!(tolerance >= FloatScalar(0)))
+          return false;
+
+        return static_cast<FloatScalar>(Distance2(v1, v2)) <= tolerance * tolerance;
       }
 
       static bool AreBoxesEqual(Box const& boxL, Box const& boxR, FloatScalar tolerance) noexcept
@@ -128,7 +138,10 @@ namespace OrthoTree
                ((boxL.max().template cast<FloatScalar>() - boxR.max().template cast<FloatScalar>()).cwiseAbs().array() <= tolerance).all();
       }
 
-      static constexpr bool IsNormalizedVector(Vector const& normal) noexcept { return std::abs(Size2(normal) - 1.0) < 0.000001; }
+      static constexpr bool IsNormalizedVector(Vector const& normal) noexcept
+      {
+        return std::abs(static_cast<FloatScalar>(Size2(normal)) - FloatScalar(1)) < FloatScalar(0.000001);
+      }
 
       static Box GetBoxOfPoints(std::span<Vector const> const& points) noexcept
       {
@@ -184,7 +197,7 @@ namespace Eigen
   using EigenOrthoTreeBoxSpan =
     OrthoTree::OrthoTreeBase<OrthoTree::BoxEntitySpanAdapter<AlignedBox<TScalar, AmbientDim>>, EigenGeometryAdapter<TScalar, AmbientDim>, OrthoTree::BoxConfiguration<IS_LOOSE_TREE>>;
 
-  template<typename TScalar, int AmbientDim, typename TContainer = std::unordered_map<OrthoTree::index_t, AlignedBox<TScalar, AmbientDim>>>
+  template<typename TScalar, int AmbientDim, typename TContainer = std::unordered_map<OrthoTree::index_t, Matrix<TScalar, AmbientDim, 1>>>
   using EigenOrthoTreePointMap =
     OrthoTree::OrthoTreeBase<OrthoTree::PointEntityMapAdapter<Matrix<TScalar, AmbientDim, 1>, TContainer>, EigenGeometryAdapter<TScalar, AmbientDim>, OrthoTree::PointConfiguration<>>;
 
@@ -201,7 +214,7 @@ namespace Eigen
   template<typename TScalar, int AmbientDim, bool IS_LOOSE_TREE = true>
   using OrthoTreeManagedBox = OrthoTree::OrthoTreeManaged<EigenOrthoTreeBoxSpan<TScalar, AmbientDim, IS_LOOSE_TREE>>;
 
-  template<typename TScalar, int AmbientDim, bool IS_LOOSE_TREE = true, typename TContainer = std::unordered_map<OrthoTree::index_t, AlignedBox<TScalar, AmbientDim>>>
+  template<typename TScalar, int AmbientDim, bool IS_LOOSE_TREE = true, typename TContainer = std::unordered_map<OrthoTree::index_t, Matrix<TScalar, AmbientDim, 1>>>
   using OrthoTreeManagedPointMap = OrthoTree::OrthoTreeManaged<EigenOrthoTreePointMap<TScalar, AmbientDim, TContainer>>;
 
   template<typename TScalar, int AmbientDim, bool IS_LOOSE_TREE = true, typename TContainer = std::unordered_map<OrthoTree::index_t, AlignedBox<TScalar, AmbientDim>>>
@@ -233,7 +246,8 @@ namespace Eigen
   using OctreeBox3d = OctreeBox3ds<true>;
 
   // Container types
-  using QuadtreePointMd2f = OrthoTreeManagedPoint<float, 2>;
+  using QuadtreePointM2f = OrthoTreeManagedPoint<float, 2>;
+  using QuadtreePointMd2f = QuadtreePointM2f;
 
   using QuadtreePointM2d = OrthoTreeManagedPoint<double, 2>;
 
@@ -310,3 +324,7 @@ namespace Eigen
   using OctreeBoxManagedMap3ds = OrthoTreeManagedBoxMap<double, 3, IS_LOOSE_TREE>;
   using OctreeBoxManagedMap3d = OctreeBoxManagedMap3ds<true>;
 } // namespace Eigen
+
+#ifdef _MSC_VER
+#pragma warning(pop)
+#endif

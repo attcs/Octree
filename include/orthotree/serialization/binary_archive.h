@@ -26,7 +26,6 @@ SOFTWARE.
 
 #ifndef ORTHOTREE_SERIALIZATION_BINARY_ARCHIVE_H
 #define ORTHOTREE_SERIALIZATION_BINARY_ARCHIVE_H
-#endif
 
 #include "stl.h"
 #include "nvp.h"
@@ -70,14 +69,40 @@ namespace OrthoTree
   class BinaryArchive
   {
   protected:
-    std::iostream& m_stream;
+    std::istream* m_istream = nullptr;
+    std::ostream* m_ostream = nullptr;
     bool m_is_loading;
     Endianness m_target_endian;
 
+    void read_bytes(char* dst, std::size_t count)
+    {
+      if (!m_istream || !m_istream->read(dst, static_cast<std::streamsize>(count)))
+        throw std::runtime_error("BinaryArchive: stream read failed");
+    }
+
+    void write_bytes(char const* src, std::size_t count)
+    {
+      if (!m_ostream || !m_ostream->write(src, static_cast<std::streamsize>(count)))
+        throw std::runtime_error("BinaryArchive: stream write failed");
+    }
+
   public:
     BinaryArchive(std::iostream& stream, bool is_loading, Endianness target_endian = Endianness::Little)
-    : m_stream(stream)
+    : m_istream(&stream)
+    , m_ostream(&stream)
     , m_is_loading(is_loading)
+    , m_target_endian(target_endian)
+    {}
+
+    BinaryArchive(std::istream& stream, Endianness target_endian = Endianness::Little)
+    : m_istream(&stream)
+    , m_is_loading(true)
+    , m_target_endian(target_endian)
+    {}
+
+    BinaryArchive(std::ostream& stream, Endianness target_endian = Endianness::Little)
+    : m_ostream(&stream)
+    , m_is_loading(false)
     , m_target_endian(target_endian)
     {}
 
@@ -87,36 +112,71 @@ namespace OrthoTree
     template<typename T>
     BinaryArchive& operator&(T& val)
     {
-      if constexpr (std::is_arithmetic_v<T>)
+      if constexpr (std::is_same_v<T, bool>)
       {
         if (m_is_loading)
         {
-          m_stream.read(reinterpret_cast<char*>(&val), sizeof(T));
+          uint8_t raw = 0;
+          read_bytes(reinterpret_cast<char*>(&raw), sizeof(raw));
+          val = (raw != 0);
+        }
+        else
+        {
+          uint8_t raw = val ? 1 : 0;
+          write_bytes(reinterpret_cast<char const*>(&raw), sizeof(raw));
+        }
+      }
+      else if constexpr (std::is_arithmetic_v<T>)
+      {
+        if (m_is_loading)
+        {
+          T tmp{};
+          read_bytes(reinterpret_cast<char*>(&tmp), sizeof(T));
           if (m_target_endian != native_endian)
-            val = swap_endian(val);
+            tmp = swap_endian(tmp);
+          val = tmp;
         }
         else
         {
           T out = val;
           if (m_target_endian != native_endian)
             out = swap_endian(val);
-          m_stream.write(reinterpret_cast<const char*>(&out), sizeof(T));
+          write_bytes(reinterpret_cast<const char*>(&out), sizeof(T));
         }
       }
       else if constexpr (std::is_same_v<T, std::string>)
       {
         if (m_is_loading)
         {
-          serialized_size_t size;
+          serialized_size_t size = 0;
           (*this)(size);
-          val.resize(size);
-          m_stream.read(val.data(), size);
+          val.clear();
+          constexpr std::size_t chunkCap = 65536;
+          if (size <= chunkCap)
+          {
+            val.resize(size);
+            if (size > 0)
+              read_bytes(val.data(), size);
+          }
+          else
+          {
+            std::size_t remaining = size;
+            std::string chunk(chunkCap, '\0');
+            while (remaining > 0)
+            {
+              std::size_t const step = remaining < chunkCap ? remaining : chunkCap;
+              read_bytes(chunk.data(), step);
+              val.append(chunk.data(), step);
+              remaining -= step;
+            }
+          }
         }
         else
         {
           serialized_size_t size = static_cast<serialized_size_t>(val.size());
           (*this)(size);
-          m_stream.write(val.data(), size);
+          if (size > 0)
+            write_bytes(val.data(), size);
         }
       }
       else if constexpr (requires { val.serialize(*this); })
@@ -140,18 +200,24 @@ namespace OrthoTree
         throw std::runtime_error("Cannot load into const object");
       }
 
-      if constexpr (std::is_arithmetic_v<T>)
+      if constexpr (std::is_same_v<T, bool>)
+      {
+        uint8_t raw = val ? 1 : 0;
+        write_bytes(reinterpret_cast<char const*>(&raw), sizeof(raw));
+      }
+      else if constexpr (std::is_arithmetic_v<T>)
       {
         T out = val;
         if (m_target_endian != native_endian)
           out = swap_endian(val);
-        m_stream.write(reinterpret_cast<const char*>(&out), sizeof(T));
+        write_bytes(reinterpret_cast<const char*>(&out), sizeof(T));
       }
       else if constexpr (std::is_same_v<T, std::string>)
       {
         serialized_size_t size = static_cast<serialized_size_t>(val.size());
         (*this)(size);
-        m_stream.write(val.data(), size);
+        if (size > 0)
+          write_bytes(val.data(), size);
       }
       else if constexpr (requires { val.serialize(*this); })
       {
@@ -190,16 +256,16 @@ namespace OrthoTree
   class BinaryOutputArchive : public BinaryArchive
   {
   public:
-    BinaryOutputArchive(std::iostream& stream, Endianness target_endian = Endianness::Little)
-    : BinaryArchive(stream, false, target_endian)
+    BinaryOutputArchive(std::ostream& stream, Endianness target_endian = Endianness::Little)
+    : BinaryArchive(stream, target_endian)
     {}
   };
 
   class BinaryInputArchive : public BinaryArchive
   {
   public:
-    BinaryInputArchive(std::iostream& stream, Endianness target_endian = Endianness::Little)
-    : BinaryArchive(stream, true, target_endian)
+    BinaryInputArchive(std::istream& stream, Endianness target_endian = Endianness::Little)
+    : BinaryArchive(stream, target_endian)
     {}
   };
 
@@ -225,3 +291,4 @@ namespace OrthoTree
   {};
 
 } // namespace OrthoTree
+#endif // ORTHOTREE_SERIALIZATION_BINARY_ARCHIVE_H

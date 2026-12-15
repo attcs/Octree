@@ -45,7 +45,6 @@ SOFTWARE.
 #include <limits>
 #include <list>
 #include <map>
-#include <memory_resource>
 #include <numeric>
 #include <optional>
 #include <ranges>

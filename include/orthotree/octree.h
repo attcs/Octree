@@ -26,7 +26,6 @@ SOFTWARE.
 
 #ifndef ORTHOTREE__OCTREE_H_INCLUDED
 #define ORTHOTREE__OCTREE_H_INCLUDED
-#endif
 
 #if defined(ORTHOTREE__USE_PMR) || defined(_MSC_VER)
 #ifndef ORTHOTREE__DISABLE_PMR
@@ -59,3 +58,4 @@ SOFTWARE.
 #include "core/ot_managed.h"
 
 #include "core/ot_aliases.h"
+#endif // ORTHOTREE__OCTREE_H_INCLUDED

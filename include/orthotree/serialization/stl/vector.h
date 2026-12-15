@@ -27,6 +27,8 @@ SOFTWARE.
 #include "../nvp.h"
 #include "../traits.h"
 #include "common.h"
+#include <algorithm>
+#include <stdexcept>
 #include <type_traits>
 #include <vector>
 
@@ -45,14 +47,27 @@ namespace OrthoTree
     ar& make_size_tag(size);
     if (ar.is_loading())
     {
-      val.resize(size);
-      for (auto& item : val)
+      val.clear();
+      val.reserve((std::min<std::size_t>)(size, 1024));
+      for (serialized_size_t i = 0; i < size; ++i)
+      {
+        T item{};
         ar& item;
+        val.push_back(std::move(item));
+      }
     }
     else
     {
-      for (auto& item : val)
-        ar& item;
+      if constexpr (std::is_same_v<T, bool>)
+      {
+        for (bool item : val)
+          ar& item;
+      }
+      else
+      {
+        for (auto& item : val)
+          ar& item;
+      }
     }
   }
 
@@ -66,6 +81,8 @@ namespace OrthoTree
     ar& make_size_tag(size);
     if (ar.is_loading())
     {
+      if (size > N)
+        throw std::runtime_error("std::inplace_vector capacity exceeded during deserialization");
       val.clear();
       for (std::size_t i = 0; i < size; ++i)
       {

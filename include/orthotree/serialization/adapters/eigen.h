@@ -2,14 +2,35 @@
 
 #include "../../adapters/eigen.h"
 #include "../../serialization.h"
+#include <cstdint>
+#include <stdexcept>
 
-namespace OrthoTree
+namespace Eigen
 {
-  // Eigen::Matrix (Vector2d, Vector3d, etc.)
+  // Eigen::Matrix (Vector2d, Vector3d, MatrixXd, etc.)
   template<typename TArchive, typename Scalar, int Rows, int Cols, int Options, int MaxRows, int MaxCols>
   void serialize(TArchive& ar, Eigen::Matrix<Scalar, Rows, Cols, Options, MaxRows, MaxCols>& m)
   {
-    for (int i = 0; i < m.size(); ++i)
+    if constexpr (Rows == Eigen::Dynamic || Cols == Eigen::Dynamic)
+    {
+      std::int64_t rows = static_cast<std::int64_t>(m.rows());
+      std::int64_t cols = static_cast<std::int64_t>(m.cols());
+      ar& OrthoTree::make_nvp("rows", rows);
+      ar& OrthoTree::make_nvp("cols", cols);
+      if (OrthoTree::is_loading_archive(ar))
+      {
+        if (rows < 0 || cols < 0)
+          throw std::runtime_error("Negative Eigen::Matrix dimensions during deserialization");
+        m.resize(static_cast<Eigen::Index>(rows), static_cast<Eigen::Index>(cols));
+      }
+    }
+
+    OrthoTree::serialized_size_t size = static_cast<OrthoTree::serialized_size_t>(m.size());
+    ar& OrthoTree::make_size_tag(size);
+    if (OrthoTree::is_loading_archive(ar) && size != static_cast<OrthoTree::serialized_size_t>(m.size()))
+      throw std::runtime_error("Eigen::Matrix size mismatch during deserialization");
+
+    for (Eigen::Index i = 0; i < m.size(); ++i)
       ar & m.data()[i];
   }
 
@@ -17,7 +38,32 @@ namespace OrthoTree
   template<typename TArchive, typename Scalar, int Dim>
   void serialize(TArchive& ar, Eigen::AlignedBox<Scalar, Dim>& box)
   {
-    ar& make_nvp("min", box.min());
-    ar& make_nvp("max", box.max());
+    ar& OrthoTree::make_nvp("min", box.min());
+    ar& OrthoTree::make_nvp("max", box.max());
   }
-} // namespace OrthoTree
+
+  // Eigen::ParametrizedLine (Ray)
+  template<typename TArchive, typename Scalar, int Dim>
+  void serialize(TArchive& ar, Eigen::ParametrizedLine<Scalar, Dim>& ray)
+  {
+    ar& OrthoTree::make_nvp("origin", ray.origin());
+    ar& OrthoTree::make_nvp("direction", ray.direction());
+  }
+
+  // Eigen::Hyperplane (Plane)
+  template<typename TArchive, typename Scalar, int Dim>
+  void serialize(TArchive& ar, Eigen::Hyperplane<Scalar, Dim>& plane)
+  {
+    ar& OrthoTree::make_nvp("normal", plane.normal());
+    ar& OrthoTree::make_nvp("offset", plane.offset());
+  }
+
+#if defined(ORTHOTREE_SERIALIZATION_BOOST_ARCHIVE_AVAILABLE)
+  template<typename TArchive, typename T>
+    requires(!OrthoTree::detail::is_cereal_archive_v<TArchive> && requires(TArchive& a, T& v) { serialize(a, v); })
+  inline void serialize(TArchive& ar, T& t, const unsigned int /*version*/)
+  {
+    serialize(ar, t);
+  }
+#endif
+} // namespace Eigen

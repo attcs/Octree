@@ -25,6 +25,11 @@ SOFTWARE.
 #pragma once
 #ifndef ORTHOTREE_SERIALIZATION_H
 #define ORTHOTREE_SERIALIZATION_H
+
+#if defined(ORTHOTREE__USE_PMR) || defined(_MSC_VER)
+#ifndef ORTHOTREE__DISABLE_PMR
+#define ORTHOTREE_IS_PMR_USED
+#endif // !ORTHOTREE__DISABLE_PMR
 #endif
 
 #include "adapters/general.h"
@@ -37,7 +42,10 @@ SOFTWARE.
 // Components
 #include "serialization/nvp.h"
 #include "serialization/traits.h"
+#include <bitset>
+#include <cstdint>
 #include <span>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -123,6 +131,8 @@ namespace OrthoTree
       ar& OrthoTree::make_size_tag(size);
       if (OrthoTree::is_loading_archive(ar))
       {
+        if (size > N)
+          throw std::runtime_error("detail::inplace_vector capacity exceeded during deserialization");
         val.clear();
         for (std::size_t i = 0; i < size; ++i)
         {
@@ -331,6 +341,8 @@ namespace OrthoTree
 
       auto serializedVersionID = Node::SERIALIZED_VERSION_ID;
       ar& ORTHOTREE_NVP(serializedVersionID);
+      if (OrthoTree::is_loading_archive(ar) && serializedVersionID > Node::SERIALIZED_VERSION_ID)
+        throw std::runtime_error("Unsupported OrthoTreeNodeData serialized version");
 
       ar& ORTHOTREE_NVP_M(node, m_children);
       ar& ORTHOTREE_NVP_M(node, m_childIndex);
@@ -386,6 +398,8 @@ namespace OrthoTree
       {
         ar& ORTHOTREE_NVP(m_nodeID);
         auto m_entityStorage = StdSpanSerializerProxy<T>(m_segment.segment, [&](std::size_t size) {
+          if (size == 0)
+            throw std::runtime_error("Invalid empty node segment during deserialization");
           m_segment = m_memoryResource.Allocate(size);
           return m_segment.segment;
         });
@@ -408,6 +422,8 @@ namespace OrthoTree
       if (OrthoTree::is_loading_archive(ar))
       {
         ar& make_size_tag(nodeCount);
+        if (nodeCount > nodes.size())
+          throw std::runtime_error("MemoryResource nodeCount exceeds node map size");
         for (std::size_t i = 0; i < nodeCount; ++i)
         {
           NodeID nodeID = {};
@@ -416,7 +432,12 @@ namespace OrthoTree
 
           ar & m_segment;
 
-          nodes.at(nodeID).GetEntitySegment() = std::move(segment);
+          auto it = nodes.find(nodeID);
+          if (it == nodes.end())
+            throw std::runtime_error("Invalid nodeID in serialized memory resource");
+          if (!it->second.GetEntitySegment().segment.empty())
+            throw std::runtime_error("Duplicate nodeID in serialized memory resource");
+          it->second.GetEntitySegment() = std::move(segment);
         }
       }
       else
@@ -473,6 +494,8 @@ namespace OrthoTree
       {
         auto serializedVersionID = MemoryResource<TData>::SERIALIZED_VERSION_ID;
         ar& ORTHOTREE_NVP(serializedVersionID);
+        if (OrthoTree::is_loading_archive(ar) && serializedVersionID > MemoryResource<TData>::SERIALIZED_VERSION_ID)
+          throw std::runtime_error("Unsupported MemoryResource serialized version");
 
         serialized_size_t m_memorySize = 0;
         if (!OrthoTree::is_loading_archive(ar))
@@ -496,6 +519,7 @@ namespace OrthoTree
             ar& ORTHOTREE_NVP(m_memorySize);
           }
 
+          m_memoryResource.Reset();
           m_memoryResource.Init(m_memorySize);
         }
 
@@ -511,6 +535,22 @@ namespace OrthoTree
   } // namespace detail
 
 
+  template<typename TArchive, std::size_t N>
+  auto serialize(TArchive& ar, std::bitset<N>& val) -> std::enable_if_t<is_stl_serialization_enabled_v<TArchive>>
+  {
+    std::string bits;
+    if (!OrthoTree::is_loading_archive(ar))
+      bits = val.to_string();
+    ar& OrthoTree::make_nvp("bits", bits);
+    if (OrthoTree::is_loading_archive(ar))
+    {
+      if (bits.size() != N)
+        throw std::runtime_error("std::bitset size mismatch during deserialization");
+      val = std::bitset<N>(bits);
+    }
+  }
+
+
   // --- Core Serialization ---
 
   // OrthoTreeCoreBase
@@ -521,7 +561,12 @@ namespace OrthoTree
     using FloatGA = FloatGeometryAdapterOf<TGeometryAdapter>;
     auto serializedVersionID = TCore::SERIALIZED_VERSION_ID;
     ar& ORTHOTREE_NVP(serializedVersionID);
-    ar& ORTHOTREE_NVP_M(core, m_maxElementNum);
+    if (OrthoTree::is_loading_archive(ar) && serializedVersionID > TCore::SERIALIZED_VERSION_ID)
+      throw std::runtime_error("Unsupported OrthoTreeCoreBase serialized version");
+    std::uint64_t m_maxElementNum = static_cast<std::uint64_t>(core.m_maxElementNum);
+    ar& ORTHOTREE_NVP(m_maxElementNum);
+    if (OrthoTree::is_loading_archive(ar))
+      core.m_maxElementNum = static_cast<std::size_t>(m_maxElementNum);
     ar& ORTHOTREE_NVP_M(core, m_maxDepthID);
     detail::serializeAdapterGeometry<FloatGA>(ar, "m_nominalTreeBox", core.m_nominalTreeBox);
     detail::serializeAdapterGeometry<FloatGA>(ar, "m_realTreeBox", core.m_realTreeBox);
@@ -536,12 +581,42 @@ namespace OrthoTree
     using FloatGA = FloatGeometryAdapterOf<TGeometryAdapter>;
     auto serializedVersionID = TCore::SERIALIZED_VERSION_ID;
     ar& ORTHOTREE_NVP(serializedVersionID);
+    if (OrthoTree::is_loading_archive(ar) && serializedVersionID > TCore::SERIALIZED_VERSION_ID)
+      throw std::runtime_error("Unsupported StaticLinearOrthoTreeCore serialized version");
 
     ar& make_nvp("base", static_cast<OrthoTreeCoreBase<TEntityAdapter, TGeometryAdapter, TConfiguration>&>(core));
     ar& ORTHOTREE_NVP_M(core, m_nodes);
     ar& ORTHOTREE_NVP_M(core, m_nodeDepthIDs);
     ar& ORTHOTREE_NVP_M(core, m_entityStorage);
     detail::serializeAdapterGeometryVector<FloatGA>(ar, "m_nodeGeometry", core.m_nodeGeometry);
+    if (OrthoTree::is_loading_archive(ar))
+    {
+      std::visit(
+        [&](auto const& storage) {
+          auto const nodeCount = storage.nodeEntitySegment.size();
+          if (core.m_nodeDepthIDs.size() != nodeCount ||
+              storage.nodeChildSegmentBegins.size() > (nodeCount == 0 ? std::size_t{ 1 } : nodeCount + 1))
+            throw std::runtime_error("StaticLinearOrthoTreeCore: node/depth size mismatch");
+
+          auto const maxDepthID = core.GetMaxDepthID();
+          if (maxDepthID != INVALID_DEPTH)
+          {
+            for (auto const depthID : core.m_nodeDepthIDs)
+            {
+              if (depthID > maxDepthID)
+                throw std::runtime_error("StaticLinearOrthoTreeCore: node depth out of range");
+            }
+          }
+
+          auto const entityCount = core.m_entityStorage.size();
+          for (auto const& seg : storage.nodeEntitySegment)
+          {
+            if (seg.begin > entityCount || seg.length > entityCount - seg.begin)
+              throw std::runtime_error("StaticLinearOrthoTreeCore: node entity segment out of range");
+          }
+        },
+        core.m_nodes);
+    }
   }
 
 
@@ -555,6 +630,8 @@ namespace OrthoTree
 
     auto serializedVersionID = TCore::SERIALIZED_VERSION_ID;
     ar& ORTHOTREE_NVP(serializedVersionID);
+    if (OrthoTree::is_loading_archive(ar) && serializedVersionID > TCore::SERIALIZED_VERSION_ID)
+      throw std::runtime_error("Unsupported DynamicHashOrthoTreeCore serialized version");
 
     ar& ORTHOTREE_NVP_M(core, m_nodes);
     ar& ORTHOTREE_NVP_M(core, m_reverseMap);
@@ -574,12 +651,34 @@ namespace OrthoTree
 
     auto serializedVersionID = TCore::SERIALIZED_VERSION_ID;
     ar& ORTHOTREE_NVP(serializedVersionID);
+    if (OrthoTree::is_loading_archive(ar) && serializedVersionID > TCore::SERIALIZED_VERSION_ID)
+      throw std::runtime_error("Unsupported StaticBVHLinearCore serialized version");
 
     ar& ORTHOTREE_NVP_M(core, m_maxDepthNo);
-    ar& ORTHOTREE_NVP_M(core, m_maxElementNum);
+    std::uint64_t m_maxElementNum = static_cast<std::uint64_t>(core.m_maxElementNum);
+    ar& ORTHOTREE_NVP(m_maxElementNum);
+    if (OrthoTree::is_loading_archive(ar))
+      core.m_maxElementNum = static_cast<std::size_t>(m_maxElementNum);
     ar& ORTHOTREE_NVP_M(core, m_entityStorage);
     detail::serializeAdapterGeometryVector<FloatGA>(ar, "m_nodeGeometry", core.m_nodeGeometry);
     ar& ORTHOTREE_NVP_M(core, m_nodes);
+    if (OrthoTree::is_loading_archive(ar))
+    {
+      std::visit(
+        [&](auto const& storage) {
+          auto const nodeCount = storage.nodeEntitySegment.size();
+          if (core.m_nodeGeometry.size() != nodeCount ||
+              storage.nodeChildSegmentBegins.size() > (nodeCount == 0 ? std::size_t{ 1 } : nodeCount + 1))
+            throw std::runtime_error("StaticBVHLinearCore: node/geometry size mismatch");
+          auto const entityCount = core.m_entityStorage.size();
+          for (auto const& seg : storage.nodeEntitySegment)
+          {
+            if (seg.begin > entityCount || seg.length > entityCount - seg.begin)
+              throw std::runtime_error("StaticBVHLinearCore: node entity segment out of range");
+          }
+        },
+        core.m_nodes);
+    }
   }
 
 
@@ -620,3 +719,4 @@ namespace OrthoTree
   }
 #endif
 } // namespace OrthoTree
+#endif // ORTHOTREE_SERIALIZATION_H

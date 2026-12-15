@@ -101,7 +101,11 @@ namespace OrthoTree
     { TAdapter::AreBoxesOverlapped(e1, e2, e1_must_contain_e2, fOverlapPtTouchAllowed, tolerance) } -> std::convertible_to<bool>;
   } && requires(TBox const& e1, TBox const& e2, TFloatScalar tolerance) {
     { TAdapter::AreBoxesOverlappedStrict(e1, e2, tolerance) } -> std::convertible_to<bool>;
-  } && requires(TVector const& box, TScalar distanceOfOrigo, TVector const& planeNormal, TFloatScalar tolerance) {
-    { TAdapter::GetPointPlaneRelation(box, distanceOfOrigo, planeNormal, tolerance) } -> std::convertible_to<PlaneRelation>;
+  } && requires(TVector const& point, TScalar distanceOfOrigo, TVector const& planeNormal, TFloatScalar tolerance) {
+    { TAdapter::GetPointPlaneRelation(point, distanceOfOrigo, planeNormal, tolerance) } -> std::convertible_to<PlaneRelation>;
+    { TAdapter::IsNormalizedVector(planeNormal) } -> std::convertible_to<bool>;
+  } && requires(TVector const& p1, TVector const& p2, TBox const& box, TFloatScalar tolerance) {
+    { TAdapter::Distance(p1, p2) } -> std::convertible_to<TFloatScalar>;
+    { TAdapter::MinMaxDistance(p1, box, tolerance) };
   };
 } // namespace OrthoTree

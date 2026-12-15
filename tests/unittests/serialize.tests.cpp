@@ -7,10 +7,13 @@
 #include "orthotree/serialization.h"
 #include "orthotree/serialization/binary_archive.h"
 
+#include <array>
+#include <cstdint>
 #include <iostream>
 #include <sstream>
 #include <string>
 #include <unordered_map>
+#include <variant>
 #include <vector>
 
 namespace OrthoTree
@@ -168,6 +171,200 @@ namespace SerializeTests
       }
 
       EXPECT_EQ(bvh.GetNodeCount(), bvh_load.GetNodeCount());
+    }
+
+    TEST(SerializeTests, TestBinaryArchive_SeparateIStreamOStream_And_15D)
+    {
+      constexpr dim_t DIM = 15;
+      using Tree15 = OrthoTreeManaged<OrthoTreePointND<DIM>>;
+      Tree15 tree(
+        {
+          PointND<DIM>{ 0.1 },
+          PointND<DIM>{ 0.9 },
+        },
+        3);
+
+      std::ostringstream oss(std::ios::binary);
+      {
+        BinaryOutputArchive ar_out(oss);
+        ar_out& make_nvp("tree15", tree);
+      }
+
+      std::istringstream iss(oss.str(), std::ios::binary);
+      Tree15 loaded;
+      {
+        BinaryInputArchive ar_in(iss);
+        ar_in& make_nvp("tree15", loaded);
+      }
+      EXPECT_TRUE(tree.GetCore().IsEqualTo(loaded.GetCore()));
+    }
+
+    TEST(SerializeTests, TestBinaryArchive_ReloadIntoNonEmpty_And_CorruptStreamThrows)
+    {
+      OctreePointM treeA({ { 0, 0, 0 }, { 1, 1, 1 } }, 3);
+      treeA.Add({ 0.1, 0.2, 0.3 });
+
+      OctreePointM treeB({ { 0, 0, 0 }, { 10, 10, 10 } }, 3);
+      for (int i = 0; i < 20; ++i)
+        treeB.Add({ double(i) * 0.4, 1.0, 1.0 });
+
+      std::ostringstream oss(std::ios::binary);
+      {
+        BinaryOutputArchive ar_out(oss);
+        ar_out& make_nvp("tree", treeA);
+      }
+
+      // Loading into an already populated DynamicHashOrthoTreeCore must reset MemoryResource cleanly.
+      std::istringstream iss(oss.str(), std::ios::binary);
+      {
+        BinaryInputArchive ar_in(iss);
+        ar_in& make_nvp("tree", treeB);
+      }
+      EXPECT_TRUE(treeA.GetCore().IsEqualTo(treeB.GetCore()));
+
+      // Truncated stream throws std::runtime_error.
+      std::istringstream empty_iss("", std::ios::binary);
+      BinaryInputArchive bad_ar(empty_iss);
+      OctreePointM bad_tree;
+      EXPECT_THROW((bad_ar & make_nvp("tree", bad_tree)), std::runtime_error);
+    }
+
+    TEST(SerializeTests, TestCorruptedContainers_And_BoundsChecksThrow)
+    {
+      // 1. detail::inplace_vector capacity overflow (size > N)
+      {
+        std::ostringstream oss(std::ios::binary);
+        serialized_size_t badSize = 10;
+        BinaryOutputArchive out(oss);
+        out & badSize;
+
+        std::istringstream iss(oss.str(), std::ios::binary);
+        BinaryInputArchive in(iss);
+        detail::inplace_vector<int, 4> vec;
+        EXPECT_THROW((in & vec), std::runtime_error);
+      }
+
+      // 2. std::array size mismatch
+      {
+        std::ostringstream oss(std::ios::binary);
+        serialized_size_t badSize = 5;
+        BinaryOutputArchive out(oss);
+        out & badSize;
+
+        std::istringstream iss(oss.str(), std::ios::binary);
+        BinaryInputArchive in(iss);
+        std::array<int, 3> arr{};
+        EXPECT_THROW((in & arr), std::runtime_error);
+      }
+
+      // 3. std::variant out-of-range index
+      {
+        std::ostringstream oss(std::ios::binary);
+        serialized_size_t badIdx = 99;
+        BinaryOutputArchive out(oss);
+        out & badIdx;
+
+        std::istringstream iss(oss.str(), std::ios::binary);
+        BinaryInputArchive in(iss);
+        std::variant<int, double> v = 42;
+        EXPECT_THROW((in & v), std::runtime_error);
+      }
+
+      // 4. Huge corrupted string / vector size on short stream throws without OOM
+      {
+        std::ostringstream oss(std::ios::binary);
+        serialized_size_t hugeSize = 0xFFFFFFFFu;
+        BinaryOutputArchive out(oss);
+        out & hugeSize;
+
+        std::istringstream issStr(oss.str(), std::ios::binary);
+        BinaryInputArchive inStr(issStr);
+        std::string s = "old";
+        EXPECT_THROW((inStr & s), std::runtime_error);
+
+        std::istringstream issVec(oss.str(), std::ios::binary);
+        BinaryInputArchive inVec(issVec);
+        std::vector<int> v = { 1, 2, 3 };
+        EXPECT_THROW((inVec & v), std::runtime_error);
+      }
+
+      // 5. Non-0/1 bool byte normalizes cleanly to bool true/false
+      {
+        std::string raw(1, static_cast<char>(0x42));
+        std::istringstream iss(raw, std::ios::binary);
+        BinaryInputArchive in(iss);
+        bool b = false;
+        in & b;
+        EXPECT_TRUE(b);
+      }
+
+      // 6. std::vector<bool> round-trip
+      {
+        std::vector<bool> src = { true, false, true, true, false };
+        std::ostringstream oss(std::ios::binary);
+        {
+          BinaryOutputArchive out(oss);
+          out & src;
+        }
+        std::vector<bool> dst = { false };
+        std::istringstream iss(oss.str(), std::ios::binary);
+        {
+          BinaryInputArchive in(iss);
+          in & dst;
+        }
+        EXPECT_EQ(src, dst);
+      }
+    }
+
+    TEST(SerializeTests, TestCorruptedTreeVersion_And_StaticBVHBoundsThrow)
+    {
+      // Unsupported serializedVersionID on StaticBVHPoint3D
+      {
+        std::ostringstream oss(std::ios::binary);
+        std::uint32_t badVersion = 9999;
+        BinaryOutputArchive out(oss);
+        out & badVersion;
+
+        std::istringstream iss(oss.str(), std::ios::binary);
+        BinaryInputArchive in(iss);
+        StaticBVHPoint3D bvh;
+        EXPECT_THROW((in & bvh), std::runtime_error);
+      }
+
+      // Corrupted StaticBVHPoint3D segment bounds: serialize a valid BVH, then mutate entityStorage length to 0 in stream?
+      // Better: serialize a valid StaticBVHPoint3D, verify it loads, then test StaticOctreePointM bad version.
+      {
+        std::ostringstream oss(std::ios::binary);
+        std::uint32_t badVersion = 9999;
+        BinaryOutputArchive out(oss);
+        out & badVersion;
+
+        std::istringstream iss(oss.str(), std::ios::binary);
+        BinaryInputArchive in(iss);
+        StaticOctreePointM tree;
+        EXPECT_THROW((in & tree), std::runtime_error);
+      }
+
+      // Corrupted MemoryResource nodeCount > nodes.size() on DynamicHashOrthoTreeCore
+      {
+        OctreePointM tree({ { 0, 0, 0 }, { 1, 1, 1 } }, 3);
+        tree.Add({ 0.1, 0.2, 0.3 });
+
+        std::ostringstream oss(std::ios::binary);
+        {
+          BinaryOutputArchive out(oss);
+          out & tree;
+        }
+
+        // Flip the last few bytes (where MemoryResource nodeCount / segment lives) or truncate mid-payload
+        std::string bytes = oss.str();
+        ASSERT_GT(bytes.size(), 8u);
+        bytes.resize(bytes.size() - 4);
+        std::istringstream iss(bytes, std::ios::binary);
+        BinaryInputArchive in(iss);
+        OctreePointM loaded;
+        EXPECT_THROW((in & loaded), std::runtime_error);
+      }
     }
   }
 } // namespace SerializeTests

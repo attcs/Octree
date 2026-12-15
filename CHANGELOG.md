@@ -14,6 +14,10 @@ Minor bugfixes
 * Fixed `IsEqualTo` structural subtree comparison for >3D trees, `MBR` storage, and `StaticBVHLinearCore`.
 * Fixed `OrthoTreeManaged`: prevented dangling reference in `Get()`, synchronized entity storage on partial out-of-space construction, added duplicate/missing key guards and rollback on failure across `Add`/`AddUnique`/bulk `Add`/`Update`, preserved move-only arguments, constrained `Clear`/`Reset` for static cores, and fixed `Move()` across adapters and high dimensions.
 * Fixed `IS_CONTIGUOUS_CONTAINER` typos in aliases, removed duplicate `OctreeBoxMap`/`StaticOctreeBoxMap` declarations, added `QuadtreeBoxUDMap`/`StaticQuadtreeBoxUDMap` (retaining `Quadree*` compatibility aliases), and added missing 1D `Dualtree*Map` and 4D `Hexatree*M`/`StaticHexatree*M` aliases.
+* Fixed `CGAL::QuadtreeBoxMap` alias, `Unreal` integral `FloatScalar` promotion and `BoxMap` defaults, `glm::quadtree_point_c`/`quadtree_point_map_c` `_f` defaults, `serialization.h` PMR activation consistency, and `amalgamate.py` Boost/CGAL/`<execution>`/`<memory_resource>` guards.
+* Fixed `GeneralGeometryAdapter` tolerance and `NaN` edge cases: `RayHitTester::BoxHitTest` lateral tolerance on slightly tilted rays and zero-thickness flat AABBs, `AreBoxesOverlapped` containment tolerance, negative-tolerance `RangeSearch(..., Overlap)` node pruning consistency, and fail-closed `NaN` comparisons.
+* Fixed serialization for 15D+ trees (`std::bitset`), dynamic `Eigen::Matrix`, `CGAL::Ray_2`/`Ray_3` (`CGAL::Vector_2`/`Vector_3`), `Eigen::ParametrizedLine`/`Hyperplane`, `MsgPackArchive` `const` support, `BinaryInputArchive`/`BinaryOutputArchive` `std::istream`/`std::ostream` support, and ADL for third-party serialization adapters.
+* Hardened deserialization against corrupted streams and data corruption: `MemoryResource` reset on reload into non-empty trees, stream error checks, `bool` normalization, `inplace_vector`/`std::array`/`std::variant` bounds checks, version validation, portable `uint64_t` counts, and post-load bounds checks on static cores.
 
 Performance improvements
 * Faster collision detection

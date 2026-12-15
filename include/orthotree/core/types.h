@@ -125,8 +125,8 @@ namespace OrthoTree
     template<typename TVector>
     struct BoundingBoxMinPointAndSize
     {
-      TVector minPoint;
-      TVector size;
+      TVector minPoint{};
+      TVector size{};
     };
 
     template<typename TBegin, typename TLength>

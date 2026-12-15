@@ -3,7 +3,7 @@
 #include "../../adapters/xyz.h"
 #include "../../serialization.h"
 
-namespace OrthoTree
+namespace BasicTypesXYZ
 {
   // BasicTypesXYZ::Point2D
   template<typename TArchive>
@@ -69,4 +69,13 @@ namespace OrthoTree
     ar& ORTHOTREE_NVP_M(plane, OrigoDistance);
     ar& ORTHOTREE_NVP_M(plane, Normal);
   }
-} // namespace OrthoTree
+
+#if defined(ORTHOTREE_SERIALIZATION_BOOST_ARCHIVE_AVAILABLE)
+  template<typename TArchive, typename T>
+    requires(!OrthoTree::detail::is_cereal_archive_v<TArchive> && requires(TArchive& a, T& v) { serialize(a, v); })
+  inline void serialize(TArchive& ar, T& t, const unsigned int /*version*/)
+  {
+    serialize(ar, t);
+  }
+#endif
+} // namespace BasicTypesXYZ

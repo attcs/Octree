@@ -1777,5 +1777,50 @@ namespace GeneralTest
       auto const hits = tree.RayIntersectedAll(rayBase, rayHeading, boxes, 0.0, 0.0, 5.0);
       EXPECT_EQ((std::vector<EntityID>{ 0 }), hits);
     }
+
+    TEST(BasicFunctionsTest, GeneralGeometryAdapter_NaN_And_Tolerance_EdgeCases)
+    {
+      using GA = OrthoTree::GeneralGeometryAdapter<OrthoTree::GeneralBaseGeometryAdapter<
+        2,
+        Point2D,
+        BoundingBox2D,
+        OrthoTree::RayND<2, double>,
+        OrthoTree::PlaneND<2, double>,
+        double,
+        double>>;
+
+      constexpr double nan = std::numeric_limits<double>::quiet_NaN();
+      BoundingBox2D const unit{ { 0.0, 0.0 }, { 1.0, 1.0 } };
+      BoundingBox2D const nanBox{ { nan, 0.0 }, { 1.0, 1.0 } };
+
+      EXPECT_FALSE(GA::AreBoxesEqual(unit, nanBox, 0.1));
+      EXPECT_FALSE(GA::AreBoxesEqual(unit, unit, nan));
+      EXPECT_FALSE(GA::DoesBoxContainPoint(Point2D{ 0.0, 0.0 }, Point2D{ 1.0, 1.0 }, Point2D{ nan, 0.5 }, 0.1));
+      EXPECT_FALSE(GA::DoesBoxContainPoint(Point2D{ 0.0, 0.0 }, Point2D{ 1.0, 1.0 }, Point2D{ 0.5, 0.5 }, nan));
+      EXPECT_FALSE(GA::DoesBoxContainBox(unit, nanBox, 0.1));
+      EXPECT_FALSE(GA::DoesBoxContainBox(unit, unit, nan));
+      EXPECT_FALSE(GA::AreBoxesOverlappingByMinPoint(Point2D{ 0.0, 0.0 }, Point2D{ 1.0, 1.0 }, Point2D{ nan, 0.0 }, Point2D{ 1.0, 1.0 }, 0.1));
+      EXPECT_EQ(GA::GetBoxRelation(unit, nanBox, 0.1), GA::EBoxRelation::Separated);
+      EXPECT_NE(GA::GetPointPlaneRelation(Point2D{ nan, 0.0 }, 0.0, Point2D{ 1.0, 0.0 }, 0.1), PlaneRelation::Hit);
+      EXPECT_NE(GA::GetBoxPlaneRelation(unit, nan, Point2D{ 1.0, 0.0 }, 0.1), PlaneRelation::Hit);
+
+      // AreBoxesOverlapped with e1_must_contain_e2 = true respects tolerance and rejects NaN
+      BoundingBox2D const slightlyLarger{ { -0.05, 0.0 }, { 1.0, 1.0 } };
+      EXPECT_TRUE(GA::AreBoxesOverlapped(unit, slightlyLarger, true, false, 0.1));
+      EXPECT_FALSE(GA::AreBoxesOverlapped(unit, slightlyLarger, true, false, 0.01));
+      EXPECT_FALSE(GA::AreBoxesOverlapped(unit, nanBox, true, false, 0.1));
+
+      // RayHitTester: flat zero-thickness AABB with tolerance == 0, and slightly tilted ray lateral tolerance
+      auto const flatTester = GA::RayHitTester::Make(Point2D{ 0.0, 0.5 }, Point2D{ 1.0, 0.0 }, 0.0, 0.0);
+      ASSERT_TRUE(flatTester.has_value());
+      EXPECT_TRUE(flatTester->Hit(BoundingBox2D{ { 2.0, 0.0 }, { 2.0, 1.0 } }).has_value());
+
+      double const tinyTilt = 1e-6;
+      double const invLen = 1.0 / std::sqrt(1.0 + tinyTilt * tinyTilt);
+      auto const tiltedTester = GA::RayHitTester::Make(Point2D{ 0.0, 0.0 }, Point2D{ invLen, tinyTilt * invLen }, 0.05, 0.0);
+      ASSERT_TRUE(tiltedTester.has_value());
+      EXPECT_TRUE(tiltedTester->Hit(BoundingBox2D{ { 1.0, 0.02 }, { 2.0, 0.5 } }).has_value());
+      EXPECT_FALSE(tiltedTester->Hit(nanBox).has_value());
+    }
   }
 } // namespace GeneralTest

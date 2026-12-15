@@ -26,6 +26,12 @@ SOFTWARE.
 
 #include "../detail/common.h"
 
+#if (defined(ORTHOTREE__USE_PMR) || defined(_MSC_VER)) && !defined(ORTHOTREE__DISABLE_PMR)
+#ifndef ORTHOTREE_IS_PMR_USED
+#define ORTHOTREE_IS_PMR_USED
+#endif // !ORTHOTREE_IS_PMR_USED
+#endif
+
 #if defined(ORTHOTREE_IS_PMR_USED) || (!defined(ORTHOTREE__DISABLE_PMR) && __has_include(<memory_resource>))
 #define ORTHOTREE__HAS_PMR_HEADER 1
 #include "../detail/embedded_resource_pmr_map.h"

@@ -186,7 +186,7 @@ namespace glm
   using quadtree_point_c_d = orthotree_point_c_t<2, double>;
   using quadtree_point_c_f = orthotree_point_c_t<2, float>;
   using quadtree_point_c_i = orthotree_point_c_t<2, int>;
-  using quadtree_point_c = quadtree_point_c_d;
+  using quadtree_point_c = quadtree_point_c_f;
 
   using octree_point_c_d = orthotree_point_c_t<3, double>;
   using octree_point_c_f = orthotree_point_c_t<3, float>;
@@ -282,7 +282,7 @@ namespace glm
   using quadtree_point_map_c_d = orthotree_point_map_c_t<2, double>;
   using quadtree_point_map_c_f = orthotree_point_map_c_t<2, float>;
   using quadtree_point_map_c_i = orthotree_point_map_c_t<2, int>;
-  using quadtree_point_map_c = quadtree_point_map_c_d;
+  using quadtree_point_map_c = quadtree_point_map_c_f;
 
   using octree_point_map_c_d = orthotree_point_map_c_t<3, double>;
   using octree_point_map_c_f = orthotree_point_map_c_t<3, float>;

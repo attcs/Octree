@@ -8,9 +8,9 @@ import subprocess
 STD_HEADERS = {
     "algorithm", "any", "array", "atomic", "barrier", "bit", "bitset", "charconv", "chrono",
     "compare", "complex", "concepts", "condition_variable", "coroutine", "deque", "exception",
-    "execution", "filesystem", "format", "forward_list", "fstream", "functional", "future",
+    "filesystem", "format", "forward_list", "fstream", "functional", "future",
     "initializer_list", "iomanip", "ios", "iosfwd", "iostream", "istream", "iterator", "latch",
-    "limits", "list", "locale", "map", "memory", "memory_resource", "mutex", "new", "numbers",
+    "limits", "list", "locale", "map", "memory", "mutex", "new", "numbers",
     "numeric", "optional", "ostream", "queue", "random", "ranges", "ratio", "regex", "scoped_allocator",
     "semaphore", "set", "shared_mutex", "source_location", "span", "sstream", "stack", "stdexcept",
     "stop_token", "streambuf", "string", "string_view", "strstream", "syncstream", "system_error",
@@ -60,11 +60,11 @@ def get_guard_info(filepath):
     elif "/adapters/boost.h" in normalized or "/serialization/adapters/boost.h" in normalized:
         # Boost is automatically enabled if ORTHOTREE_BOOST_SUPPORT is defined,
         # OR if Boost Geometry has already been included.
-        return "BOOST", "#if defined(ORTHOTREE_BOOST_SUPPORT) || defined(BOOST_GEOMETRY_HPP) || defined(BOOST_VERSION)"
+        return "BOOST", "#if defined(ORTHOTREE_BOOST_SUPPORT) || defined(BOOST_GEOMETRY_HPP)"
     elif "/adapters/cgal.h" in normalized or "/serialization/adapters/cgal.h" in normalized:
         # CGAL is automatically enabled if ORTHOTREE_CGAL_SUPPORT is defined,
         # OR if CGAL has already been included.
-        return "CGAL", "#if defined(ORTHOTREE_CGAL_SUPPORT) || defined(CGAL_VERSION) || defined(CGAL_OCTREE_H)"
+        return "CGAL", "#if defined(ORTHOTREE_CGAL_SUPPORT) || defined(CGAL_VERSION_NR) || defined(CGAL_OCTREE_H)"
     elif "/adapters/unreal.h" in normalized:
         # Unreal remains explicit support macro since its headers are environment specific.
         return "UNREAL", "#if defined(ORTHOTREE_UNREAL_SUPPORT)"

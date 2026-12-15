@@ -27,6 +27,7 @@ SOFTWARE.
 #include "../nvp.h"
 #include "../traits.h"
 #include <array>
+#include <stdexcept>
 #include <type_traits>
 
 namespace OrthoTree
@@ -37,6 +38,8 @@ namespace OrthoTree
   {
     serialized_size_t size = static_cast<serialized_size_t>(N);
     ar& make_size_tag(size);
+    if (OrthoTree::is_loading_archive(ar) && size != static_cast<serialized_size_t>(N))
+      throw std::runtime_error("std::array size mismatch during deserialization");
     for (auto& item : val)
       ar & item;
   }

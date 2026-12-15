@@ -7,7 +7,6 @@ Copyright (c) 2026 Attila Csikós
 
 #ifndef ORTHOTREE_SERIALIZATION_MSGPACK_ARCHIVE_H
 #define ORTHOTREE_SERIALIZATION_MSGPACK_ARCHIVE_H
-#endif
 
 #include <iostream>
 #include <string>
@@ -79,7 +78,14 @@ namespace OrthoTree
     }
 
     template<typename T>
-    auto operator&(T& val) -> std::enable_if_t<!is_size_tag_v<std::remove_cv_t<T>>, MsgPackArchive&>
+    auto operator&(T& val) -> std::enable_if_t<!is_size_tag_v<std::remove_cv_t<T>> && !is_nvp_v<std::remove_cv_t<T>>, MsgPackArchive&>
+    {
+      serialize_value(val);
+      return *this;
+    }
+
+    template<typename T>
+    auto operator&(T const& val) -> std::enable_if_t<!is_size_tag_v<std::remove_cv_t<T>> && !is_nvp_v<std::remove_cv_t<T>>, MsgPackArchive&>
     {
       serialize_value(val);
       return *this;
@@ -94,7 +100,7 @@ namespace OrthoTree
 
   protected:
     template<typename T>
-    void serialize_value(T& val)
+    void serialize_value(T const& val)
     {
       if constexpr (std::is_arithmetic_v<T>)
       {
@@ -114,11 +120,11 @@ namespace OrthoTree
       }
       else if constexpr (requires { val.serialize(*this); })
       {
-        val.serialize(*this);
+        const_cast<T&>(val).serialize(*this);
       }
       else if constexpr (is_stl_serialization_enabled_v<MsgPackArchive>)
       {
-        serialize(*this, val);
+        serialize(*this, const_cast<T&>(val));
       }
       else
       {
@@ -127,3 +133,4 @@ namespace OrthoTree
     }
   };
 } // namespace OrthoTree
+#endif // ORTHOTREE_SERIALIZATION_MSGPACK_ARCHIVE_H

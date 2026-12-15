@@ -26,9 +26,10 @@ SOFTWARE.
 
 #include "../nvp.h"
 #include "common.h"
-#include <variant>
-#include <utility>
+#include <stdexcept>
 #include <type_traits>
+#include <utility>
+#include <variant>
 
 namespace OrthoTree
 {
@@ -37,17 +38,23 @@ namespace OrthoTree
   auto serialize(TArchive& ar, std::variant<Types...>& val)
     -> std::enable_if_t<is_stl_serialization_enabled_v<TArchive>>
   {
+    if (!ar.is_loading() && val.valueless_by_exception())
+      throw std::runtime_error("Cannot serialize valueless std::variant");
+
     serialized_size_t index = static_cast<serialized_size_t>(val.index());
     ar& make_nvp("index", index);
 
     if (ar.is_loading())
     {
+      if (index >= sizeof...(Types))
+        throw std::runtime_error("std::variant index out of range during deserialization");
+
       auto load_variant_index = [&]<std::size_t I>(std::integral_constant<std::size_t, I>) {
         if (I == index)
         {
           using T = std::variant_alternative_t<I, std::variant<Types...>>;
-          T item;
-          ar & make_nvp("value", item);
+          T item{};
+          ar& make_nvp("value", item);
           val = std::move(item);
           return true;
         }

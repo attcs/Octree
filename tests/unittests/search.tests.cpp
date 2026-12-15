@@ -1384,4 +1384,19 @@ namespace QueryRegressionTests
     EXPECT_TRUE(bvh1.IsEqualTo(bvh2));
     EXPECT_FALSE(bvh1.IsEqualTo(bvhDiff));
   }
+
+  TEST(QueryRegressionTests, RangeSearch_Overlap_NegativeTolerance_ConsistentWithNodePruning)
+  {
+    std::vector<BoundingBox2D> const boxes = {
+      { { 0.0, 0.0 }, { 1.0, 1.0 } },
+      { { 1.1, 0.0 }, { 2.0, 1.0 } },
+      { { 5.0, 5.0 }, { 6.0, 6.0 } },
+    };
+    QuadtreeBox tree(boxes, 3, BoundingBox2D{ { 0.0, 0.0 }, { 8.0, 8.0 } }, 1);
+
+    // Search box [0.0, 1.0]x[0.0, 1.0] does not touch box 1 [1.1, 2.0],
+    // but negative tolerance (-0.2) expands overlap by 0.2 so box 1 must not be pruned.
+    auto const hits = tree.RangeSearch(BoundingBox2D{ { 0.0, 0.0 }, { 1.0, 1.0 } }, boxes, RangeSearchMode::Overlap, -0.2);
+    EXPECT_TRUE((std::ranges::is_permutation(std::vector<EntityID>{ 0, 1 }, hits)));
+  }
 } // namespace QueryRegressionTests

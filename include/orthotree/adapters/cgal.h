@@ -235,7 +235,7 @@ namespace CGAL
   using QuadtreeBoxsMap =
     OrthoTree::OrthoTreeBase<OrthoTree::BoxEntityMapAdapter<CGAL::Bbox_2>, CGALGeometryAdapter2D, OrthoTree::BoxConfiguration<IS_LOOSE_TREE>>;
 
-  using QuadtreeBoxMap = QuadtreeBoxs<true>;
+  using QuadtreeBoxMap = QuadtreeBoxsMap<true>;
 
   template<bool IS_LOOSE_TREE>
   using OctreeBoxsMap =

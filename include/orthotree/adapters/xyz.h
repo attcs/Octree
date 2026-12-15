@@ -230,6 +230,7 @@ namespace XYZ
 
 
   using OcreePointC = OrthoTreeManaged<OctreePoint>;
+  using OctreePointM = OcreePointC;
 
   template<bool IS_LOOSE_TREE = true>
   using OctreeBoxCs = OrthoTreeManaged<OctreeBox<IS_LOOSE_TREE>>;
@@ -257,6 +258,7 @@ namespace XYZ
   using OctreeBoxMap = OrthoTreeBase<BoxEntityMapAdapter<XYZBoundingBox3D>, XYZGeometryAdapter, BoxConfiguration<IS_LOOSE_TREE>>;
 
   using OcreePointMapC = OrthoTreeManaged<OctreePointMap>;
+  using OctreePointMapM = OcreePointMapC;
 
   template<bool IS_LOOSE_TREE = true>
   using OctreeBoxMapCs = OrthoTreeManaged<OctreeBoxMap<IS_LOOSE_TREE>>;

@@ -137,7 +137,7 @@ namespace OrthoTree
 
         if constexpr (DIMENSION_NO == 1)
         {
-          point.set<0>(value);
+          point.template set<0>(value);
         }
         else if constexpr (DIMENSION_NO == 2)
         {

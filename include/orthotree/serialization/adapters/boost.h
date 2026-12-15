@@ -23,7 +23,7 @@ namespace OrthoTree
       if constexpr (0 <= I && I < 64)
         name = point_dimension_names[I];
 
-      ar& make_nvp(name, val);
+      ar& OrthoTree::make_nvp(name, val);
 
       if (OrthoTree::is_loading_archive(ar))
         boost::geometry::set<I>(pt, val);
@@ -35,24 +35,27 @@ namespace OrthoTree
       (serialize_point_dimension<Is>(ar, pt), ...);
     }
   } // namespace detail
+} // namespace OrthoTree
 
+namespace boost::geometry::model
+{
   // boost::geometry::model::point
   template<typename TArchive, typename T, std::size_t D, typename CS>
   void serialize(TArchive& ar, boost::geometry::model::point<T, D, CS>& pt)
   {
-    detail::serialize_point_internal(ar, pt, std::make_index_sequence<D>{});
+    OrthoTree::detail::serialize_point_internal(ar, pt, std::make_index_sequence<D>{});
   }
 
   // boost::geometry::model::box
   template<typename TArchive, typename Point>
   void serialize(TArchive& ar, boost::geometry::model::box<Point>& box)
   {
-    ar& make_nvp("min_corner", box.min_corner());
-    ar& make_nvp("max_corner", box.max_corner());
+    ar& OrthoTree::make_nvp("min_corner", box.min_corner());
+    ar& OrthoTree::make_nvp("max_corner", box.max_corner());
   }
 
   // boost::geometry::model::rayNd_t
-  template<typename TArchive, dim_t DIM, typename T>
+  template<typename TArchive, OrthoTree::dim_t DIM, typename T>
   void serialize(TArchive& ar, boost::geometry::model::rayNd_t<DIM, T>& ray)
   {
     ar& ORTHOTREE_NVP_M(ray, origin);
@@ -60,10 +63,19 @@ namespace OrthoTree
   }
 
   // boost::geometry::model::planeNd_t
-  template<typename TArchive, dim_t DIM, typename T>
+  template<typename TArchive, OrthoTree::dim_t DIM, typename T>
   void serialize(TArchive& ar, boost::geometry::model::planeNd_t<DIM, T>& plane)
   {
     ar& ORTHOTREE_NVP_M(plane, origo_distance);
     ar& ORTHOTREE_NVP_M(plane, normal);
   }
-} // namespace OrthoTree
+
+#if defined(ORTHOTREE_SERIALIZATION_BOOST_ARCHIVE_AVAILABLE)
+  template<typename TArchive, typename T>
+    requires(!OrthoTree::detail::is_cereal_archive_v<TArchive> && requires(TArchive& a, T& v) { serialize(a, v); })
+  inline void serialize(TArchive& ar, T& t, const unsigned int /*version*/)
+  {
+    serialize(ar, t);
+  }
+#endif
+} // namespace boost::geometry::model

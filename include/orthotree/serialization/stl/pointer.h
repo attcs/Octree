@@ -43,9 +43,22 @@ namespace OrthoTree
     {
       if (has_value)
       {
-        T item;
-        ar & make_nvp("value", item);
-        val = std::unique_ptr<T, D>(new T(std::move(item)));
+        if constexpr (std::is_unbounded_array_v<T>)
+        {
+          using Elem = std::remove_extent_t<T>;
+          serialized_size_t count = 0;
+          ar& make_size_tag(count);
+          std::unique_ptr<T, D> loaded(count > 0 ? new Elem[count]{} : nullptr, val.get_deleter());
+          for (serialized_size_t i = 0; i < count; ++i)
+            ar& loaded[i];
+          val = std::move(loaded);
+        }
+        else
+        {
+          T item{};
+          ar& make_nvp("value", item);
+          val.reset(new T(std::move(item)));
+        }
       }
       else
         val.reset();
@@ -53,7 +66,16 @@ namespace OrthoTree
     else
     {
       if (has_value)
-        ar & make_nvp("value", *val);
+      {
+        if constexpr (std::is_unbounded_array_v<T>)
+        {
+          static_assert(!std::is_unbounded_array_v<T>, "std::unique_ptr<T[]> save requires explicit element count; use std::vector instead.");
+        }
+        else
+        {
+          ar& make_nvp("value", *val);
+        }
+      }
     }
   }
 
@@ -69,8 +91,8 @@ namespace OrthoTree
     {
       if (has_value)
       {
-        T item;
-        ar & make_nvp("value", item);
+        T item{};
+        ar& make_nvp("value", item);
         val = std::make_shared<T>(std::move(item));
       }
       else
@@ -79,7 +101,16 @@ namespace OrthoTree
     else
     {
       if (has_value)
-        ar & make_nvp("value", *val);
+      {
+        if constexpr (std::is_unbounded_array_v<T>)
+        {
+          static_assert(!std::is_unbounded_array_v<T>, "std::unique_ptr<T[]> save requires explicit element count; use std::vector instead.");
+        }
+        else
+        {
+          ar& make_nvp("value", *val);
+        }
+      }
     }
   }
 
