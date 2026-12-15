@@ -1,7 +1,7 @@
 # Changelog
 
 ## 2026-12 v3.4.0
-Minor bugfixes
+Bugfixes
 * Fixed grid rasterization and loose-tree world-space cell center calculation for non-zero domain origins (`GridSpaceIndexing`) and out-of-space point lookup (`MortonGridSpaceIndexing`).
 * Fixed 64-bit `CompactLocationData` depth shift truncation and depth-ignoring sorting comparator (`si_morton.h`).
 * Fixed `MemoryResource` segment shrinking, compaction, bucket reset in `Reset()`, and `EmbeddedResourcePmrMap` move/destruction lifecycle.
@@ -40,7 +40,7 @@ New feature
 ## 2026-05 v3.2.4
 
 Miscellaneous
-* Amalgameted, easy-to-use single include header alternative. See [single_include/orthotree.h](./single_include/orthotree.h)
+* Amalgamated, easy-to-use single include header alternative. See [single_include/orthotree.h](./single_include/orthotree.h)
 
 ## 2026-04 v3.2.3
 
@@ -89,7 +89,7 @@ Interface changes
 * EntityAdapter is introduced: this allows any type of system adoption. For more details see the [EntityAdapter](./include/orthotree/core/entity_adapter.h).
 * Configuration is introduced. For more details see the [configuration.h](./include/orthotree/core/configuration.h).
 * `Container` types are renamed to `Managed`, and `C` postfix is changed to `M`
-* Split strategy is removed completely: Last iteration (single depth split) was an inferior solution in every aspect to the regular octree. Loose tree is introduces instead.
+* Split strategy is removed completely: Last iteration (single depth split) was an inferior solution in every aspect to the regular octree. Loose tree is introduced instead.
 * `Visit*()` functions are changed: `TraverseNodesBreadthFirst()`/`TraverseNodesDepthFirst()`/`TraverseNodesByPriority()`. 
   Only one lambda is required which 
   * input is `NodeValue` (currently std::pair<const NodeID, Node>, but do not rely on in long term), other API function are available to ask node geometry data and entities (`GetNodeMinPoint()`, `GetNodeSize()`, `GetNodeEntities()`).
@@ -101,14 +101,14 @@ Interface changes
   * `InsertWithRebalance()` is removed in favor of `Insert()`.
   * `InsertIntoLeaf()` inherited the original behavior. An  `InsertionMode` enum controls whether to be restricted to the existing nodes or create new ones.
   * Efficient bulk insert overload is added.
-* `Query()` function is added for complex combined queries: simultanious frustum culling, plane intersection, range search and custom tester.
+* `Query()` function is added for complex combined queries: simultaneous frustum culling, plane intersection, range search and custom tester.
 * Custom template `EntityTester`-s were added to queries. (Both entityID/Entity and geometry-related testers are allowed.)
-* `RangeSearch()` function is changes: `isFullyContain` template parameter is removed and `RangeSearchMode` enum is added as function parameter.
-* `bool`-flagged pararellism parameters are replaced with `ExecutionTags`.
+* `RangeSearch()` function is changed: `isFullyContain` template parameter is removed and `RangeSearchMode` enum is added as function parameter.
+* `bool`-flagged parallelism parameters are replaced with `ExecutionTags`.
 * Required adapter includes are added to the public headers. For custom include path, a build macro is available. (E.g. Eigen: `#define ORTHOTREE_EIGEN_INCLUDE <my_vendor/Eigen/Geometry>`)
 
 New features
-* Static octree is implemented. Inmutable orthotree with contiguous memory layout.
+* Static octree is implemented. Immutable orthotree with contiguous memory layout.
 * Bulk `Insert()` for dynamic octree.
 * Loose octree option.
 * MBR node storage option.
@@ -116,14 +116,14 @@ New features
 Miscellaneous
 * Code is restructured from single to multi header structure.
 * Double precision is used in grid calculation for float32 based geometry with larger depth to avoid numerical issues.
-* `RayInsersection` functions was not prepared for fast-math compiler options, it is fixed.
+* `RayIntersection` functions was not prepared for fast-math compiler options, it is fixed.
  
 Performance improvements
 * Loose octree has major performance advantage for picking.
 
 ## 2025-11 v2.7
 Interface changes
-* GetNearestNeighbors()` supports boxes, and changed to be more numerically robust.
+* `GetNearestNeighbors()` supports boxes, and changed to be more numerically robust.
 * `RayIntersected*()` functions changed to be more numerically robust.
 
 ## 2025-05 v2.6
@@ -132,7 +132,7 @@ Interface changes
 * General split depth increasement strategy is removed. The one-level deeper solution is applied: `DO_SPLIT_PARENT_ENTITIES`
 * Default EntityID type is changed to `uint32_t`
 * `Node::GetChildren()` is a range now instead of `std::vector` 
-* Naming issues aroung node's max element and max depth ID are solved
+* Naming issues around node's max element and max depth ID are solved
 * Distance sorted result requirement is added to `GetNearestNeighbors()`
 
 Performance improvements
@@ -202,7 +202,7 @@ New features
 
 Refactorizations
 * New, more capable adaptor concept
-* Separated Adapator tests
+* Separated Adapter tests
 * Support of `Eigen::Hyperplane` and `Eigen::ParametrizedLine`
 * Support of Unreal Engine `FRay`, `FPlane`
 

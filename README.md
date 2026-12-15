@@ -50,7 +50,7 @@ include(FetchContent)
 FetchContent_Declare(
   OrthoTree
   GIT_REPOSITORY https://github.com/attcs/Octree.git
-  GIT_TAG v3.2.4 # Or use a specific commit hash
+  GIT_TAG v3.4.0 # Or use a specific commit hash
 )
 FetchContent_MakeAvailable(OrthoTree)
 
@@ -64,7 +64,7 @@ Or using [CPM.cmake](https://github.com/cpm-cmake/CPM.cmake):
 CPMAddPackage(
   NAME OrthoTree
   GITHUB_REPOSITORY attcs/Octree
-  GIT_TAG v3.2.4
+  GIT_TAG v3.4.0
 )
 
 target_link_libraries(your_project PRIVATE OrthoTree::OrthoTree)
@@ -79,11 +79,11 @@ Simply download it, drop it into your project folder, and include it:
 ```
 
 To automatically enable third-party adapters (like Eigen, GLM, CGAL, Boost) or serialization (MsgPack), include their headers *before* including `orthotree.h`, or define the corresponding support macro:
-- **Eigen**: `#define ORTHOTREE_EIGEN_SUPPORT` (or compile with Eigen include paths)
-- **GLM**: `#define ORTHOTREE_GLM_SUPPORT` (or compile with GLM include paths)
-- **Boost**: `#define ORTHOTREE_BOOST_SUPPORT` (or compile with Boost include paths)
-- **CGAL**: `#define ORTHOTREE_CGAL_SUPPORT` (or compile with CGAL include paths)
-- **MsgPack**: `#define ORTHOTREE_SERIALIZATION_MSGPACK_SUPPORT`
+- **Eigen**: `#define ORTHOTREE_EIGEN_SUPPORT` (or include `<Eigen/Geometry>` before `orthotree.h`)
+- **GLM**: `#define ORTHOTREE_GLM_SUPPORT` (or include `<glm/glm.hpp>` before `orthotree.h`)
+- **Boost**: `#define ORTHOTREE_BOOST_SUPPORT` (or include `<boost/geometry.hpp>` before `orthotree.h`)
+- **CGAL**: `#define ORTHOTREE_CGAL_SUPPORT` (or include CGAL headers before `orthotree.h`)
+- **MsgPack**: `#define ORTHOTREE_SERIALIZATION_MSGPACK_SUPPORT` (or include `<msgpack.hpp>` before `orthotree.h`)
 - **Unreal**: `#define ORTHOTREE_UNREAL_SUPPORT`
 - **UNIGINE**: `#define ORTHOTREE_UNIGINE_SUPPORT`
 
@@ -113,16 +113,16 @@ ctest --test-dir build
 * Tests need CMake 3.18 or newer; benchmarks build with CMake 3.14.
 
 ## Usage
-* Use `AdaptorBasicsConcept` or `AdaptorConcept` to adapt the actual geometric system. It is not a necessary step, basic point/vector and bounding box objects are available.
+* Use `BaseGeometryAdapterConcept` or `GeometryAdapterConcept` to adapt the actual geometric system. It is not a necessary step, basic point/vector and bounding box objects are available.
 * Decide whether to let the octree manage the geometry or not. `Managed` types handle the geometry life-cycle, while unmanaged types only update relevant metadata about changes.
 * Use `PAR_EXEC` tag as first parameter of constructor for parallel execution
-* Use `PickSearch()` / `RangeSearch()` member functions to collect the wanted id-s
+* Use `PickSearch()` / `RangeSearch()` member functions to collect the wanted IDs
 * Use `PlaneSearch()` / `PlaneIntersection()` / `PlanePositiveSegmentation()` member functions for hyperplane related searches
 * Use `FrustumCulling()` to get entities in the multi-plane-bounded space/frustum
 * Use `Core` edit functions `Insert()`, `Update()`, `UpdateIndexes()`, `Erase()` if some of the underlying geometrical elements were changed or reordered
 * Use `InsertUnique()` if tolerance-based unique insertion is needed for points
-* Use `Insert()` for split overflown nodes during entity insertion
-* Use `Managed` edit functions `Add()`, `Update()`, `Erase()` if one of the underlying geometrical element was changed 
+* Use `Insert()` to split overflowing nodes during entity insertion
+* Use `Managed` edit functions `Add()`, `Update()`, `Erase()` if one of the underlying geometrical elements is changed 
 * Use `CollisionDetection()` member function for bounding box overlap examination.
 * Use `TraverseEntitiesBreadthFirst()` / `TraverseEntitiesDepthFirst()` / `TraverseEntitiesByPriority()` to traverse the tree from up to down with user-defined `procedure()`.
 * Use `GetNearestNeighbors()` for kNN search. https://en.wikipedia.org/wiki/K-nearest_neighbors_algorithm
@@ -142,13 +142,13 @@ ctest --test-dir build
 
 ## Attached adapters
 * Default: 2D, 3D...63D; `std::array` based structures (`PointND`, `VectorND`, `BoundingBoxND`, `RayND`, `PlaneND`)
-* CGAL: 2D, 3D; `CGAL::OctreePoint`, `OctreeBox`, `OctreePointM`, `OctreeBoxM`, etc. (adaptor.cgal.h)
-* Eigen: 2D, 3D; `Eigen::OctreePoint3d`, `OctreePointM3d`, `OctreeBox3d`, `OctreeBoxM3d`, etc. (adaptor.eigen.h)
-* glm: 2D, 3D, 4D; `glm::octree_point`, `octree_box`, `octree_point_m`, `octree_box_m`, etc. (adaptor.glm.h)
-* Unreal Engine: 2D, 3D; `FOctreePoint`, `FOctreePointM`, `FOctreeBox`, `FOctreeBoxM`, etc. (adaptor.unreal.h)
-* UNIGINE Engine: 2D, 3D; `Unigine::Math::OctreePoint`, `OctreePointM`, `OctreeBox`, `OctreeBoxM`, `WorldOctreePoint`, `WorldOctreeBoxM`, etc. (adapters/unigine.h)
-* Boost: 2D, 3D; `boost::geometry::octree_point`, `octree_box`, etc. (adaptor.boost.h)
-* `struct{x,y,z}`: 2D, 3D; (adaptor.xyz.h)
+* CGAL: 2D, 3D; `CGAL::OctreePoint`, `OctreeBox`, `OctreePointM`, `OctreeBoxM`, etc. (`adapters/cgal.h`)
+* Eigen: 2D, 3D; `Eigen::OctreePoint3d`, `OctreePointM3d`, `OctreeBox3d`, `OctreeBoxM3d`, etc. (`adapters/eigen.h`)
+* glm: 2D, 3D, 4D; `glm::octree_point`, `octree_box`, `octree_point_m`, `octree_box_m`, etc. (`adapters/glm.h`)
+* Unreal Engine: 2D, 3D; `FOctreePoint`, `FOctreePointM`, `FOctreeBox`, `FOctreeBoxM`, etc. (`adapters/unreal.h`)
+* UNIGINE Engine: 2D, 3D; `Unigine::Math::OctreePoint`, `OctreePointM`, `OctreeBox`, `OctreeBoxM`, `WorldOctreePoint`, `WorldOctreeBoxM`, etc. (`adapters/unigine.h`)
+* Boost: 2D, 3D; `boost::geometry::octree_point`, `octree_box`, etc. (`adapters/boost.h`)
+* `struct{x,y,z}`: 2D, 3D; (`adapters/xyz.h`)
 
 ## Major aliases in OrthoTree
 * `Core` `OrthoTree` types
@@ -242,7 +242,7 @@ Usage of Managed types (Recommended)
         , boxes
         , 3
         , std::nullopt
-        , OctreeBox::DEFAULT_MAX_ELEMENT
+        , OctreeBox::CONFIG::DEFAULT_TARGET_ELEMENT_NUM_IN_NODES
       );
 
       auto octreeUsingCreate = OctreeBoxM::Create<ParExec>(boxes, 3);
@@ -259,7 +259,7 @@ Usage of Managed types (Recommended)
         { 12, BoundingBox2D{{ 2.0, 2.0 }, { 3.0, 3.0 }}}
       };
 
-      auto qt = QuadtreeBoxMap(
+      auto qt = QuadtreeBoxMapM(
         boxes,
         3, // max depth
         std::nullopt, // user-provided bounding Box for all
@@ -320,7 +320,7 @@ Usage of Core types
 ```
     
 For more examples, see the unit tests. E.g., [example.tests.cpp](./tests/unittests/example.tests.cpp).
-<div align="center" width="100%"><img src="./docs/quadtree_example.PNG " align="center" height="300"></div>
+<div align="center" width="100%"><img src="./docs/quadtree_example.PNG" align="center" height="300"></div>
 
 ## Comparison with alternatives
 

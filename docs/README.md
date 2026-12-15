@@ -3,7 +3,7 @@
 ## Introduction
 OrthoTree is a generic geometric data structure that represents coordinate space recursively. For storage and structural representation, it only handles Axis-Aligned Bounding Boxes (AABBs) and points. Other geometries, such as rays and planes, are used for search and querying operations.
 
-For ease of use, the library provides several aliases for common configurations (e.g., `OctreePoint`, `OctreeBox`, `QuadtreePoint`, `QuadtreeBox`). See [core/ot_aliases.h](../include/orthotree/core/ot_aliases.h) and [core/bvh_aliases.h](../include/orthotree/core/ot_aliases.h).
+For ease of use, the library provides several aliases for common configurations (e.g., `OctreePoint`, `OctreeBox`, `QuadtreePoint`, `QuadtreeBox`). See [core/ot_aliases.h](../include/orthotree/core/ot_aliases.h) and [core/bvh_aliases.h](../include/orthotree/core/bvh_aliases.h).
 
 ## Code structure
 * Main header files
@@ -14,12 +14,12 @@ For ease of use, the library provides several aliases for common configurations 
 * Internal files
   * **`core/`**: Strongly connected Core functionalities for internal use.
     * **Static OrthoTree Core** (`core/ot_static_linear_core.h`): An immutable, linear memory layout orthotree. It is built once and cannot be modified (no insertion/removal after build), but it provides the highest cache coherency and fastest query performance. Best for static environments and one-time spatial setups. It aims minimal memory footprint. E.g: `StaticOctreeBox`
-    * **Dynamic OrthoTree Core** (`core/ot_dynamic_hash_core.h`): A mutable tree structure based on a hashing approach. It allows adding, removing, and updating entities dynamically at runtime. Best for changing environments, simulators, and physics engines. E.g: `DynamicOctreeBox`/`OctreeBox`
-    * **Static BVH Core** (`core/bvh_static_linear_core.h`): An immutable, linear memory layout, binned SAH bvh-tree. It is built once and cannot be modified (no insertion/removal after build), but it provides the highest cache coherency and fastest query performance. Best for static environments and one-time spatial setups. It aims minimal memory footprint. E.g: `StaticOctreeBox`
+    * **Dynamic OrthoTree Core** (`core/ot_dynamic_hash_core.h`): A mutable tree structure based on a hashing approach. It allows adding, removing, and updating entities dynamically at runtime. Best for changing environments, simulators, and physics engines. E.g: `OctreeBox` (`DynamicOrthoTreeBase`)
+    * **Static BVH Core** (`core/bvh_static_linear_core.h`): An immutable, linear memory layout, binned SAH bvh-tree. It is built once and cannot be modified (no insertion/removal after build), but it provides the highest cache coherency and fastest query performance. Best for static environments and one-time spatial setups. It aims minimal memory footprint. E.g: `StaticBVHBox3D`
     * **Query** layer (`core/ot_query.h`): It is an additional layer on top of the cores. Contains the geometric search algorithms that operate on the trees, such as Range search, Collision detection, K-Nearest Neighbors (KNN), and Raycasting. With the proper interface it can be used for other types of Cores (e.g., BVH, RTree, etc.).
     * **Managed** (`core/ot_managed.h`): High-level wrapper classes (e.g., `OctreePointM`) that manage both the tree structure and the user's entity storage. They provide a simpler, object-oriented API for interacting with the tree.
   * **`detail/`**: Other utilities.
-  * **serialization/**: Serialization related files.
+  * **`serialization/`**: Serialization related files.
 
 > [!CAUTION]
 > **Core types**: Tree cores do not store `Entities`, just `EntityID`s. Usage requires attention to the proper updating order: if element geometries are modified before calling `Update` or `Insert`, the overflowing mechanism may find elements that do not geographically fit in the current node.
@@ -229,7 +229,7 @@ For an integration example using standard bounding boxes and custom points, you 
 
 ```C++
 #include "orthotree/adapters/general.h"
-#include "orthotree/adapters/octree.h"
+#include "orthotree/octree.h"
 
 
 using xy_geometry_type = BasicTypesXYZ::float_t;
@@ -295,6 +295,8 @@ struct XYBaseGeometryAdapter
 };
 
 using XYGeometryAdapter = GeneralGeometryAdapter<XYBaseGeometryAdapter>;
+// Optional CRTP form: inherit from GeneralGeometryAdapter<XYBaseGeometryAdapter, MyDerivedAdapter>
+// to override individual geometric operations (e.g., SIMD/BLAS-accelerated helpers).
 
 
 using QuadtreePoint = OrthoTreeBase<PointEntitySpanAdapter<XYPoint2D>, XYGeometryAdapter, PointConfiguration<>>;
@@ -325,16 +327,18 @@ Default geometrical base elements
 
 ### Included geometry adapters
 The following geometry adapters are included in the library:
-* `general.h`: General geometry adapter.
+* `general.h`: General geometry adapter (supports optional CRTP `TDerived` parameter for overriding geometric operations).
 * `eigen.h`: Eigen geometry adapter. Use `ORTHOTREE_EIGEN_INCLUDE` to specify the path to Eigen headers.
 * `glm.h`: GLM geometry adapter. Use `ORTHOTREE_GLM_INCLUDE` to specify the path to GLM headers.
 * `cgal.h`: CGAL geometry adapter. Use `ORTHOTREE_CGAL_INCLUDE` if you want to manually include CGAL headers.
 * `boost.h`: Boost geometry adapter. Use `ORTHOTREE_BOOST_INCLUDE` to specify the path to Boost headers.
 * `unreal.h`: Unreal Engine geometry adapter. Use `ORTHOTREE_UNREAL_INCLUDE` to specify the path to Unreal Engine headers.
+* `unigine.h`: UNIGINE Engine geometry adapter. Use `ORTHOTREE_UNIGINE_MATHLIB_INCLUDE` and `ORTHOTREE_UNIGINE_BOUNDS_INCLUDE` to specify custom header paths.
+* `xyz.h`: Adapter for simple `struct { x, y, z }` types.
 
 #### int-based Scalar
 The int-based Scalar requires Float-cast on every geometrical checks, therefore its usage could bring some performance drawbacks.
-E.g. Let assume the model is based on some kind if pixel representation: Meanwhile, in a range search pixel-based tolerance would perfectly fine, in a ray search would not. Therefore the most robust solution is a float-based tolerance handling with float casting the underlying Scalar type.
+E.g. Let assume the model is based on some kind of pixel representation: Meanwhile, in a range search pixel-based tolerance would perfectly fine, in a ray search would not. Therefore the most robust solution is a float-based tolerance handling with float casting the underlying Scalar type.
 
 #### float-based Scalar
 When using standard floating-point coordinates, the library handles potential precision issues internally. Specifically, if `maxDepthID` is larger than 16, the system automatically resolves numerical inaccuracies during Morton code calculation by casting to `double`. As a client, you should only be aware of the minor performance impact of this internal casting, rather than worrying about spatial precision loss during grid quantization.
@@ -347,7 +351,7 @@ The library defines a `BASE_TOLERANCE` trait in the adapters to handle the stand
 ### Configuration
 `ALLOW_OUT_OF_SPACE_INSERTION`: [default: true] If true, the tree will allow insertion of entities that are outside the tree's bounding box. This can be useful for dynamic datasets where the tree's bounding box needs to grow with the data. Out of space entities are stored in the root. Real size of the tree will be adjusted due to the elements. If false, insertion will fail if the entity is outside the tree's bounding box.
 
-`LOOSE_FACTOR`: [default: 2.0] **Looseness factor**, a loose tree enlarges each node's bounding box by a factor, so that an entity can fit entirely within a single node even if it straddles a split boundary. `1.0` means no enlargement (regular, tight octree). `2.0` (the recommended value for box trees with ray-picking) doubles each node's size. For AABB-based trees 2.0 loose tree is the default.
+`LOOSE_FACTOR`: [default: `1.0` in `Configuration`; `2.0` in `BoxConfiguration<true>`] **Looseness factor**, a loose tree enlarges each node's bounding box by a factor, so that an entity can fit entirely within a single node even if it straddles a split boundary. `1.0` means no enlargement (regular, tight octree). `2.0` (the recommended value for box trees with ray-picking) doubles each node's size. For AABB-based trees 2.0 loose tree is the default.
    * *Advantage*: faster insertion and better spatial locality for overlapping geometries, because the elements could be inserted into the level of the tree where they fit by size, not by position. 
    * *Disadvantage*: during queries, more nodes may be visited due to overlapping node boundaries, increasing query cost. To counteract this, **MBR** *node geometry storage* could be used. See `NODE_GEOMETRY_STORAGE`.
 
@@ -363,11 +367,11 @@ The library defines a `BASE_TOLERANCE` trait in the adapters to handle the stand
 
 `MAX_ALLOWED_DEPTH_ID`: [default: 19] Compile-time hard depth limit of the tree. It determines type of the LocationID (uint32_t or uint64_t) and certain internal simplifications. Runtime `maxDepthID` is also still available to customize the same tree type for the task.
 
-`USE_REVERSE_MAPPING`: [default: true] **Reverse mapping**, when enabled, maintains a secondary map from each `EntityID` directly to its containing node. This makes `Erase()` and `Update()` O(1) instead of O(N), at the cost of additional memory. Recommended for dynamic datasets with frequent removals or large entity number. Static tree ignores this flag. It has large impact on creation/insertion time and memory usage.
+`USE_REVERSE_MAPPING`: [default: `false` in `Configuration`; `true` in `PointConfiguration` and `BoxConfiguration`] **Reverse mapping**, when enabled, maintains a secondary map from each `EntityID` directly to its containing node. This makes `Erase()` and `Update()` O(1) instead of O(N), at the cost of additional memory. Recommended for dynamic datasets with frequent removals or large entity number. Static tree ignores this flag. It has large impact on creation/insertion time and memory usage.
 > [!TIP]
 > If the original entity is still available at the time of the `Update()`/`Erase()` (`Managed` types have this capability), it can be used to find the related node in O(1) time, it may be more advantageous for the overall system performance than the reverse-mapping.
 
-`UMapNodeContainer` / `MapNodeContainer`: **Custom node containers**, by default, the tree nodes are stored in an `std::unordered_map` under 16D, above `std::map`. This can be replaced with any drop-in compatible associative container (e.g., Abseil's `flat_hash_map`) by overriding the `UMapNodeContainer` template alias in a custom `Configuration`.
+`UMapNodeContainer` / `MapNodeContainer`: **Custom node containers**, by default, the tree nodes are stored in an `std::unordered_map` under 15D (`DIM < 15`), and `std::map` for 15D and above (`15 <= DIM <= 63`). This can be replaced with any drop-in compatible associative container (e.g., Abseil's `flat_hash_map`) by overriding the `UMapNodeContainer` template alias in a custom `Configuration`.
 
 While the `OrthoTree::detail` namespace is reserved for internal implementation details, SFINAE can be utilized as a fallback to extend support for custom container-related functions.
 
@@ -375,9 +379,9 @@ For latest version with the all available parameters see the [configuration.h](.
 
 Recommended usage: The Configuration parameters could be changed time-to-time, the recommended usage is inheritance with overridden parameters.
 ```C++
-  struct UserDefinedConfigurationForBox : Configuration<2.0>
+  struct UserDefinedConfigurationForBox : BoxConfiguration<true>
   {
-    // Overrided parameters:
+    // Overridden parameters:
     static constexpr bool ALLOW_OUT_OF_SPACE_INSERTION = false;
     static constexpr std::size_t DEFAULT_TARGET_ELEMENT_NUM_IN_NODES = 10;
   };
@@ -448,6 +452,7 @@ Example of correct `InsertUnique()` usage:
 auto newEntityID = storedEntities.size();
 if (tree.InsertUnique(newEntityID, newEntityGeometry, storedEntities, tolerance)) {
   storedEntities.emplace_back(newEntityGeometry);
+}
 ```
 
 ### `Update()` / `Erase()`
@@ -478,7 +483,7 @@ for (int entityID = 0; entityID < updatePointsNo; ++entityID)
 
 ### Entity testers
 During query operations, the structural layout of the tree only knows about bounding geometries (AABBs or points).
-This usually only enough for prefiltering, to reduce the number of the precise geometry tests. Also, often, you need to filter search results based on user-defined attributes or custom entity metadata (e.g., checking if an entity's physical material matches, or if a flag is active). 
+This is usually only enough for prefiltering, to reduce the number of the precise geometry tests. Also, often, you need to filter search results based on user-defined attributes or custom entity metadata (e.g., checking if an entity's physical material matches, or if a flag is active). 
 
 OrthoTree supports various tester signatures for different query types:
 * **Basic Filter**: `bool(EntityID)` or `bool(Entity)`
@@ -777,7 +782,7 @@ Data integrity and backward compatibility are managed through the internal `SERI
 #### Error Handling
 The error reporting strategy depends on the archive implementation:
 * **Cereal / Boost.Serialization / MsgPack**: These libraries typically use and report errors by throwing **Exceptions** (e.g., `cereal::Exception`). When using these integration points, **client code must be prepared to handle exceptions** during load and save operations.
-* **Built-in Archives**: Designed for high-performance, `noexcept` environments, the built-in archives (Binary, JSON, XML) rely on the underlying `std::iostream` state. Instead of catching exceptions, you should verify the stream state (e.g., `if (stream.fail())`) after the operation.
+* **Built-in Binary Archive**: Designed for high-performance, `noexcept` environments, the built-in `BinaryInputArchive` / `BinaryOutputArchive` rely on the underlying `std::iostream` state. Instead of catching exceptions, you should verify the stream state (e.g., `if (stream.fail())`) after the operation.
 
 > [!TIP]
 > When using third-party archives, you can use their native versioning features (e.g., `CEREAL_CLASS_VERSION`) or rely on OrthoTree's internal versioning preserved within the archive.

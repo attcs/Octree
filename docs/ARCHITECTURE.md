@@ -9,7 +9,7 @@ High-level dependency direction (`A --> B` means `A` builds on / depends on `B`;
 ```mermaid
 flowchart TD
   subgraph Extensions["Optional Extensions"]
-    ThirdParty["Third-Party Adapters (boost, cgal, eigen, glm, unreal, xyz)"]
+    ThirdParty["Third-Party Adapters (boost, cgal, eigen, glm, unigine, unreal, xyz)"]
     Serialization["Serialization (serialization.h, binary, msgpack, Boost/Cereal)"]
   end
 
@@ -157,7 +157,7 @@ flowchart TB
 
 - **Geometry Adapters** (`adapters/concepts.h`, `adapters/general.h`):
   - Adapters satisfy `BaseGeometryAdapterConcept` (types `Scalar`, `FloatScalar`, `Vector`, `Box`, `Ray`, `Plane`; constants `DIMENSION_NO`, `BASE_TOLERANCE`; coordinate/ray/plane accessors) and `GeometryAdapterConcept` (containment, overlap, plane relation).
-  - `GeneralGeometryAdapter` provides all geometric primitives, box/plane/distance/ray-hit math, and resolves an internal floating-point node/working adapter via `FloatGeometryAdapterOf<GA>` (automatically reusing `GA` with zero conversion whenever `GA::Scalar` is floating-point and `GA::Vector`/`GA::Box` are default-constructible, copy-constructible/assignable, and trivially copyable; otherwise falling back to `GeneralGeometryAdapterND<DIMENSION_NO, FloatScalar>`, or using an explicit `GA::FloatGeometryAdapter`). Plane convention is `origo_distance = dot(normal, any_point_on_plane)`.
+  - `GeneralGeometryAdapter<TBaseGeometryAdapter, TDerived = void>` provides all geometric primitives, box/plane/distance/ray-hit math (with optional CRTP `TDerived` dispatch for overriding individual operations such as SIMD/BLAS helpers), and resolves an internal floating-point node/working adapter via `FloatGeometryAdapterOf<GA>` (automatically reusing `GA` with zero conversion whenever `GA::Scalar` is floating-point and `GA::Vector`/`GA::Box` are default-constructible, copy-constructible/assignable, and trivially copyable; otherwise falling back to `GeneralGeometryAdapterND<DIMENSION_NO, FloatScalar>`, or using an explicit `GA::FloatGeometryAdapter`). Plane convention is `origo_distance = dot(normal, any_point_on_plane)`.
 - **Entity Adapters** (`core/entity_adapter.h`):
   - `EntityAdapterDefault` decouples `EntityContainer` (owned by `OrthoTreeManaged`) from `EntityContainerView` (passed to `Core`).
   - `EntityIdStrategy`:

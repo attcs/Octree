@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.14)
 
-project(OrthoTree VERSION 3.1.0 LANGUAGES CXX)
+project(OrthoTree VERSION 3.4.0 LANGUAGES CXX)
 
 # --- CPM.cmake (Optional but provided for convenience) ---
 # If you want to use CPM to manage dependencies for tests or benchmarks
