@@ -1184,4 +1184,22 @@ namespace ManagedRegressionTests
     StaticBVHPointManagedND<3, double, true> bvhM;
     EXPECT_TRUE(bvhM.GetData().empty());
   }
+
+  TEST(ManagedRegressionTests, LooseBoxTree_NonDefaultLooseFactor_FlatAxisDomain)
+  {
+    using LooseTree = OrthoTreeBase<BoxEntitySpanAdapter<BoundingBox2D>, GeneralGeometryAdapterND<2, double>, Configuration<1.5, NodeGeometryStorage::MBR>>;
+
+    std::vector<BoundingBox2D> const boxes = {
+      { { 0.1, 5.0 }, { 0.2, 5.0 } },
+      { { 2.5, 5.0 }, { 2.6, 5.0 } },
+      { { 5.5, 5.0 }, { 5.6, 5.0 } },
+      { { 8.5, 5.0 }, { 8.6, 5.0 } },
+    };
+    BoundingBox2D const domain{ { 0.0, 5.0 }, { 10.0, 5.0 } };
+    LooseTree tree(boxes, 4, domain, 1);
+
+    EXPECT_GT(tree.GetNodeCount(), size_t(1));
+    auto const hits = tree.RangeSearch(BoundingBox2D{ { 2.4, 4.9 }, { 2.7, 5.1 } }, boxes);
+    EXPECT_EQ((std::vector<EntityID>{ 1 }), hits);
+  }
 } // namespace ManagedRegressionTests

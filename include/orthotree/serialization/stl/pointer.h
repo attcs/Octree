@@ -34,7 +34,7 @@ namespace OrthoTree
   // std::unique_ptr
   template<typename TArchive, typename T, typename D>
   auto serialize(TArchive& ar, std::unique_ptr<T, D>& val)
-    -> std::enable_if_t<is_stl_serialization_enabled_v<TArchive>>
+    -> std::enable_if_t<is_stl_serialization_enabled_v<TArchive> && !std::is_unbounded_array_v<T>>
   {
     bool has_value = (val != nullptr);
     ar& make_nvp("has_value", has_value);
@@ -43,22 +43,9 @@ namespace OrthoTree
     {
       if (has_value)
       {
-        if constexpr (std::is_unbounded_array_v<T>)
-        {
-          using Elem = std::remove_extent_t<T>;
-          serialized_size_t count = 0;
-          ar& make_size_tag(count);
-          std::unique_ptr<T, D> loaded(count > 0 ? new Elem[count]{} : nullptr, val.get_deleter());
-          for (serialized_size_t i = 0; i < count; ++i)
-            ar& loaded[i];
-          val = std::move(loaded);
-        }
-        else
-        {
-          T item{};
-          ar& make_nvp("value", item);
-          val.reset(new T(std::move(item)));
-        }
+        T item{};
+        ar& make_nvp("value", item);
+        val.reset(new T(std::move(item)));
       }
       else
         val.reset();
@@ -66,23 +53,14 @@ namespace OrthoTree
     else
     {
       if (has_value)
-      {
-        if constexpr (std::is_unbounded_array_v<T>)
-        {
-          static_assert(!std::is_unbounded_array_v<T>, "std::unique_ptr<T[]> save requires explicit element count; use std::vector instead.");
-        }
-        else
-        {
-          ar& make_nvp("value", *val);
-        }
-      }
+        ar& make_nvp("value", *val);
     }
   }
 
   // std::shared_ptr
   template<typename TArchive, typename T>
   auto serialize(TArchive& ar, std::shared_ptr<T>& val)
-    -> std::enable_if_t<is_stl_serialization_enabled_v<TArchive>>
+    -> std::enable_if_t<is_stl_serialization_enabled_v<TArchive> && !std::is_unbounded_array_v<T>>
   {
     bool has_value = (val != nullptr);
     ar& make_nvp("has_value", has_value);
@@ -101,16 +79,7 @@ namespace OrthoTree
     else
     {
       if (has_value)
-      {
-        if constexpr (std::is_unbounded_array_v<T>)
-        {
-          static_assert(!std::is_unbounded_array_v<T>, "std::unique_ptr<T[]> save requires explicit element count; use std::vector instead.");
-        }
-        else
-        {
-          ar& make_nvp("value", *val);
-        }
-      }
+        ar& make_nvp("value", *val);
     }
   }
 

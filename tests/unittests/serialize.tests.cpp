@@ -10,6 +10,7 @@
 #include <array>
 #include <cstdint>
 #include <iostream>
+#include <memory>
 #include <sstream>
 #include <string>
 #include <unordered_map>
@@ -45,7 +46,7 @@ namespace SerializeTests
   namespace SerializeTests
 
   {
-  // public:
+    // public:
     template<typename TOutputArchive, typename TInputArchive, typename TTree>
     void RoundTripTest(TTree const& tree_save, std::ios::openmode mode)
     {
@@ -201,10 +202,20 @@ namespace SerializeTests
 
     TEST(SerializeTests, TestBinaryArchive_ReloadIntoNonEmpty_And_CorruptStreamThrows)
     {
-      OctreePointM treeA({ { 0, 0, 0 }, { 1, 1, 1 } }, 3);
+      OctreePointM treeA(
+        {
+          { 0, 0, 0 },
+          { 1, 1, 1 }
+      },
+        3);
       treeA.Add({ 0.1, 0.2, 0.3 });
 
-      OctreePointM treeB({ { 0, 0, 0 }, { 10, 10, 10 } }, 3);
+      OctreePointM treeB(
+        {
+          {  0,  0,  0 },
+          { 10, 10, 10 }
+      },
+        3);
       for (int i = 0; i < 20; ++i)
         treeB.Add({ double(i) * 0.4, 1.0, 1.0 });
 
@@ -347,7 +358,12 @@ namespace SerializeTests
 
       // Corrupted MemoryResource nodeCount > nodes.size() on DynamicHashOrthoTreeCore
       {
-        OctreePointM tree({ { 0, 0, 0 }, { 1, 1, 1 } }, 3);
+        OctreePointM tree(
+          {
+            { 0, 0, 0 },
+            { 1, 1, 1 }
+        },
+          3);
         tree.Add({ 0.1, 0.2, 0.3 });
 
         std::ostringstream oss(std::ios::binary);
@@ -366,5 +382,166 @@ namespace SerializeTests
         EXPECT_THROW((in & loaded), std::runtime_error);
       }
     }
-  }
+
+    TEST(SerializeTests, TestCorruptedStaticNodeChildSegmentBegins_And_GeometryMismatchThrow)
+    {
+      auto writeBvhStream = [](std::vector<uint8_t> const& childBegins) {
+        std::ostringstream oss(std::ios::binary);
+        BinaryOutputArchive out(oss);
+        uint32_t ver = 0;
+        depth_t maxDepthNo = 1;
+        std::uint64_t maxElem = 2;
+        std::vector<EntityID> entityStorage = { 0, 1 };
+        std::vector<detail::NodeGeometryData<Point3D>> nodeGeom(2);
+        serialized_size_t variantIdx = 0;
+        std::vector<detail::Segment<uint8_t, uint8_t>> entitySegs = {
+          { 0, 1 },
+          { 1, 1 }
+        };
+
+        out & ver & maxDepthNo & maxElem & entityStorage & nodeGeom & variantIdx & childBegins & entitySegs;
+        return oss.str();
+      };
+
+      // 1. Valid StaticBVHPoint3D baseline vs out-of-range and non-monotonic nodeChildSegmentBegins
+      {
+        StaticBVHPoint3D bvh(
+          std::vector<Point3D>{
+            { 0, 0, 0 },
+            { 1, 1, 1 },
+            { 2, 2, 2 },
+            { 3, 3, 3 }
+        },
+          1);
+        std::ostringstream oss(std::ios::binary);
+        {
+          BinaryOutputArchive out(oss);
+          out & bvh;
+        }
+        StaticBVHPoint3D loaded;
+        std::istringstream iss(oss.str(), std::ios::binary);
+        BinaryInputArchive in(iss);
+        EXPECT_NO_THROW((in & loaded));
+        EXPECT_EQ(bvh.GetNodeCount(), loaded.GetNodeCount());
+      }
+      {
+        std::istringstream iss(writeBvhStream({ 1, 99 }), std::ios::binary);
+        BinaryInputArchive in(iss);
+        StaticBVHPoint3D bvh;
+        EXPECT_THROW((in & bvh), std::runtime_error);
+      }
+      {
+        std::istringstream iss(writeBvhStream({ 2, 1 }), std::ios::binary);
+        BinaryInputArchive in(iss);
+        StaticBVHPoint3D bvh;
+        EXPECT_THROW((in & bvh), std::runtime_error);
+      }
+
+      // 2. StaticLinearOrthoTreeCore: m_nodeGeometry size mismatch and bad nodeChildSegmentBegins
+      auto writeStaticOctreeStream = [](std::vector<uint8_t> const& childBegins, std::size_t geomCount) {
+        std::ostringstream oss(std::ios::binary);
+        BinaryOutputArchive out(oss);
+        uint32_t ver = 0;
+        uint32_t baseVer = 0;
+        std::uint64_t maxElem = 2;
+        depth_t maxDepthID = 3;
+        detail::BoundingBoxMinPointAndSize<Point3D> box{};
+        std::vector<Point3D> nodeSizes(4);
+        serialized_size_t variantIdx = 0;
+        std::vector<detail::Segment<uint8_t, uint8_t>> entitySegs = {
+          { 0, 1 },
+          { 1, 1 }
+        };
+        std::vector<depth_t> nodeDepthIDs = { 0, 1 };
+        std::vector<EntityID> entityStorage = { 0, 1 };
+        std::vector<Point3D> nodeGeom(geomCount);
+
+        out & ver & baseVer & maxElem & maxDepthID & box & box & nodeSizes & variantIdx & childBegins & entitySegs & nodeDepthIDs & entityStorage &
+          nodeGeom;
+        return oss.str();
+      };
+
+      {
+        std::istringstream iss(writeStaticOctreeStream({ 1, 2 }, 0), std::ios::binary);
+        BinaryInputArchive in(iss);
+        StaticOctreePoint tree;
+        EXPECT_THROW((in & tree), std::runtime_error);
+      }
+      {
+        std::istringstream iss(writeStaticOctreeStream({ 1, 99 }, 2), std::ios::binary);
+        BinaryInputArchive in(iss);
+        StaticOctreePoint tree;
+        EXPECT_THROW((in & tree), std::runtime_error);
+      }
+      {
+        std::istringstream iss(writeStaticOctreeStream({ 2, 1 }, 2), std::ios::binary);
+        BinaryInputArchive in(iss);
+        StaticOctreePoint tree;
+        EXPECT_THROW((in & tree), std::runtime_error);
+      }
+
+      // 3. MemoryResource huge m_memorySize on truncated stream throws without OOM
+      {
+        struct DummyNode
+        {
+          detail::MemoryResource<int>::MemorySegment seg;
+          auto& GetEntitySegment() noexcept { return seg; }
+          bool IsEntitiesEmpty() const noexcept { return seg.segment.empty(); }
+        };
+        std::unordered_map<std::uint64_t, DummyNode> nodes;
+        detail::MemoryResource<int> mr;
+
+        std::ostringstream oss(std::ios::binary);
+        {
+          BinaryOutputArchive out(oss);
+          uint32_t ver = 1;
+          serialized_size_t hugeMem = 0xFFFFFFFFu;
+          out & ver & hugeMem;
+        }
+
+        std::istringstream iss(oss.str(), std::ios::binary);
+        BinaryInputArchive in(iss);
+        auto proxy = detail::MemoryResourceSerializerProxy(mr, nodes);
+        EXPECT_THROW((in & proxy), std::runtime_error);
+      }
+    }
+
+    TEST(SerializeTests, TestSmartPointerSerialization_And_UnboundedArrayConstraint)
+    {
+      constexpr auto canSerialize = []<typename T>(T*) {
+        return requires(BinaryOutputArchive& ar, T& val) { OrthoTree::serialize(ar, val); };
+      };
+      static_assert(!canSerialize(static_cast<std::unique_ptr<int[]>*>(nullptr)));
+      static_assert(!canSerialize(static_cast<std::shared_ptr<int[]>*>(nullptr)));
+
+      std::unique_ptr<int> uNull;
+      auto uVal = std::make_unique<int>(42);
+      std::shared_ptr<int> sNull;
+      auto sVal = std::make_shared<int>(99);
+
+      std::ostringstream oss(std::ios::binary);
+      {
+        BinaryOutputArchive out(oss);
+        out & uNull & uVal & sNull & sVal;
+      }
+
+      std::unique_ptr<int> uNullLoaded = std::make_unique<int>(1);
+      std::unique_ptr<int> uValLoaded;
+      std::shared_ptr<int> sNullLoaded = std::make_shared<int>(2);
+      std::shared_ptr<int> sValLoaded;
+
+      std::istringstream iss(oss.str(), std::ios::binary);
+      {
+        BinaryInputArchive in(iss);
+        in & uNullLoaded & uValLoaded & sNullLoaded & sValLoaded;
+      }
+
+      EXPECT_EQ(uNullLoaded, nullptr);
+      ASSERT_NE(uValLoaded, nullptr);
+      EXPECT_EQ(*uValLoaded, 42);
+      EXPECT_EQ(sNullLoaded, nullptr);
+      ASSERT_NE(sValLoaded, nullptr);
+      EXPECT_EQ(*sValLoaded, 99);
+    }
+  } // namespace SerializeTests
 } // namespace SerializeTests

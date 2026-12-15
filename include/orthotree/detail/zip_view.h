@@ -328,10 +328,10 @@ namespace OrthoTree::detail
     }
 
     constexpr iterator begin() noexcept { return iterator(m_data1->begin(), m_data2->begin()); }
-    constexpr iterator begin() const noexcept { return const_iterator(m_data1->begin(), m_data2->begin()); }
+    constexpr const_iterator begin() const noexcept { return const_iterator(m_data1->begin(), m_data2->begin()); }
 
     constexpr iterator end() noexcept { return iterator(m_data1->end(), m_data2->end()); }
-    constexpr iterator end() const noexcept { return const_iterator(m_data1->end(), m_data2->end()); }
+    constexpr const_iterator end() const noexcept { return const_iterator(m_data1->end(), m_data2->end()); }
 
     constexpr std::size_t size() const noexcept { return m_data1->size(); }
 

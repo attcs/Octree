@@ -285,9 +285,9 @@ namespace OrthoTree::detail
 
                 auto const cellGridCenter = RasterizationFloat(cellGridMin) + RasterizationFloat(cellGridSize) * RasterizationFloat(0.5);
                 auto const cellCenterWorld =
-                  RasterizationFloat(FloatGA::GetBoxMinC(m_boxSpace, dimensionID)) + cellGridCenter / rasterizerFactors[dimensionID];
+                  RasterizationFloat(FloatGA::GetBoxMinC(m_boxSpace, dimensionID)) + cellGridCenter * derasterizerFactors[dimensionID];
                 auto const halfLooseCellSizeWorld =
-                  RasterizationFloat(cellGridSize) * RasterizationFloat(LOOSE_FACTOR * 0.5) / rasterizerFactors[dimensionID];
+                  RasterizationFloat(cellGridSize) * RasterizationFloat(LOOSE_FACTOR * 0.5) * derasterizerFactors[dimensionID];
 
                 auto const looseMin = FloatScalar(cellCenterWorld - halfLooseCellSizeWorld);
                 auto const looseMax = FloatScalar(cellCenterWorld + halfLooseCellSizeWorld);

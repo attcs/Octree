@@ -38,7 +38,6 @@ SOFTWARE.
 #include <CGAL/Ray_2.h>
 #include <CGAL/Ray_3.h>
 #include <CGAL/basic.h>
-#include <CGAL/cartesian.h>
 #endif
 
 namespace CGAL

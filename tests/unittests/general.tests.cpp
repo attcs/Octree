@@ -1822,5 +1822,16 @@ namespace GeneralTest
       EXPECT_TRUE(tiltedTester->Hit(BoundingBox2D{ { 1.0, 0.02 }, { 2.0, 0.5 } }).has_value());
       EXPECT_FALSE(tiltedTester->Hit(nanBox).has_value());
     }
+
+    TEST(BasicFunctionsTest, ZipView_ConstBeginEndReturnsConstIterator)
+    {
+      std::vector<int> a = { 1, 2, 3 };
+      std::vector<double> b = { 1.0, 2.0, 3.0 };
+      OrthoTree::detail::zip_view z(a, b);
+
+      static_assert(std::is_same_v<decltype(std::as_const(z).begin()), typename decltype(z)::const_iterator>);
+      static_assert(std::is_same_v<decltype(std::as_const(z).end()), typename decltype(z)::const_iterator>);
+      EXPECT_EQ(std::distance(std::as_const(z).begin(), std::as_const(z).end()), 3);
+    }
   }
 } // namespace GeneralTest

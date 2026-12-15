@@ -551,7 +551,7 @@ namespace OrthoTree
         if (!FloatGA::AreBoxesOverlappingByMinPoint(searchRangeMinPoint, searchRangeSize, nodeMinPoint, nodeSize, nodeOverlapTolerance))
           return TraverseControl::SkipChildren;
 
-        if (FloatGA::DoesBoxContainBox(rangeF, nodeMinPoint, nodeSize, tolerance))
+        if (FloatGA::DoesBoxContainBox(rangeF, nodeMinPoint, nodeSize, nodeOverlapTolerance))
         {
           if (nodeValue == Core::GetRootNodeValue())
             foundEntities.reserve(EA::GetEntityCount(entities));

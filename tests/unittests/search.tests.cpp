@@ -1399,4 +1399,16 @@ namespace QueryRegressionTests
     auto const hits = tree.RangeSearch(BoundingBox2D{ { 0.0, 0.0 }, { 1.0, 1.0 } }, boxes, RangeSearchMode::Overlap, -0.2);
     EXPECT_TRUE((std::ranges::is_permutation(std::vector<EntityID>{ 0, 1 }, hits)));
   }
+
+  TEST(QueryRegressionTests, RangeSearch_Overlap_PositiveTolerance_DoesNotFalseAcceptOutsideNode)
+  {
+    std::vector<BoundingBox2D> const boxes = {
+      { { 0.2, 0.2 }, { 0.8, 0.8 } },
+      { { 1.05, 0.2 }, { 1.15, 0.4 } },
+    };
+    QuadtreeBox tree(boxes, 3, BoundingBox2D{ { 0.0, 0.0 }, { 8.0, 8.0 } }, 1);
+
+    auto const hits = tree.RangeSearch(BoundingBox2D{ { 0.0, 0.0 }, { 1.0, 1.0 } }, boxes, RangeSearchMode::Overlap, 0.2);
+    EXPECT_EQ((std::vector<EntityID>{ 0 }), hits);
+  }
 } // namespace QueryRegressionTests

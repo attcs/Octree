@@ -812,6 +812,7 @@ namespace OrthoTree
         outOfSpace = endIt != locationsZip.end();
         if (outOfSpace)
         {
+          assert(entityIDsSegment.pageID == detail::PRIMARY_PAGEID);
           auto const droppedSegment = typename detail::MemoryResource<EntityID>::MemorySegment{
             entityIDsSegment.pageID,
             std::span<EntityID>(endIt.GetSecond(), static_cast<std::size_t>(std::distance(endIt, locationsZip.end())))

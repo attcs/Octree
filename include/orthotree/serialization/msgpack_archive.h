@@ -118,7 +118,7 @@ namespace OrthoTree
       {
         m_packer.pack_nil();
       }
-      else if constexpr (requires { val.serialize(*this); })
+      else if constexpr (requires { const_cast<T&>(val).serialize(*this); })
       {
         const_cast<T&>(val).serialize(*this);
       }

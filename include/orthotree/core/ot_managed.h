@@ -566,11 +566,10 @@ namespace OrthoTree
         if constexpr (requires { m_entities.reserve(0); })
           m_entities.reserve(m_entities.size() + uniqueTreeInputs.size() - failedEntities.size());
 
-        auto insertedInBatch = std::unordered_set<EntityID, typename EA::Hash>{};
         for (auto&& entity : newEntities)
         {
           auto const id = GetEntityIDForCandidate(entity);
-          if (EA::Contains(m_entities, id) || failedEntities.contains(id) || !insertedInBatch.insert(id).second)
+          if (EA::Contains(m_entities, id) || failedEntities.contains(id))
             continue;
 
           if constexpr (!std::is_lvalue_reference_v<TEntityRange> && !std::ranges::view<std::remove_cvref_t<TEntityRange>>)

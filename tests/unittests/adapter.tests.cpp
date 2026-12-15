@@ -422,7 +422,7 @@ namespace AdaptorTest
 
         // Ray intersections
         auto rayBasePoint = BasicTypesXYZ::Point2D{ 1.5f, 2.5f };
-        auto rayHeading = BasicTypesXYZ::Point2D{ 3.0f / std::sqrtf(10.0f), 1.0f / std::sqrt(10.0f) };
+        auto rayHeading = BasicTypesXYZ::Point2D{ 3.0f / std::sqrt(10.0f), 1.0f / std::sqrt(10.0f) };
         auto firstIntersectedBoxes = quadtree.RayIntersectedFirst(rayBasePoint, rayHeading, 0.01f); //: { 2, 4 }
         auto intersectedPoints = quadtree.RayIntersectedAll(rayBasePoint, rayHeading, 0.01f);       //: { 2, 3, 4 } in distance order!
 
@@ -594,7 +594,7 @@ namespace AdaptorTest
       {
         return entities.at(entityID)->GetBounds();
       }
-      static constexpr Geometry const& GetGeometry(Entity const& entity) noexcept { return entity.second->GetBounds(); }
+      static Geometry const& GetGeometry(Entity const& entity) noexcept { return entity.second->GetBounds(); }
 
       static std::size_t GetEntityCount(EntityContainerView entities) noexcept { return entities.size(); }
 

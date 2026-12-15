@@ -42,8 +42,10 @@ SOFTWARE.
 // Components
 #include "serialization/nvp.h"
 #include "serialization/traits.h"
+#include <algorithm>
 #include <bitset>
 #include <cstdint>
+#include <limits>
 #include <span>
 #include <stdexcept>
 #include <string>
@@ -519,8 +521,13 @@ namespace OrthoTree
             ar& ORTHOTREE_NVP(m_memorySize);
           }
 
+          constexpr std::size_t kMinPreallocCap = 65536;
+          std::size_t const maxReasonableInit =
+            m_nodes.size() > ((std::numeric_limits<std::size_t>::max)() / 64)
+              ? (std::numeric_limits<std::size_t>::max)()
+              : (std::max)(kMinPreallocCap, m_nodes.size() * 64);
           m_memoryResource.Reset();
-          m_memoryResource.Init(m_memorySize);
+          m_memoryResource.Init((std::min<std::size_t>)(m_memorySize, maxReasonableInit));
         }
 
         auto m_content = MemoryResourceContentSerializerProxy(m_memoryResource, m_nodes);
@@ -598,6 +605,23 @@ namespace OrthoTree
               storage.nodeChildSegmentBegins.size() > (nodeCount == 0 ? std::size_t{ 1 } : nodeCount + 1))
             throw std::runtime_error("StaticLinearOrthoTreeCore: node/depth size mismatch");
 
+          if constexpr (TConfiguration::NODE_GEOMETRY_STORAGE != NodeGeometryStorage::None)
+          {
+            if (core.m_nodeGeometry.size() != nodeCount)
+              throw std::runtime_error("StaticLinearOrthoTreeCore: node/geometry size mismatch");
+          }
+
+          if (nodeCount > 0)
+          {
+            std::size_t prevBegin = 0;
+            for (auto const begin : storage.nodeChildSegmentBegins)
+            {
+              if (begin > nodeCount || begin < prevBegin)
+                throw std::runtime_error("StaticLinearOrthoTreeCore: nodeChildSegmentBegins out of range");
+              prevBegin = begin;
+            }
+          }
+
           auto const maxDepthID = core.GetMaxDepthID();
           if (maxDepthID != INVALID_DEPTH)
           {
@@ -670,6 +694,16 @@ namespace OrthoTree
           if (core.m_nodeGeometry.size() != nodeCount ||
               storage.nodeChildSegmentBegins.size() > (nodeCount == 0 ? std::size_t{ 1 } : nodeCount + 1))
             throw std::runtime_error("StaticBVHLinearCore: node/geometry size mismatch");
+          if (nodeCount > 0)
+          {
+            std::size_t prevBegin = 0;
+            for (auto const begin : storage.nodeChildSegmentBegins)
+            {
+              if (begin > nodeCount || begin < prevBegin)
+                throw std::runtime_error("StaticBVHLinearCore: nodeChildSegmentBegins out of range");
+              prevBegin = begin;
+            }
+          }
           auto const entityCount = core.m_entityStorage.size();
           for (auto const& seg : storage.nodeEntitySegment)
           {

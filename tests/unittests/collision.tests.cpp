@@ -403,10 +403,10 @@ namespace CollisionDetectionTests
     return expected;
   }
 
-  template<dim_t N>
-  static vector<std::pair<EntityID, EntityID>> BruteForcePointSelf(vector<PointND<N>> const& points, double tolerance)
+  template<std::size_t N>
+  static vector<std::pair<EntityID, EntityID>> BruteForcePointSelf(vector<std::array<BaseGeometryType, N>> const& points, double tolerance)
   {
-    using GA = GeneralGeometryAdapterND<N>;
+    using GA = GeneralGeometryAdapterND<static_cast<dim_t>(N)>;
     vector<std::pair<EntityID, EntityID>> expected;
     auto const n = static_cast<EntityID>(points.size());
     for (EntityID i = 0; i < n; ++i)
@@ -416,11 +416,11 @@ namespace CollisionDetectionTests
     return expected;
   }
 
-  template<dim_t N>
+  template<std::size_t N>
   static vector<std::pair<EntityID, EntityID>> BruteForcePointCross(
-    vector<PointND<N>> const& pointsL, vector<PointND<N>> const& pointsR, double tolerance)
+    vector<std::array<BaseGeometryType, N>> const& pointsL, vector<std::array<BaseGeometryType, N>> const& pointsR, double tolerance)
   {
-    using GA = GeneralGeometryAdapterND<N>;
+    using GA = GeneralGeometryAdapterND<static_cast<dim_t>(N)>;
     vector<std::pair<EntityID, EntityID>> expected;
     auto const nL = static_cast<EntityID>(pointsL.size());
     auto const nR = static_cast<EntityID>(pointsR.size());

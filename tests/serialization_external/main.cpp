@@ -155,6 +155,29 @@ int main()
 
       RunAllTestsForType(tree, "OctreePointM");
     }
+
+    // --- 5. MsgPackArchive with non-const member serialize() on mutable and const objects ---
+    {
+      struct NonConstMemberSerializable
+      {
+        int x = 7;
+        template<typename TArchive>
+        void serialize(TArchive& ar)
+        {
+          ar& make_nvp("x", x);
+        }
+      };
+
+      NonConstMemberSerializable obj{ 42 };
+      NonConstMemberSerializable const cobj{ 99 };
+      std::stringstream ss(std::ios::out | std::ios::binary);
+      {
+        MsgPackArchive ar(ss);
+        ar& make_nvp("obj", obj);
+        ar& make_nvp("cobj", cobj);
+      }
+      assert(!ss.str().empty());
+    }
     std::cout << "All external serialization tests finished successfully!" << std::endl;
     return 0;
   }

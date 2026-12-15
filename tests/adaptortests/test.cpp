@@ -698,6 +698,64 @@ namespace EigenAdapter
       EXPECT_NEAR((tree.GetData()[0] - tree_load.GetData()[0]).norm(), 0.0, 0.001);
     }
   }
+
+  TEST(Eigen_SerializationTest, DynamicMatrix_RoundTrip_And_CorruptedDimensionsThrow)
+  {
+    Eigen::MatrixXd matDyn(2, 3);
+    matDyn << 1.0, 2.0, 3.0, 4.0, 5.0, 6.0;
+    Eigen::Matrix<double, 3, Eigen::Dynamic> matFixedRows(3, 2);
+    matFixedRows << 1.5, 2.5, 3.5, 4.5, 5.5, 6.5;
+
+    std::stringstream ss(std::ios::in | std::ios::out | std::ios::binary);
+    {
+      OrthoTree::BinaryOutputArchive ar_out(ss);
+      ar_out & matDyn & matFixedRows;
+    }
+
+    Eigen::MatrixXd matDynLoaded;
+    Eigen::Matrix<double, 3, Eigen::Dynamic> matFixedRowsLoaded;
+    {
+      OrthoTree::BinaryInputArchive ar_in(ss);
+      ar_in & matDynLoaded & matFixedRowsLoaded;
+    }
+
+    ASSERT_EQ(matDynLoaded.rows(), 2);
+    ASSERT_EQ(matDynLoaded.cols(), 3);
+    EXPECT_TRUE(matDynLoaded.isApprox(matDyn));
+    ASSERT_EQ(matFixedRowsLoaded.rows(), 3);
+    ASSERT_EQ(matFixedRowsLoaded.cols(), 2);
+    EXPECT_TRUE(matFixedRowsLoaded.isApprox(matFixedRows));
+
+    // Fixed row dimension mismatch must throw std::runtime_error instead of asserting in Eigen::resize
+    {
+      std::stringstream badSs(std::ios::in | std::ios::out | std::ios::binary);
+      {
+        OrthoTree::BinaryOutputArchive out(badSs);
+        std::int64_t badRows = 5;
+        std::int64_t cols = 2;
+        OrthoTree::serialized_size_t sz = 10;
+        out & badRows & cols & sz;
+      }
+      OrthoTree::BinaryInputArchive in(badSs);
+      Eigen::Matrix<double, 3, Eigen::Dynamic> target;
+      EXPECT_THROW((in & target), std::runtime_error);
+    }
+
+    // Huge corrupted dimensions on short stream must throw std::runtime_error without OOM
+    {
+      std::stringstream hugeSs(std::ios::in | std::ios::out | std::ios::binary);
+      {
+        OrthoTree::BinaryOutputArchive out(hugeSs);
+        std::int64_t hugeRows = 1000000;
+        std::int64_t hugeCols = 100;
+        OrthoTree::serialized_size_t sz = 100000000u;
+        out & hugeRows & hugeCols & sz;
+      }
+      OrthoTree::BinaryInputArchive in(hugeSs);
+      Eigen::MatrixXd target;
+      EXPECT_THROW((in & target), std::runtime_error);
+    }
+  }
 } // namespace EigenAdapter
 
 
