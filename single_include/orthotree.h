@@ -3866,6 +3866,10 @@ namespace OrthoTree
     private:
       constexpr RayHitTester() = default;
 
+      // Performance note: BoxHitTest is on the hottest per-node and per-entity path of RayIntersected*.
+      // Keep zero-tolerance rays on the single-pass BoxHitTestNoTolerance path (avoiding the tCenter/tHalfExtent
+      // projection and second slab loop, which caused a >2x regression when run unconditionally) and keep
+      // ORTHOTREE_FORCEINLINE + hoisted !m_hasNaNComponent branches intact.
       template<bool isConeToleranceConsidered = true>
       ORTHOTREE_FORCEINLINE constexpr std::optional<PickResult> BoxHitTest(FloatVector const& minDifference, FloatVector const& maxDifference) const noexcept
       {
@@ -3970,6 +3974,10 @@ namespace OrthoTree
         }
       }
 
+      // Fast single-pass slab test for zero-tolerance rays.
+      // The negated comparisons (!(t0 < t1), !(lo <= rawEnter), !(hi >= rawExit)) intentionally propagate NaN
+      // box coordinates into rawEnter/rawExit so NaN inputs fail closed at the final comparison with zero extra
+      // per-axis isnan() checks (do not replace with std::min/std::max or add per-axis isnan loops).
       ORTHOTREE_FORCEINLINE constexpr std::optional<PickResult> BoxHitTestNoTolerance(
         FloatVector const& minDifference, FloatVector const& maxDifference) const noexcept
       {
@@ -7321,47 +7329,59 @@ namespace OrthoTree
         });
         auto const& changedNodesInDFS = changedNodes;
 
+        // Performance note: when newEntities is already a contiguous range of EntityGeometry, index it directly
+        // to avoid allocating and copying an entire temporary vector (up to tens of MB on large MBR bulk inserts).
         constexpr bool IS_CONTIGUOUS_GEOMETRY_RANGE = (EA::ENTITY_ID_STRATEGY != EntityIdStrategy::EntityKeyed) &&
                                                       std::is_convertible_v<std::ranges::range_value_t<decltype(newEntities)>, typename EA::Geometry>;
+        constexpr bool IS_DIRECT_GEOMETRY_RANGE = IS_CONTIGUOUS_GEOMETRY_RANGE && std::ranges::contiguous_range<decltype(newEntities)> &&
+                                                  std::is_same_v<std::remove_cvref_t<std::ranges::range_value_t<decltype(newEntities)>>, EntityGeometry>;
 
-        auto entityGeometries =
-          std::conditional_t<IS_CONTIGUOUS_GEOMETRY_RANGE, std::vector<EntityGeometry>, std::unordered_map<EntityID, EntityGeometry>>{};
-        detail::reserve(entityGeometries, detail::size(newEntities));
+        auto entityGeometries = std::conditional_t<
+          IS_DIRECT_GEOMETRY_RANGE,
+          std::monostate,
+          std::conditional_t<IS_CONTIGUOUS_GEOMETRY_RANGE, std::vector<EntityGeometry>, std::unordered_map<EntityID, EntityGeometry>>>{};
 
-        ORTHOTREE_EXEC_POL_DEF(epu);
-        if constexpr (IS_CONTIGUOUS_GEOMETRY_RANGE)
+        if constexpr (!IS_DIRECT_GEOMETRY_RANGE)
         {
-          entityGeometries.resize(detail::size(newEntities));
-          std::for_each(ORTHOTREE_EXEC_POL_ADD(epu) newEntities.begin(), newEntities.end(), [&](auto const& item) {
-            entityGeometries[detail::getKeyPart(newEntities, item)] = item;
-          });
-        }
-        else
-        {
-          std::for_each(newEntities.begin(), newEntities.end(), [&](auto const& item) {
-            using T = std::remove_cvref_t<decltype(item)>;
-            if constexpr (EA::ENTITY_ID_STRATEGY == EntityIdStrategy::EntityKeyed && std::is_convertible_v<T, typename EA::Entity>)
-            {
-              entityGeometries.try_emplace(EA::GetEntityID(item), EA::GetGeometry(item));
-            }
-            else if constexpr (requires(T v) {
-                                 []<typename U>(U&& u) {
-                                   auto [a, b] = u;
-                                 }(v);
-                               })
-            {
-              auto const& [entityID, entityGeometry] = item;
-              entityGeometries.try_emplace(static_cast<EntityID>(entityID), entityGeometry);
-            }
-            else
-            {
-              static_assert(false, "EntityID cannot be determined for non-keyed entities in a non-contiguous container.");
-            }
-          });
+          detail::reserve(entityGeometries, detail::size(newEntities));
+
+          ORTHOTREE_EXEC_POL_DEF(epu);
+          if constexpr (IS_CONTIGUOUS_GEOMETRY_RANGE)
+          {
+            entityGeometries.resize(detail::size(newEntities));
+            std::for_each(ORTHOTREE_EXEC_POL_ADD(epu) newEntities.begin(), newEntities.end(), [&](auto const& item) {
+              entityGeometries[detail::getKeyPart(newEntities, item)] = item;
+            });
+          }
+          else
+          {
+            std::for_each(newEntities.begin(), newEntities.end(), [&](auto const& item) {
+              using T = std::remove_cvref_t<decltype(item)>;
+              if constexpr (EA::ENTITY_ID_STRATEGY == EntityIdStrategy::EntityKeyed && std::is_convertible_v<T, typename EA::Entity>)
+              {
+                entityGeometries.try_emplace(EA::GetEntityID(item), EA::GetGeometry(item));
+              }
+              else if constexpr (requires(T v) {
+                                   []<typename U>(U&& u) {
+                                     auto [a, b] = u;
+                                   }(v);
+                                 })
+              {
+                auto const& [entityID, entityGeometry] = item;
+                entityGeometries.try_emplace(static_cast<EntityID>(entityID), entityGeometry);
+              }
+              else
+              {
+                static_assert(false, "EntityID cannot be determined for non-keyed entities in a non-contiguous container.");
+              }
+            });
+          }
         }
 
         auto getNewEntityGeometry = [&](EntityID id) -> EntityGeometry const& {
-          if constexpr (IS_CONTIGUOUS_GEOMETRY_RANGE)
+          if constexpr (IS_DIRECT_GEOMETRY_RANGE)
+            return std::ranges::data(newEntities)[id - existingEntityNum];
+          else if constexpr (IS_CONTIGUOUS_GEOMETRY_RANGE)
             return entityGeometries[id - existingEntityNum];
           else
             return entityGeometries.at(id);
@@ -7448,7 +7468,9 @@ namespace OrthoTree
     {
       constexpr bool IS_ELEMENT_DEPTH_SPECIFIC = (EA::GEOMETRY_TYPE != GeometryType::Point);
       constexpr dim_t DIMENSION_NO = GA::DIMENSION_NO;
-      constexpr uint32_t kSortThreshold = 256;
+      // Performance note: keep kSortThreshold >= 1024; lowering it (e.g. to 256) triggers radix partitioning on
+      // N ~= 1,000 batches where a single cache-local std::sort is >2x faster.
+      constexpr uint32_t kSortThreshold = 1024;
 
       using Location = typename SI::Location;
       using LowestCommonAncestorCalculator = typename SI::template LowestCommonAncestorCalculator<IS_ELEMENT_DEPTH_SPECIFIC>;
@@ -7530,10 +7552,11 @@ namespace OrthoTree
       if constexpr (CONFIG::USE_REVERSE_MAPPING)
         detail::resize(m_reverseMap, existingEntityNum + newEntityCount);
 
-      // Configurable digit width
-      // Considering 32kB L1 cache with 64B width cache lines: 512 cache lines total is the limit.
-      // 3D: 6 bits/64 buckets with 2 cache lines per bucket: 128 cache lines. Other stack variabbles (e.g. histogram / offsets) are also cached.
-      constexpr uint32_t kRadixBits = DIMENSION_NO > 16 ? 6u : (DIMENSION_NO > 8 ? 8u : (9 / DIMENSION_NO) * DIMENSION_NO);
+      // Configurable digit width.
+      // Performance note: considering 32 KiB L1D (512 cache lines) and 64-entry L1 DTLB, 3D must stay at 6 bits
+      // (64 buckets). Using 9 bits (512 buckets) may look faster around N = 10k (fits in L2) but causes severe
+      // L1/TLB thrashing at N = 1M (~3x regression on Point Insert__Bulk).
+      constexpr uint32_t kRadixBits = DIMENSION_NO > 16 ? 6u : (DIMENSION_NO > 8 ? 8u : (8 / DIMENSION_NO) * DIMENSION_NO);
       constexpr uint32_t kRadixMaxSize = 1u << kRadixBits;
 
       auto const totalBits = static_cast<uint32_t>(maxDepthID * DIMENSION_NO);
@@ -9923,6 +9946,10 @@ namespace OrthoTree
       auto const searchRangeSize = FloatGA::GetBoxSize(rangeF);
       auto const nodeOverlapTolerance = (EA::GEOMETRY_TYPE == GeometryType::Box && rangeSearchMode == RangeSearchMode::Overlap) ? -tolerance : tolerance;
 
+      // Performance note: check root overlap/containment before DFS to avoid heap-allocating the traversal stack
+      // on misses and to fast-path full-tree hits (direct GetEntityStorage copy on static cores, std::iota on
+      // ContiguousIndex dynamic cores without a custom tester, or flat m_nodes scan otherwise). Removing this
+      // fast path regresses full-world RangeSearch by >10x at N = 100k.
       auto const rootNodeValue = Core::GetRootNodeValue();
       auto const& rootMinPoint = Core::GetNodeMinPoint(rootNodeValue);
       auto const& rootSize = Core::GetNodeSize(rootNodeValue);
