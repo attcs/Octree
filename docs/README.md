@@ -54,6 +54,61 @@ For a full reference implementation, see [entity_adapter.h](../include/orthotree
 * `StableIndex`: Index-based ID, contiguous upon creation, but removals may create "holes", keeping remaining indexes stable. Index-based storage is typically implemented using `std::vector` or `std::span`, but indexing in the tree will not be mutated on removal.
 * `EntityKeyed`: [default for map-based storage] The entity itself contains the ID. (e.g., std::pair<EntityID, Entity> in an std::unordered_map entity container)
 
+#### Quick Recipe: Adapt Your Own `std::vector<MyObject>`
+
+If your application already owns a `std::vector<MyObject>` (each having a bounding box or point member), you can wire it directly into a non-owning `Core` tree without copying your objects:
+
+```cpp
+#include "orthotree/octree.h"
+#include "orthotree/bvh.h"
+
+struct MyObject {
+  int id;
+  OrthoTree::BoundingBox3D bounds;
+};
+
+struct MyObjectEntityAdapter {
+  using EntityContainer     = std::vector<MyObject>;
+  using EntityContainerView = std::span<MyObject const>;
+  using Entity              = MyObject;
+  using EntityID            = OrthoTree::index_t;
+  using Geometry            = OrthoTree::BoundingBox3D;
+  using Hash                = std::hash<EntityID>;
+
+  static constexpr auto GEOMETRY_TYPE      = OrthoTree::GeometryType::Box;
+  static constexpr auto ENTITY_ID_STRATEGY = OrthoTree::EntityIdStrategy::ContiguousIndex;
+
+  static constexpr Entity const&   GetEntity(EntityContainerView v, EntityID id) noexcept { return v[id]; }
+  static constexpr Geometry const& GetGeometry(EntityContainerView v, EntityID id) noexcept { return v[id].bounds; }
+  static constexpr Geometry const& GetGeometry(Entity const& e) noexcept { return e.bounds; }
+  static constexpr std::size_t     GetEntityCount(EntityContainerView v) noexcept { return v.size(); }
+  static constexpr EntityID        GetEntityID(EntityContainerView v, Entity const& e) noexcept { return static_cast<EntityID>(&e - v.data()); }
+};
+
+using MyDynamicOctree = OrthoTree::DynamicOrthoTreeBase<MyObjectEntityAdapter, OrthoTree::GeneralGeometryAdapterND<3>, OrthoTree::BoxConfiguration<true>>;
+using MyStaticOctree  = OrthoTree::StaticOrthoTreeBase<MyObjectEntityAdapter, OrthoTree::GeneralGeometryAdapterND<3>, OrthoTree::BoxConfiguration<true>>;
+using MyStaticBVH     = OrthoTree::StaticBVHLinearBase<MyObjectEntityAdapter, OrthoTree::GeneralGeometryAdapterND<3>, OrthoTree::BVHConfiguration<>>;
+
+// Usage (zero copies of your objects):
+// std::vector<MyObject> objects = ...;
+// MyStaticBVH bvh(objects);
+// auto hits = bvh.RayIntersectedAll(ray, objects);
+```
+
+#### `EntityAdapter` Contract Reference
+
+| Member | Required For | Purpose |
+| :--- | :--- | :--- |
+| `EntityContainer`, `EntityContainerView`, `Entity`, `EntityID`, `Geometry`, `Hash` | Core & Managed | Core type bindings (`EntityID` must be trivially copyable). |
+| `GEOMETRY_TYPE`, `ENTITY_ID_STRATEGY` | Core & Managed | `GeometryType::Point\|Box`; `ContiguousIndex\|StableIndex\|EntityKeyed`. |
+| `GetEntity(view, id)` | Core (entity testers) & Managed | Retrieve entity by `EntityID`. |
+| `GetGeometry(view, id)` & `GetGeometry(entity)` | Core & Managed | Extract `Point` or `Box` geometry (`noexcept`). |
+| `GetEntityCount(view)` | Core & Managed | Number of entities in container view. |
+| `GetEntityID(view, entity)` | Core & Managed | Compute/extract `EntityID` for an entity in `view`. |
+| `GetEntityID(entity)` | `EntityKeyed` only | Extract embedded `EntityID` without the container view. |
+| `Insert(container, entity)`, `Erase(container, id)`, `Exchange(container, id, entity)`, `Clear(container)`, `Contains(container, id)` | Managed only | Container lifecycle mutations used by `OrthoTreeManaged`. |
+| `SetGeometry(entity, geom)` | Managed (`Move()` only) | Mutate stored geometry in-place when calling `OrthoTreeManaged::Move()`. |
+
 <details><summary>Complex adapter example</summary>
 
 
@@ -253,7 +308,7 @@ struct XYBaseGeometryAdapter
   static constexpr XYPoint2D MakePoint() noexcept { return {}; };
   static constexpr XYBoundingBox2D MakeBox() noexcept { return {}; };
 
-  static constexpr xy_geometry_type GetPointC(XYPoint2D const& pt, dim_t dimensionID)
+  static constexpr xy_geometry_type GetPointC(XYPoint2D const& pt, dim_t dimensionID) noexcept
   {
     switch (dimensionID)
     {
@@ -263,7 +318,7 @@ struct XYBaseGeometryAdapter
     }
   }
 
-  static constexpr void SetPointC(XYPoint2D& pt, dim_t dimensionID, xy_geometry_type value)
+  static constexpr void SetPointC(XYPoint2D& pt, dim_t dimensionID, xy_geometry_type value) noexcept
   {
     switch (dimensionID)
     {
@@ -274,16 +329,16 @@ struct XYBaseGeometryAdapter
   }
 
 
-  static constexpr void SetBoxMinC(XYBoundingBox2D& box, dim_t dimensionID, xy_geometry_type value) { 
+  static constexpr void SetBoxMinC(XYBoundingBox2D& box, dim_t dimensionID, xy_geometry_type value) noexcept { 
     SetPointC(box.Min, dimensionID, value); 
   }
-  static constexpr void SetBoxMaxC(XYBoundingBox2D& box, dim_t dimensionID, xy_geometry_type value) { 
+  static constexpr void SetBoxMaxC(XYBoundingBox2D& box, dim_t dimensionID, xy_geometry_type value) noexcept { 
     SetPointC(box.Max, dimensionID, value); 
   }
-  static constexpr xy_geometry_type GetBoxMinC(XYBoundingBox2D const& box, dim_t dimensionID) { 
+  static constexpr xy_geometry_type GetBoxMinC(XYBoundingBox2D const& box, dim_t dimensionID) noexcept { 
     return GetPointC(box.Min, dimensionID); 
   }
-  static constexpr xy_geometry_type GetBoxMaxC(XYBoundingBox2D const& box, dim_t dimensionID) { 
+  static constexpr xy_geometry_type GetBoxMaxC(XYBoundingBox2D const& box, dim_t dimensionID) noexcept { 
     return GetPointC(box.Max, dimensionID); 
   }
 
@@ -295,16 +350,41 @@ struct XYBaseGeometryAdapter
 };
 
 using XYGeometryAdapter = GeneralGeometryAdapter<XYBaseGeometryAdapter>;
-// Optional CRTP form: inherit from GeneralGeometryAdapter<XYBaseGeometryAdapter, MyDerivedAdapter>
-// to override individual geometric operations (e.g., SIMD/BLAS-accelerated helpers).
 
+// Compile-time concept verification:
+static_assert(BaseGeometryAdapterConcept<XYBaseGeometryAdapter, 2, XYPoint2D, XYBoundingBox2D, XYRay2D, XYPlane2D, xy_geometry_type, xy_geometry_type>);
+static_assert(GeometryAdapterConcept<XYGeometryAdapter, 2, XYPoint2D, XYBoundingBox2D, XYRay2D, XYPlane2D, xy_geometry_type, xy_geometry_type>);
 
-using QuadtreePoint = OrthoTreeBase<PointEntitySpanAdapter<XYPoint2D>, XYGeometryAdapter, PointConfiguration<>>;
+// Wire into Dynamic Octree, Static Octree, Static BVH, or Managed wrappers:
+using QuadtreePoint       = DynamicOrthoTreeBase<PointEntitySpanAdapter<XYPoint2D>, XYGeometryAdapter, PointConfiguration<>>;
+using StaticQuadtreePoint = StaticOrthoTreeBase<PointEntitySpanAdapter<XYPoint2D>, XYGeometryAdapter, PointConfiguration<>>;
+using StaticBVHPoint      = StaticBVHLinearBase<PointEntitySpanAdapter<XYPoint2D>, XYGeometryAdapter, BVHConfiguration<>>;
+using QuadtreePointM      = OrthoTreeManaged<QuadtreePoint>;
 
 template<bool IS_LOOSE_TREE = true>
-using QuadtreeBox = OrthoTreeBase<BoxEntitySpanAdapter<XYBoundingBox2D>, XYGeometryAdapter, BoxConfiguration<IS_LOOSE_TREE>>;
-
+using QuadtreeBox = DynamicOrthoTreeBase<BoxEntitySpanAdapter<XYBoundingBox2D>, XYGeometryAdapter, BoxConfiguration<IS_LOOSE_TREE>>;
 ```
+
+#### Geometry Adapter Checklist & Critical Invariants
+
+When writing a custom geometry adapter (for your own engine or a third-party math library), verify these rules:
+
+* **Plane sign convention**: `GetPlaneOrigoDistance(plane)` **must** follow `origo_distance = dot(normal, any_point_on_plane)`. Libraries that store `d` in `dot(normal, p) + d = 0` (such as Eigen's `Hyperplane::offset()`) must **negate** it (`return -plane.offset();`). Plane normals and ray directions passed to queries must be normalized.
+* **`MakePoint()` and `MakeBox()`**: Even though `BaseGeometryAdapterConcept` does not directly check them, `GeneralGeometryAdapter` and internal node/grid math call `MakePoint()` and `MakeBox()`. They must return **zero-initialized** coordinates/bounds (for example, Eigen vectors are uninitialized by default and Unigine `BoundBox` is inverted by default—return `Vector::Zero()` / `Box(Zero, Zero)` explicitly).
+* **`noexcept` and `constexpr`**: Mark all coordinate, ray, and plane accessors `noexcept` (and `constexpr` when possible). When `FloatGeometryAdapterOf<GA>` converts non-trivial or integral user types, these accessors run inside tight loops.
+* **Integral `Scalar` types**: `FloatScalar` must always be floating-point (e.g., `using FloatScalar = std::conditional_t<std::is_floating_point_v<Scalar>, Scalar, float>;`) and `BASE_TOLERANCE` must be of type `FloatScalar`.
+* **Zero-copy vs. fallback (`FloatGeometryAdapterOf<GA>`)**: If `Scalar` is floating-point matching `FloatScalar` and `Vector`/`Box` are default-constructible, copy-constructible/assignable, and trivially copyable, OrthoTree uses `GA` directly for internal node math with zero conversion. Otherwise it automatically falls back to `GeneralGeometryAdapterND<DIMENSION_NO, FloatScalar>` internally—so non-default-constructible (`RigidPoint`), non-trivially-copyable (`CGAL`), or integer types work seamlessly.
+* **High-performance native/SIMD overrides (optional CRTP)**: To replace generic loops with native SIMD/BLAS routines (see [adapters/eigen.h](../include/orthotree/adapters/eigen.h) and [adapters/unreal.h](../include/orthotree/adapters/unreal.h)), inherit via CRTP:
+  ```cpp
+  struct MyFastGeometryAdapter : OrthoTree::GeneralGeometryAdapter<MyBaseGeometryAdapter, MyFastGeometryAdapter>
+  {
+    // Override any subset of hot operations; everything else falls back to GeneralGeometryAdapter:
+    // Add, Subtract, Multiply, Size2, Size, Dot, Distance2, Distance, MinMaxDistance,
+    // ArePointsEqual, AreBoxesEqual, IsNormalizedVector, MoveBox,
+    // DoesBoxContainPoint, AreBoxesOverlapped, AreBoxesOverlappedStrict, GetPointPlaneRelation
+  };
+  ```
+* **Concept `static_assert`**: Always verify both `BaseGeometryAdapterConcept<...>` and `GeometryAdapterConcept<...>` (from [adapters/concepts.h](../include/orthotree/adapters/concepts.h)) to catch signature mismatches at compile time.
 
 Default geometrical base elements
 ```C++
@@ -396,7 +476,7 @@ Configuration can be further tuned using macros defined in [build_config.h](../i
 * `ORTHOTREE__DISABLE_PMR`: Disable PMR usage on all platforms.
 * `ORTHOTREE__LOCATIONCODE_32`: Use 32-bit location codes (sufficient for depths < 10, otherwise 64-bit is used).
 * `ORTHOTREE__LARGE_DATASET`: Over 4 billion elements in the tree use 64bit index type for memory resource.
-* `ORTHOTREE_INDEX_T__INT` / `SIZE_T` / `UINT_FAST32_T`: Specify the underlying type for `index_t`.
+* `ORTHOTREE_INDEX_T__INT` / `ORTHOTREE_INDEX_T__SIZE_T` / `ORTHOTREE_INDEX_T__UINT_FAST32_T`: Specify the underlying type for `index_t`.
 
 ## Creation, Insertion and Updates
 

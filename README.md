@@ -7,7 +7,7 @@ What is an octree and what is it good for? https://en.wikipedia.org/wiki/Octree 
 What is the Morton-Z space-filling curve? https://en.wikipedia.org/wiki/Z-order_curve <br>
 What is a Loose Octree? https://anteru.net/blog/2008/loose-octrees/
 
-[CHANGELOG](./CHANGELOG.md) | [DOCUMENTATION](./docs/README.md) | [BENCHMARKS](https://attcs.github.io/Octree/dev/docs/benchmark_viewer.html)
+[CHANGELOG](./CHANGELOG.md) | [DOCUMENTATION](./docs/README.md) | [ARCHITECTURE](./docs/ARCHITECTURE.md) | [BENCHMARKS](https://attcs.github.io/Octree/dev/docs/benchmark_viewer.html)
 
 ## Features
 * Adaptable to any existing geometric system
@@ -150,6 +150,19 @@ ctest --test-dir build
 * Boost: 2D, 3D; `boost::geometry::octree_point`, `octree_box`, etc. (`adapters/boost.h`)
 * `struct{x,y,z}`: 2D, 3D; (`adapters/xyz.h`)
 
+## Which Tree Should I Pick?
+
+| Need | Recommended Type | Notes |
+| :--- | :--- | :--- |
+| **Frequent `Add` / `Update` / `Erase`** | Dynamic Octree (`OctreePointM`, `OctreeBoxM`) | Hash-based mutable tree; supports O(1) updates via reverse mapping or known old geometry. |
+| **Build once, fast range / kNN / spatial queries** | Static Octree (`StaticOctreePointM`, `StaticOctreeBoxM`) | Contiguous linear memory layout, minimal footprint, high cache coherency. |
+| **Build once, heavy raycasting or non-uniform scenes** | Static BVH (`StaticBVHBox3DM`, `StaticBVHPoint3DM`) | Binned SAH linear BVH (`#include "orthotree/bvh.h"`); adapts to skewed/clustered geometry. |
+| **Dynamic scene of rigid meshes (TLAS–BLAS)** | Dynamic Octree (TLAS) + Static BVH / Static Octree (BLAS) | Use `OctreeBox` as a top-level structure for moving instances, and `StaticBVHBox3D` (or `StaticOctreeBox`) per mesh in local space. |
+| **Library owns your entities (simplest & safest)** | **Managed** (`*M` suffix, e.g. `OctreeBoxM`) | Keeps entity container and tree in sync automatically. |
+| **You already own `std::vector<MyObject>`** | **Core** (no `M` suffix, e.g. `OctreeBox`) | Stores only `EntityID`s; see [Quick Recipe: Adapt `std::vector<MyObject>`](./docs/README.md#quick-recipe-adapt-your-own-stdvectormyobject). |
+| **Sparse / arbitrary integer or custom IDs** | **Map** (`*Map` / `*MapM`, e.g. `OctreeBoxMapM`) | Uses `std::unordered_map`-style keyed storage (`EntityIdStrategy::EntityKeyed`). |
+| **Overlapping AABBs of varying sizes** | **Loose** box tree (default: `LOOSE_FACTOR = 2.0` + `MBR`) | Prevents boxes straddling split planes from piling up in the root. |
+
 ## Major aliases in OrthoTree
 * `Core` `OrthoTree` types
   * Static: 
@@ -266,7 +279,44 @@ Usage of Managed types (Recommended)
         1 // max element in a node
       );
     }
+    // Example #5: Static BVH + Raycasting & Frustum Culling
+    #include "orthotree/bvh.h"
+    {
+      auto boxes = std::vector{
+        BoundingBox3D{ { 0.0, 0.0, 0.0 }, { 1.0, 1.0, 1.0 } },
+        BoundingBox3D{ { 2.0, 0.0, 0.0 }, { 3.0, 1.0, 1.0 } },
+        BoundingBox3D{ { 5.0, 0.0, 0.0 }, { 6.0, 1.0, 1.0 } }
+      };
+
+      auto const bvh = StaticBVHBox3DM(boxes);
+
+      // Raycasting (ray direction should be normalized)
+      auto const ray = Ray3D{ .Origin = { -1.0, 0.5, 0.5 }, .Direction = { 1.0, 0.0, 0.0 } };
+      auto const firstHit = bvh.RayIntersectedFirst(ray); //: { 0 }
+      auto const allHits = bvh.RayIntersectedAll(ray);    //: { 0, 1, 2 } (sorted by distance)
+
+      // Frustum / half-space culling (normals must be normalized; OrigoDistance = dot(Normal, pointOnPlane))
+      auto const planes = std::array{
+        Plane3D{ .OrigoDistance = 0.0, .Normal = { 1.0, 0.0, 0.0 } },  // x >= 0
+        Plane3D{ .OrigoDistance = -4.0, .Normal = { -1.0, 0.0, 0.0 } } // x <= 4
+      };
+      auto const visibleIDs = bvh.FrustumCulling(planes); //: { 0, 1 }
+    }
+
+    // Example #6: Third-party geometry adapter (Eigen)
+    #include "orthotree/adapters/eigen.h"
+    {
+      auto boxes = std::vector{
+        Eigen::AlignedBox3f(Eigen::Vector3f(0.0f, 0.0f, 0.0f), Eigen::Vector3f(1.0f, 1.0f, 1.0f)),
+        Eigen::AlignedBox3f(Eigen::Vector3f(2.0f, 2.0f, 2.0f), Eigen::Vector3f(3.0f, 3.0f, 3.0f))
+      };
+
+      auto const octree = Eigen::OctreeBoxM3f(boxes, 3 /*max depth*/);
+      auto const hits = octree.PickSearch(Eigen::Vector3f(0.5f, 0.5f, 0.5f)); //: { 0 }
+    }
 ```
+
+Already have your own `std::vector<MyObject>` or custom math types? See [Adapt to your use-case](./docs/README.md#adapt-to-your-use-case) (including the [15-line `std::vector<MyObject>` recipe](./docs/README.md#quick-recipe-adapt-your-own-stdvectormyobject)).
 
 Usage of Core types
 ```C++
