@@ -546,6 +546,10 @@ namespace OrthoTree
       auto const nodeOverlapTolerance =
         (EA::GEOMETRY_TYPE == GeometryType::Box && rangeSearchMode == RangeSearchMode::Overlap) ? -tolerance : tolerance;
 
+      // Performance note: check root overlap/containment before DFS to avoid heap-allocating the traversal stack
+      // on misses and to fast-path full-tree hits (direct GetEntityStorage copy on static cores, std::iota on
+      // ContiguousIndex dynamic cores without a custom tester, or flat m_nodes scan otherwise). Removing this
+      // fast path regresses full-world RangeSearch by >10x at N = 100k.
       auto const rootNodeValue = Core::GetRootNodeValue();
       auto const& rootMinPoint = Core::GetNodeMinPoint(rootNodeValue);
       auto const& rootSize = Core::GetNodeSize(rootNodeValue);

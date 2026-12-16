@@ -1036,6 +1036,10 @@ namespace OrthoTree
     private:
       constexpr RayHitTester() = default;
 
+      // Performance note: BoxHitTest is on the hottest per-node and per-entity path of RayIntersected*.
+      // Keep zero-tolerance rays on the single-pass BoxHitTestNoTolerance path (avoiding the tCenter/tHalfExtent
+      // projection and second slab loop, which caused a >2x regression when run unconditionally) and keep
+      // ORTHOTREE_FORCEINLINE + hoisted !m_hasNaNComponent branches intact.
       template<bool isConeToleranceConsidered = true>
       ORTHOTREE_FORCEINLINE constexpr std::optional<PickResult> BoxHitTest(FloatVector const& minDifference, FloatVector const& maxDifference) const noexcept
       {
@@ -1140,6 +1144,10 @@ namespace OrthoTree
         }
       }
 
+      // Fast single-pass slab test for zero-tolerance rays.
+      // The negated comparisons (!(t0 < t1), !(lo <= rawEnter), !(hi >= rawExit)) intentionally propagate NaN
+      // box coordinates into rawEnter/rawExit so NaN inputs fail closed at the final comparison with zero extra
+      // per-axis isnan() checks (do not replace with std::min/std::max or add per-axis isnan loops).
       ORTHOTREE_FORCEINLINE constexpr std::optional<PickResult> BoxHitTestNoTolerance(FloatVector const& minDifference, FloatVector const& maxDifference) const noexcept
       {
         auto rawEnter = -std::numeric_limits<FloatScalar>::max();
