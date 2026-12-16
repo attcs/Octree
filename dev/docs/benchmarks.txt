@@ -133,22 +133,22 @@ Benchmarks::DynamicOrthoTreePoint__MinPoint_Regular_WithoutReverseMap::Create<6,
 Benchmarks::DynamicOrthoTreePoint__MinPoint_Regular_WithoutReverseMap::Create<6, ParExec>/10000                               773 us          711 us         1120
 Benchmarks::DynamicOrthoTreePoint__MinPoint_Regular_WithoutReverseMap::Create<6, ParExec>/100000                            29032 us        28646 us           30
 Benchmarks::DynamicOrthoTreePoint__MinPoint_Regular_WithoutReverseMap::Create<6, ParExec>/1000000                          114975 us       109375 us            6
-Benchmarks::DynamicOrthoTreePoint__MinPoint_Regular_WithoutReverseMap::Insert__Bulk<3, SeqExec>/10                          0.893 us        0.889 us       896000
-Benchmarks::DynamicOrthoTreePoint__MinPoint_Regular_WithoutReverseMap::Insert__Bulk<3, SeqExec>/20                           1.07 us         1.07 us       640000
-Benchmarks::DynamicOrthoTreePoint__MinPoint_Regular_WithoutReverseMap::Insert__Bulk<3, SeqExec>/50                           1.78 us         1.76 us       373333
-Benchmarks::DynamicOrthoTreePoint__MinPoint_Regular_WithoutReverseMap::Insert__Bulk<3, SeqExec>/100                          3.35 us         3.25 us       235789
-Benchmarks::DynamicOrthoTreePoint__MinPoint_Regular_WithoutReverseMap::Insert__Bulk<3, SeqExec>/1000                         78.0 us         76.7 us         8960
-Benchmarks::DynamicOrthoTreePoint__MinPoint_Regular_WithoutReverseMap::Insert__Bulk<3, SeqExec>/10000                         380 us          375 us         1792
-Benchmarks::DynamicOrthoTreePoint__MinPoint_Regular_WithoutReverseMap::Insert__Bulk<3, SeqExec>/100000                       6422 us         6417 us          112
-Benchmarks::DynamicOrthoTreePoint__MinPoint_Regular_WithoutReverseMap::Insert__Bulk<3, SeqExec>/1000000                    229250 us       223958 us            3
-Benchmarks::DynamicOrthoTreePoint__MinPoint_Regular_WithoutReverseMap::Insert__Bulk<3, ParExec>/10                           1.42 us         1.41 us       497778
-Benchmarks::DynamicOrthoTreePoint__MinPoint_Regular_WithoutReverseMap::Insert__Bulk<3, ParExec>/20                           1.80 us         1.73 us       407273
-Benchmarks::DynamicOrthoTreePoint__MinPoint_Regular_WithoutReverseMap::Insert__Bulk<3, ParExec>/50                           3.73 us         3.45 us       203636
-Benchmarks::DynamicOrthoTreePoint__MinPoint_Regular_WithoutReverseMap::Insert__Bulk<3, ParExec>/100                          6.39 us         6.10 us        89600
-Benchmarks::DynamicOrthoTreePoint__MinPoint_Regular_WithoutReverseMap::Insert__Bulk<3, ParExec>/1000                         83.1 us         80.2 us         8960
-Benchmarks::DynamicOrthoTreePoint__MinPoint_Regular_WithoutReverseMap::Insert__Bulk<3, ParExec>/10000                         310 us          293 us         2240
-Benchmarks::DynamicOrthoTreePoint__MinPoint_Regular_WithoutReverseMap::Insert__Bulk<3, ParExec>/100000                       4965 us         5000 us          100
-Benchmarks::DynamicOrthoTreePoint__MinPoint_Regular_WithoutReverseMap::Insert__Bulk<3, ParExec>/1000000                    207358 us       208333 us            3
+Benchmarks::DynamicOrthoTreePoint__MinPoint_Regular_WithoutReverseMap::Insert__Bulk<3, SeqExec>/10           0.859 us        0.837 us      1120000
+Benchmarks::DynamicOrthoTreePoint__MinPoint_Regular_WithoutReverseMap::Insert__Bulk<3, SeqExec>/20            1.00 us         1.00 us       746667
+Benchmarks::DynamicOrthoTreePoint__MinPoint_Regular_WithoutReverseMap::Insert__Bulk<3, SeqExec>/50            1.68 us         1.69 us       407273
+Benchmarks::DynamicOrthoTreePoint__MinPoint_Regular_WithoutReverseMap::Insert__Bulk<3, SeqExec>/100           2.86 us         2.85 us       235789
+Benchmarks::DynamicOrthoTreePoint__MinPoint_Regular_WithoutReverseMap::Insert__Bulk<3, SeqExec>/1000          30.0 us         30.0 us        22400
+Benchmarks::DynamicOrthoTreePoint__MinPoint_Regular_WithoutReverseMap::Insert__Bulk<3, SeqExec>/10000          521 us          516 us         1000
+Benchmarks::DynamicOrthoTreePoint__MinPoint_Regular_WithoutReverseMap::Insert__Bulk<3, SeqExec>/100000        5873 us         5859 us          112
+Benchmarks::DynamicOrthoTreePoint__MinPoint_Regular_WithoutReverseMap::Insert__Bulk<3, SeqExec>/1000000      78407 us        78125 us            9
+Benchmarks::DynamicOrthoTreePoint__MinPoint_Regular_WithoutReverseMap::Insert__Bulk<3, ParExec>/10            1.36 us         1.34 us       560000
+Benchmarks::DynamicOrthoTreePoint__MinPoint_Regular_WithoutReverseMap::Insert__Bulk<3, ParExec>/20            1.69 us         1.73 us       497778
+Benchmarks::DynamicOrthoTreePoint__MinPoint_Regular_WithoutReverseMap::Insert__Bulk<3, ParExec>/50            4.16 us         3.68 us       203636
+Benchmarks::DynamicOrthoTreePoint__MinPoint_Regular_WithoutReverseMap::Insert__Bulk<3, ParExec>/100           7.02 us         6.07 us       149333
+Benchmarks::DynamicOrthoTreePoint__MinPoint_Regular_WithoutReverseMap::Insert__Bulk<3, ParExec>/1000          39.0 us         36.0 us        18667
+Benchmarks::DynamicOrthoTreePoint__MinPoint_Regular_WithoutReverseMap::Insert__Bulk<3, ParExec>/10000          407 us          385 us         1867
+Benchmarks::DynamicOrthoTreePoint__MinPoint_Regular_WithoutReverseMap::Insert__Bulk<3, ParExec>/100000        4283 us         4299 us          149
+Benchmarks::DynamicOrthoTreePoint__MinPoint_Regular_WithoutReverseMap::Insert__Bulk<3, ParExec>/1000000      62831 us        62500 us           11
 Benchmarks::DynamicOrthoTreePoint__MinPoint_Regular_WithoutReverseMap::Insert__RebalanceMode/10                              1.27 us         1.26 us       560000
 Benchmarks::DynamicOrthoTreePoint__MinPoint_Regular_WithoutReverseMap::Insert__RebalanceMode/20                              3.18 us         3.15 us       213333
 Benchmarks::DynamicOrthoTreePoint__MinPoint_Regular_WithoutReverseMap::Insert__RebalanceMode/50                              5.55 us         5.62 us       100000
@@ -233,22 +233,22 @@ Benchmarks::DynamicOrthoTreePoint__MinPoint_Regular_WithReverseMap::Create<6, Pa
 Benchmarks::DynamicOrthoTreePoint__MinPoint_Regular_WithReverseMap::Create<6, ParExec>/10000                                  636 us          628 us         1120
 Benchmarks::DynamicOrthoTreePoint__MinPoint_Regular_WithReverseMap::Create<6, ParExec>/100000                               22014 us        21973 us           32
 Benchmarks::DynamicOrthoTreePoint__MinPoint_Regular_WithReverseMap::Create<6, ParExec>/1000000                             105011 us       104167 us            6
-Benchmarks::DynamicOrthoTreePoint__MinPoint_Regular_WithReverseMap::Insert__Bulk<3, SeqExec>/10                             0.973 us        0.952 us       640000
-Benchmarks::DynamicOrthoTreePoint__MinPoint_Regular_WithReverseMap::Insert__Bulk<3, SeqExec>/20                              1.12 us         1.12 us       640000
-Benchmarks::DynamicOrthoTreePoint__MinPoint_Regular_WithReverseMap::Insert__Bulk<3, SeqExec>/50                              1.86 us         1.88 us       407273
-Benchmarks::DynamicOrthoTreePoint__MinPoint_Regular_WithReverseMap::Insert__Bulk<3, SeqExec>/100                             3.12 us         3.14 us       224000
-Benchmarks::DynamicOrthoTreePoint__MinPoint_Regular_WithReverseMap::Insert__Bulk<3, SeqExec>/1000                            72.3 us         72.5 us        11200
-Benchmarks::DynamicOrthoTreePoint__MinPoint_Regular_WithReverseMap::Insert__Bulk<3, SeqExec>/10000                            393 us          392 us         1792
-Benchmarks::DynamicOrthoTreePoint__MinPoint_Regular_WithReverseMap::Insert__Bulk<3, SeqExec>/100000                          6330 us         6278 us          112
-Benchmarks::DynamicOrthoTreePoint__MinPoint_Regular_WithReverseMap::Insert__Bulk<3, SeqExec>/1000000                       209726 us       208333 us            3
-Benchmarks::DynamicOrthoTreePoint__MinPoint_Regular_WithReverseMap::Insert__Bulk<3, ParExec>/10                              1.41 us         1.38 us       497778
-Benchmarks::DynamicOrthoTreePoint__MinPoint_Regular_WithReverseMap::Insert__Bulk<3, ParExec>/20                              1.90 us         1.74 us       448000
-Benchmarks::DynamicOrthoTreePoint__MinPoint_Regular_WithReverseMap::Insert__Bulk<3, ParExec>/50                              4.29 us         4.01 us       179200
-Benchmarks::DynamicOrthoTreePoint__MinPoint_Regular_WithReverseMap::Insert__Bulk<3, ParExec>/100                             7.65 us         6.56 us       100000
-Benchmarks::DynamicOrthoTreePoint__MinPoint_Regular_WithReverseMap::Insert__Bulk<3, ParExec>/1000                            86.5 us         85.8 us         7467
-Benchmarks::DynamicOrthoTreePoint__MinPoint_Regular_WithReverseMap::Insert__Bulk<3, ParExec>/10000                            326 us          321 us         2240
-Benchmarks::DynamicOrthoTreePoint__MinPoint_Regular_WithReverseMap::Insert__Bulk<3, ParExec>/100000                          5104 us         5156 us          100
-Benchmarks::DynamicOrthoTreePoint__MinPoint_Regular_WithReverseMap::Insert__Bulk<3, ParExec>/1000000                       200716 us       197917 us            3
+Benchmarks::DynamicOrthoTreePoint__MinPoint_Regular_WithReverseMap::Insert__Bulk<3, SeqExec>/10              0.913 us        0.921 us       746667
+Benchmarks::DynamicOrthoTreePoint__MinPoint_Regular_WithReverseMap::Insert__Bulk<3, SeqExec>/20               1.13 us         1.12 us       640000
+Benchmarks::DynamicOrthoTreePoint__MinPoint_Regular_WithReverseMap::Insert__Bulk<3, SeqExec>/50               1.87 us         1.88 us       373333
+Benchmarks::DynamicOrthoTreePoint__MinPoint_Regular_WithReverseMap::Insert__Bulk<3, SeqExec>/100              3.15 us         3.14 us       224000
+Benchmarks::DynamicOrthoTreePoint__MinPoint_Regular_WithReverseMap::Insert__Bulk<3, SeqExec>/1000             32.3 us         32.2 us        21333
+Benchmarks::DynamicOrthoTreePoint__MinPoint_Regular_WithReverseMap::Insert__Bulk<3, SeqExec>/10000             499 us          500 us         1000
+Benchmarks::DynamicOrthoTreePoint__MinPoint_Regular_WithReverseMap::Insert__Bulk<3, SeqExec>/100000           5746 us         5720 us          112
+Benchmarks::DynamicOrthoTreePoint__MinPoint_Regular_WithReverseMap::Insert__Bulk<3, SeqExec>/1000000         85252 us        83333 us            9
+Benchmarks::DynamicOrthoTreePoint__MinPoint_Regular_WithReverseMap::Insert__Bulk<3, ParExec>/10               1.39 us         1.38 us       497778
+Benchmarks::DynamicOrthoTreePoint__MinPoint_Regular_WithReverseMap::Insert__Bulk<3, ParExec>/20               1.94 us         1.80 us       373333
+Benchmarks::DynamicOrthoTreePoint__MinPoint_Regular_WithReverseMap::Insert__Bulk<3, ParExec>/50               4.23 us         3.90 us       172308
+Benchmarks::DynamicOrthoTreePoint__MinPoint_Regular_WithReverseMap::Insert__Bulk<3, ParExec>/100              7.14 us         5.93 us        89600
+Benchmarks::DynamicOrthoTreePoint__MinPoint_Regular_WithReverseMap::Insert__Bulk<3, ParExec>/1000             40.5 us         39.0 us        17231
+Benchmarks::DynamicOrthoTreePoint__MinPoint_Regular_WithReverseMap::Insert__Bulk<3, ParExec>/10000             432 us          430 us         1600
+Benchmarks::DynamicOrthoTreePoint__MinPoint_Regular_WithReverseMap::Insert__Bulk<3, ParExec>/100000           4712 us         4395 us          160
+Benchmarks::DynamicOrthoTreePoint__MinPoint_Regular_WithReverseMap::Insert__Bulk<3, ParExec>/1000000         72997 us        72443 us           11
 Benchmarks::DynamicOrthoTreePoint__MinPoint_Regular_WithReverseMap::Insert__RebalanceMode/10                                 1.55 us         1.53 us       448000
 Benchmarks::DynamicOrthoTreePoint__MinPoint_Regular_WithReverseMap::Insert__RebalanceMode/20                                 3.55 us         3.61 us       203636
 Benchmarks::DynamicOrthoTreePoint__MinPoint_Regular_WithReverseMap::Insert__RebalanceMode/50                                 5.96 us         6.00 us       112000
@@ -333,22 +333,22 @@ Benchmarks::DynamicOrthoTreePoint__MBR_Regular_WithoutReverseMap::Create<6, ParE
 Benchmarks::DynamicOrthoTreePoint__MBR_Regular_WithoutReverseMap::Create<6, ParExec>/10000                                    791 us          785 us          896
 Benchmarks::DynamicOrthoTreePoint__MBR_Regular_WithoutReverseMap::Create<6, ParExec>/100000                                 30861 us        31250 us           21
 Benchmarks::DynamicOrthoTreePoint__MBR_Regular_WithoutReverseMap::Create<6, ParExec>/1000000                               154503 us       156250 us            4
-Benchmarks::DynamicOrthoTreePoint__MBR_Regular_WithoutReverseMap::Insert__Bulk<3, SeqExec>/10                               0.900 us        0.900 us       746667
-Benchmarks::DynamicOrthoTreePoint__MBR_Regular_WithoutReverseMap::Insert__Bulk<3, SeqExec>/20                                1.10 us         1.10 us       640000
-Benchmarks::DynamicOrthoTreePoint__MBR_Regular_WithoutReverseMap::Insert__Bulk<3, SeqExec>/50                                1.87 us         1.88 us       373333
-Benchmarks::DynamicOrthoTreePoint__MBR_Regular_WithoutReverseMap::Insert__Bulk<3, SeqExec>/100                               3.18 us         3.21 us       224000
-Benchmarks::DynamicOrthoTreePoint__MBR_Regular_WithoutReverseMap::Insert__Bulk<3, SeqExec>/1000                              89.2 us         90.0 us         7467
-Benchmarks::DynamicOrthoTreePoint__MBR_Regular_WithoutReverseMap::Insert__Bulk<3, SeqExec>/10000                              439 us          439 us         1600
-Benchmarks::DynamicOrthoTreePoint__MBR_Regular_WithoutReverseMap::Insert__Bulk<3, SeqExec>/100000                            7127 us         7115 us          112
-Benchmarks::DynamicOrthoTreePoint__MBR_Regular_WithoutReverseMap::Insert__Bulk<3, SeqExec>/1000000                         288095 us       291667 us            3
-Benchmarks::DynamicOrthoTreePoint__MBR_Regular_WithoutReverseMap::Insert__Bulk<3, ParExec>/10                                1.76 us         1.76 us       407273
-Benchmarks::DynamicOrthoTreePoint__MBR_Regular_WithoutReverseMap::Insert__Bulk<3, ParExec>/20                                2.41 us         2.36 us       344615
-Benchmarks::DynamicOrthoTreePoint__MBR_Regular_WithoutReverseMap::Insert__Bulk<3, ParExec>/50                                5.22 us         4.81 us       172308
-Benchmarks::DynamicOrthoTreePoint__MBR_Regular_WithoutReverseMap::Insert__Bulk<3, ParExec>/100                               8.86 us         7.95 us        74667
-Benchmarks::DynamicOrthoTreePoint__MBR_Regular_WithoutReverseMap::Insert__Bulk<3, ParExec>/1000                               110 us          110 us         6400
-Benchmarks::DynamicOrthoTreePoint__MBR_Regular_WithoutReverseMap::Insert__Bulk<3, ParExec>/10000                              391 us          385 us         1867
-Benchmarks::DynamicOrthoTreePoint__MBR_Regular_WithoutReverseMap::Insert__Bulk<3, ParExec>/100000                            6513 us         6557 us          112
-Benchmarks::DynamicOrthoTreePoint__MBR_Regular_WithoutReverseMap::Insert__Bulk<3, ParExec>/1000000                         264971 us       265625 us            3
+Benchmarks::DynamicOrthoTreePoint__MBR_Regular_WithoutReverseMap::Insert__Bulk<3, SeqExec>/10                0.885 us        0.900 us       746667
+Benchmarks::DynamicOrthoTreePoint__MBR_Regular_WithoutReverseMap::Insert__Bulk<3, SeqExec>/20                 1.04 us         1.05 us       746667
+Benchmarks::DynamicOrthoTreePoint__MBR_Regular_WithoutReverseMap::Insert__Bulk<3, SeqExec>/50                 1.76 us         1.76 us       407273
+Benchmarks::DynamicOrthoTreePoint__MBR_Regular_WithoutReverseMap::Insert__Bulk<3, SeqExec>/100                2.98 us         3.01 us       248889
+Benchmarks::DynamicOrthoTreePoint__MBR_Regular_WithoutReverseMap::Insert__Bulk<3, SeqExec>/1000               32.0 us         32.5 us        23579
+Benchmarks::DynamicOrthoTreePoint__MBR_Regular_WithoutReverseMap::Insert__Bulk<3, SeqExec>/10000               520 us          516 us         1000
+Benchmarks::DynamicOrthoTreePoint__MBR_Regular_WithoutReverseMap::Insert__Bulk<3, SeqExec>/100000             7523 us         7523 us          108
+Benchmarks::DynamicOrthoTreePoint__MBR_Regular_WithoutReverseMap::Insert__Bulk<3, SeqExec>/1000000          110763 us       109375 us            6
+Benchmarks::DynamicOrthoTreePoint__MBR_Regular_WithoutReverseMap::Insert__Bulk<3, ParExec>/10                 1.28 us         1.25 us       640000
+Benchmarks::DynamicOrthoTreePoint__MBR_Regular_WithoutReverseMap::Insert__Bulk<3, ParExec>/20                 1.67 us         1.65 us       560000
+Benchmarks::DynamicOrthoTreePoint__MBR_Regular_WithoutReverseMap::Insert__Bulk<3, ParExec>/50                 3.85 us         3.22 us       203636
+Benchmarks::DynamicOrthoTreePoint__MBR_Regular_WithoutReverseMap::Insert__Bulk<3, ParExec>/100                6.79 us         6.09 us       100000
+Benchmarks::DynamicOrthoTreePoint__MBR_Regular_WithoutReverseMap::Insert__Bulk<3, ParExec>/1000               44.0 us         39.9 us        17231
+Benchmarks::DynamicOrthoTreePoint__MBR_Regular_WithoutReverseMap::Insert__Bulk<3, ParExec>/10000               450 us          425 us         1545
+Benchmarks::DynamicOrthoTreePoint__MBR_Regular_WithoutReverseMap::Insert__Bulk<3, ParExec>/100000             4929 us         5156 us          100
+Benchmarks::DynamicOrthoTreePoint__MBR_Regular_WithoutReverseMap::Insert__Bulk<3, ParExec>/1000000           82700 us        81597 us            9
 Benchmarks::DynamicOrthoTreePoint__MBR_Regular_WithoutReverseMap::Insert__RebalanceMode/10                                   1.34 us         1.34 us       560000
 Benchmarks::DynamicOrthoTreePoint__MBR_Regular_WithoutReverseMap::Insert__RebalanceMode/20                                   3.54 us         3.53 us       203636
 Benchmarks::DynamicOrthoTreePoint__MBR_Regular_WithoutReverseMap::Insert__RebalanceMode/50                                   6.36 us         6.28 us       112000
@@ -433,22 +433,22 @@ Benchmarks::DynamicOrthoTreePoint__MBR_Regular_WithReverseMap::Create<6, ParExec
 Benchmarks::DynamicOrthoTreePoint__MBR_Regular_WithReverseMap::Create<6, ParExec>/10000                                       805 us          750 us          896
 Benchmarks::DynamicOrthoTreePoint__MBR_Regular_WithReverseMap::Create<6, ParExec>/100000                                    31356 us        31250 us           22
 Benchmarks::DynamicOrthoTreePoint__MBR_Regular_WithReverseMap::Create<6, ParExec>/1000000                                  171263 us       171875 us            4
-Benchmarks::DynamicOrthoTreePoint__MBR_Regular_WithReverseMap::Insert__Bulk<3, SeqExec>/10                                   1.01 us         1.00 us       640000
-Benchmarks::DynamicOrthoTreePoint__MBR_Regular_WithReverseMap::Insert__Bulk<3, SeqExec>/20                                   1.17 us         1.17 us       560000
-Benchmarks::DynamicOrthoTreePoint__MBR_Regular_WithReverseMap::Insert__Bulk<3, SeqExec>/50                                   2.03 us         2.04 us       344615
-Benchmarks::DynamicOrthoTreePoint__MBR_Regular_WithReverseMap::Insert__Bulk<3, SeqExec>/100                                  3.49 us         3.45 us       203636
-Benchmarks::DynamicOrthoTreePoint__MBR_Regular_WithReverseMap::Insert__Bulk<3, SeqExec>/1000                                 91.3 us         92.1 us         7467
-Benchmarks::DynamicOrthoTreePoint__MBR_Regular_WithReverseMap::Insert__Bulk<3, SeqExec>/10000                                 460 us          465 us         1545
-Benchmarks::DynamicOrthoTreePoint__MBR_Regular_WithReverseMap::Insert__Bulk<3, SeqExec>/100000                               7372 us         7292 us           90
-Benchmarks::DynamicOrthoTreePoint__MBR_Regular_WithReverseMap::Insert__Bulk<3, SeqExec>/1000000                            300937 us       304688 us            2
-Benchmarks::DynamicOrthoTreePoint__MBR_Regular_WithReverseMap::Insert__Bulk<3, ParExec>/10                                   1.79 us         1.80 us       407273
-Benchmarks::DynamicOrthoTreePoint__MBR_Regular_WithReverseMap::Insert__Bulk<3, ParExec>/20                                   2.44 us         2.30 us       298667
-Benchmarks::DynamicOrthoTreePoint__MBR_Regular_WithReverseMap::Insert__Bulk<3, ParExec>/50                                   5.52 us         5.16 us       112000
-Benchmarks::DynamicOrthoTreePoint__MBR_Regular_WithReverseMap::Insert__Bulk<3, ParExec>/100                                  10.0 us         9.24 us        89600
-Benchmarks::DynamicOrthoTreePoint__MBR_Regular_WithReverseMap::Insert__Bulk<3, ParExec>/1000                                  114 us          112 us         5600
-Benchmarks::DynamicOrthoTreePoint__MBR_Regular_WithReverseMap::Insert__Bulk<3, ParExec>/10000                                 413 us          402 us         1867
-Benchmarks::DynamicOrthoTreePoint__MBR_Regular_WithReverseMap::Insert__Bulk<3, ParExec>/100000                               6726 us         6424 us           90
-Benchmarks::DynamicOrthoTreePoint__MBR_Regular_WithReverseMap::Insert__Bulk<3, ParExec>/1000000                            283865 us       281250 us            3
+Benchmarks::DynamicOrthoTreePoint__MBR_Regular_WithReverseMap::Insert__Bulk<3, SeqExec>/10                   0.901 us        0.900 us       746667
+Benchmarks::DynamicOrthoTreePoint__MBR_Regular_WithReverseMap::Insert__Bulk<3, SeqExec>/20                    1.12 us         1.12 us       640000
+Benchmarks::DynamicOrthoTreePoint__MBR_Regular_WithReverseMap::Insert__Bulk<3, SeqExec>/50                    1.92 us         1.90 us       344615
+Benchmarks::DynamicOrthoTreePoint__MBR_Regular_WithReverseMap::Insert__Bulk<3, SeqExec>/100                   3.26 us         3.28 us       224000
+Benchmarks::DynamicOrthoTreePoint__MBR_Regular_WithReverseMap::Insert__Bulk<3, SeqExec>/1000                  34.5 us         34.4 us        21333
+Benchmarks::DynamicOrthoTreePoint__MBR_Regular_WithReverseMap::Insert__Bulk<3, SeqExec>/10000                  539 us          544 us         1120
+Benchmarks::DynamicOrthoTreePoint__MBR_Regular_WithReverseMap::Insert__Bulk<3, SeqExec>/100000                6239 us         6250 us          100
+Benchmarks::DynamicOrthoTreePoint__MBR_Regular_WithReverseMap::Insert__Bulk<3, SeqExec>/1000000             108625 us       109375 us            6
+Benchmarks::DynamicOrthoTreePoint__MBR_Regular_WithReverseMap::Insert__Bulk<3, ParExec>/10                    1.62 us         1.53 us       448000
+Benchmarks::DynamicOrthoTreePoint__MBR_Regular_WithReverseMap::Insert__Bulk<3, ParExec>/20                    2.06 us         2.01 us       280000
+Benchmarks::DynamicOrthoTreePoint__MBR_Regular_WithReverseMap::Insert__Bulk<3, ParExec>/50                    4.27 us         3.64 us       167253
+Benchmarks::DynamicOrthoTreePoint__MBR_Regular_WithReverseMap::Insert__Bulk<3, ParExec>/100                   7.60 us         5.94 us       100000
+Benchmarks::DynamicOrthoTreePoint__MBR_Regular_WithReverseMap::Insert__Bulk<3, ParExec>/1000                  42.8 us         38.1 us        16000
+Benchmarks::DynamicOrthoTreePoint__MBR_Regular_WithReverseMap::Insert__Bulk<3, ParExec>/10000                  478 us          460 us         1120
+Benchmarks::DynamicOrthoTreePoint__MBR_Regular_WithReverseMap::Insert__Bulk<3, ParExec>/100000                4950 us         5000 us          100
+Benchmarks::DynamicOrthoTreePoint__MBR_Regular_WithReverseMap::Insert__Bulk<3, ParExec>/1000000              99487 us       100446 us            7
 Benchmarks::DynamicOrthoTreePoint__MBR_Regular_WithReverseMap::Insert__RebalanceMode/10                                      1.70 us         1.69 us       407273
 Benchmarks::DynamicOrthoTreePoint__MBR_Regular_WithReverseMap::Insert__RebalanceMode/20                                      4.02 us         3.99 us       172308
 Benchmarks::DynamicOrthoTreePoint__MBR_Regular_WithReverseMap::Insert__RebalanceMode/50                                      6.96 us         6.98 us        89600
@@ -637,22 +637,22 @@ Benchmarks::DynamicOrthoTreeBox__MinPoint_Regular_WithoutReverseMap::Create__Ove
 Benchmarks::DynamicOrthoTreeBox__MinPoint_Regular_WithoutReverseMap::Create__OversizedModelspace<3, ParExec>/10000            375 us          353 us         1948
 Benchmarks::DynamicOrthoTreeBox__MinPoint_Regular_WithoutReverseMap::Create__OversizedModelspace<3, ParExec>/100000          2959 us         2913 us          236
 Benchmarks::DynamicOrthoTreeBox__MinPoint_Regular_WithoutReverseMap::Create__OversizedModelspace<3, ParExec>/1000000        33428 us        33594 us           20
-Benchmarks::DynamicOrthoTreeBox__MinPoint_Regular_WithoutReverseMap::Insert__Bulk<3, SeqExec>/10                            0.994 us         1.00 us       746667
-Benchmarks::DynamicOrthoTreeBox__MinPoint_Regular_WithoutReverseMap::Insert__Bulk<3, SeqExec>/20                             1.50 us         1.51 us       497778
-Benchmarks::DynamicOrthoTreeBox__MinPoint_Regular_WithoutReverseMap::Insert__Bulk<3, SeqExec>/50                             2.83 us         2.83 us       248889
-Benchmarks::DynamicOrthoTreeBox__MinPoint_Regular_WithoutReverseMap::Insert__Bulk<3, SeqExec>/100                            4.68 us         4.60 us       149333
-Benchmarks::DynamicOrthoTreeBox__MinPoint_Regular_WithoutReverseMap::Insert__Bulk<3, SeqExec>/1000                           47.8 us         48.1 us        14933
-Benchmarks::DynamicOrthoTreeBox__MinPoint_Regular_WithoutReverseMap::Insert__Bulk<3, SeqExec>/10000                           602 us          600 us         1120
-Benchmarks::DynamicOrthoTreeBox__MinPoint_Regular_WithoutReverseMap::Insert__Bulk<3, SeqExec>/100000                         7225 us         7254 us          112
-Benchmarks::DynamicOrthoTreeBox__MinPoint_Regular_WithoutReverseMap::Insert__Bulk<3, SeqExec>/1000000                       76201 us        76389 us            9
-Benchmarks::DynamicOrthoTreeBox__MinPoint_Regular_WithoutReverseMap::Insert__Bulk<3, ParExec>/10                             1.51 us         1.46 us       448000
-Benchmarks::DynamicOrthoTreeBox__MinPoint_Regular_WithoutReverseMap::Insert__Bulk<3, ParExec>/20                             2.67 us         2.59 us       320000
-Benchmarks::DynamicOrthoTreeBox__MinPoint_Regular_WithoutReverseMap::Insert__Bulk<3, ParExec>/50                             6.04 us         5.86 us       112000
-Benchmarks::DynamicOrthoTreeBox__MinPoint_Regular_WithoutReverseMap::Insert__Bulk<3, ParExec>/100                            9.51 us         8.37 us        89600
-Benchmarks::DynamicOrthoTreeBox__MinPoint_Regular_WithoutReverseMap::Insert__Bulk<3, ParExec>/1000                           53.5 us         53.0 us        11200
-Benchmarks::DynamicOrthoTreeBox__MinPoint_Regular_WithoutReverseMap::Insert__Bulk<3, ParExec>/10000                           459 us          460 us         1493
-Benchmarks::DynamicOrthoTreeBox__MinPoint_Regular_WithoutReverseMap::Insert__Bulk<3, ParExec>/100000                         5084 us         5162 us          112
-Benchmarks::DynamicOrthoTreeBox__MinPoint_Regular_WithoutReverseMap::Insert__Bulk<3, ParExec>/1000000                       55367 us        54688 us           10
+Benchmarks::DynamicOrthoTreeBox__MinPoint_Regular_WithoutReverseMap::Insert__Bulk<3, SeqExec>/10             0.978 us        0.984 us       746667
+Benchmarks::DynamicOrthoTreeBox__MinPoint_Regular_WithoutReverseMap::Insert__Bulk<3, SeqExec>/20              1.49 us         1.48 us       497778
+Benchmarks::DynamicOrthoTreeBox__MinPoint_Regular_WithoutReverseMap::Insert__Bulk<3, SeqExec>/50              2.83 us         2.70 us       248889
+Benchmarks::DynamicOrthoTreeBox__MinPoint_Regular_WithoutReverseMap::Insert__Bulk<3, SeqExec>/100             4.70 us         4.81 us       149333
+Benchmarks::DynamicOrthoTreeBox__MinPoint_Regular_WithoutReverseMap::Insert__Bulk<3, SeqExec>/1000            39.1 us         38.5 us        18667
+Benchmarks::DynamicOrthoTreeBox__MinPoint_Regular_WithoutReverseMap::Insert__Bulk<3, SeqExec>/10000            580 us          562 us         1000
+Benchmarks::DynamicOrthoTreeBox__MinPoint_Regular_WithoutReverseMap::Insert__Bulk<3, SeqExec>/100000          6659 us         6696 us          112
+Benchmarks::DynamicOrthoTreeBox__MinPoint_Regular_WithoutReverseMap::Insert__Bulk<3, SeqExec>/1000000        78067 us        78125 us            9
+Benchmarks::DynamicOrthoTreeBox__MinPoint_Regular_WithoutReverseMap::Insert__Bulk<3, ParExec>/10              1.63 us         1.44 us       497778
+Benchmarks::DynamicOrthoTreeBox__MinPoint_Regular_WithoutReverseMap::Insert__Bulk<3, ParExec>/20              2.72 us         2.59 us       320000
+Benchmarks::DynamicOrthoTreeBox__MinPoint_Regular_WithoutReverseMap::Insert__Bulk<3, ParExec>/50              5.91 us         5.30 us       112000
+Benchmarks::DynamicOrthoTreeBox__MinPoint_Regular_WithoutReverseMap::Insert__Bulk<3, ParExec>/100             9.50 us         7.95 us        74667
+Benchmarks::DynamicOrthoTreeBox__MinPoint_Regular_WithoutReverseMap::Insert__Bulk<3, ParExec>/1000            41.1 us         35.2 us        18667
+Benchmarks::DynamicOrthoTreeBox__MinPoint_Regular_WithoutReverseMap::Insert__Bulk<3, ParExec>/10000            427 us          401 us         1792
+Benchmarks::DynamicOrthoTreeBox__MinPoint_Regular_WithoutReverseMap::Insert__Bulk<3, ParExec>/100000          4615 us         4614 us          149
+Benchmarks::DynamicOrthoTreeBox__MinPoint_Regular_WithoutReverseMap::Insert__Bulk<3, ParExec>/1000000        51792 us        53125 us           10
 Benchmarks::DynamicOrthoTreeBox__MinPoint_Regular_WithoutReverseMap::InsertToLeaf/10                                        0.340 us        0.344 us      2133333
 Benchmarks::DynamicOrthoTreeBox__MinPoint_Regular_WithoutReverseMap::InsertToLeaf/20                                        0.340 us        0.338 us      2036364
 Benchmarks::DynamicOrthoTreeBox__MinPoint_Regular_WithoutReverseMap::InsertToLeaf/50                                        0.339 us        0.344 us      2133333
@@ -733,22 +733,22 @@ Benchmarks::DynamicOrthoTreeBox__MinPoint_Loose_WithoutReverseMap::Create__Overs
 Benchmarks::DynamicOrthoTreeBox__MinPoint_Loose_WithoutReverseMap::Create__OversizedModelspace<3, ParExec>/10000              454 us          417 us         1723
 Benchmarks::DynamicOrthoTreeBox__MinPoint_Loose_WithoutReverseMap::Create__OversizedModelspace<3, ParExec>/100000            5006 us         5000 us          100
 Benchmarks::DynamicOrthoTreeBox__MinPoint_Loose_WithoutReverseMap::Create__OversizedModelspace<3, ParExec>/1000000          60359 us        59659 us           11
-Benchmarks::DynamicOrthoTreeBox__MinPoint_Loose_WithoutReverseMap::Insert__Bulk<3, SeqExec>/10                              0.931 us        0.921 us       746667
-Benchmarks::DynamicOrthoTreeBox__MinPoint_Loose_WithoutReverseMap::Insert__Bulk<3, SeqExec>/20                               1.40 us         1.41 us       497778
-Benchmarks::DynamicOrthoTreeBox__MinPoint_Loose_WithoutReverseMap::Insert__Bulk<3, SeqExec>/50                               2.53 us         2.51 us       280000
-Benchmarks::DynamicOrthoTreeBox__MinPoint_Loose_WithoutReverseMap::Insert__Bulk<3, SeqExec>/100                              4.05 us         4.08 us       172308
-Benchmarks::DynamicOrthoTreeBox__MinPoint_Loose_WithoutReverseMap::Insert__Bulk<3, SeqExec>/1000                             42.7 us         42.4 us        16593
-Benchmarks::DynamicOrthoTreeBox__MinPoint_Loose_WithoutReverseMap::Insert__Bulk<3, SeqExec>/10000                             593 us          594 us         1000
-Benchmarks::DynamicOrthoTreeBox__MinPoint_Loose_WithoutReverseMap::Insert__Bulk<3, SeqExec>/100000                           7625 us         7639 us           90
-Benchmarks::DynamicOrthoTreeBox__MinPoint_Loose_WithoutReverseMap::Insert__Bulk<3, SeqExec>/1000000                         82822 us        82589 us            7
-Benchmarks::DynamicOrthoTreeBox__MinPoint_Loose_WithoutReverseMap::Insert__Bulk<3, ParExec>/10                               1.43 us         1.43 us       448000
-Benchmarks::DynamicOrthoTreeBox__MinPoint_Loose_WithoutReverseMap::Insert__Bulk<3, ParExec>/20                               2.40 us         2.35 us       298667
-Benchmarks::DynamicOrthoTreeBox__MinPoint_Loose_WithoutReverseMap::Insert__Bulk<3, ParExec>/50                               5.56 us         5.31 us       100000
-Benchmarks::DynamicOrthoTreeBox__MinPoint_Loose_WithoutReverseMap::Insert__Bulk<3, ParExec>/100                              12.1 us         10.5 us        74667
-Benchmarks::DynamicOrthoTreeBox__MinPoint_Loose_WithoutReverseMap::Insert__Bulk<3, ParExec>/1000                             55.8 us         56.2 us        10000
-Benchmarks::DynamicOrthoTreeBox__MinPoint_Loose_WithoutReverseMap::Insert__Bulk<3, ParExec>/10000                             498 us          488 us         1120
-Benchmarks::DynamicOrthoTreeBox__MinPoint_Loose_WithoutReverseMap::Insert__Bulk<3, ParExec>/100000                           5945 us         5999 us          112
-Benchmarks::DynamicOrthoTreeBox__MinPoint_Loose_WithoutReverseMap::Insert__Bulk<3, ParExec>/1000000                         66133 us        65972 us            9
+Benchmarks::DynamicOrthoTreeBox__MinPoint_Loose_WithoutReverseMap::Insert__Bulk<3, SeqExec>/10               0.910 us        0.921 us       746667
+Benchmarks::DynamicOrthoTreeBox__MinPoint_Loose_WithoutReverseMap::Insert__Bulk<3, SeqExec>/20                1.37 us         1.35 us       497778
+Benchmarks::DynamicOrthoTreeBox__MinPoint_Loose_WithoutReverseMap::Insert__Bulk<3, SeqExec>/50                2.49 us         2.51 us       280000
+Benchmarks::DynamicOrthoTreeBox__MinPoint_Loose_WithoutReverseMap::Insert__Bulk<3, SeqExec>/100               4.03 us         4.01 us       179200
+Benchmarks::DynamicOrthoTreeBox__MinPoint_Loose_WithoutReverseMap::Insert__Bulk<3, SeqExec>/1000              34.3 us         33.0 us        20364
+Benchmarks::DynamicOrthoTreeBox__MinPoint_Loose_WithoutReverseMap::Insert__Bulk<3, SeqExec>/10000              566 us          558 us         1120
+Benchmarks::DynamicOrthoTreeBox__MinPoint_Loose_WithoutReverseMap::Insert__Bulk<3, SeqExec>/100000            6990 us         6975 us          112
+Benchmarks::DynamicOrthoTreeBox__MinPoint_Loose_WithoutReverseMap::Insert__Bulk<3, SeqExec>/1000000          77358 us        76389 us            9
+Benchmarks::DynamicOrthoTreeBox__MinPoint_Loose_WithoutReverseMap::Insert__Bulk<3, ParExec>/10                1.43 us         1.37 us       640000
+Benchmarks::DynamicOrthoTreeBox__MinPoint_Loose_WithoutReverseMap::Insert__Bulk<3, ParExec>/20                2.38 us         2.41 us       298667
+Benchmarks::DynamicOrthoTreeBox__MinPoint_Loose_WithoutReverseMap::Insert__Bulk<3, ParExec>/50                6.04 us         5.62 us       100000
+Benchmarks::DynamicOrthoTreeBox__MinPoint_Loose_WithoutReverseMap::Insert__Bulk<3, ParExec>/100               10.7 us         9.28 us        64000
+Benchmarks::DynamicOrthoTreeBox__MinPoint_Loose_WithoutReverseMap::Insert__Bulk<3, ParExec>/1000              47.0 us         43.0 us        16000
+Benchmarks::DynamicOrthoTreeBox__MinPoint_Loose_WithoutReverseMap::Insert__Bulk<3, ParExec>/10000              476 us          471 us         1493
+Benchmarks::DynamicOrthoTreeBox__MinPoint_Loose_WithoutReverseMap::Insert__Bulk<3, ParExec>/100000            5402 us         5312 us          100
+Benchmarks::DynamicOrthoTreeBox__MinPoint_Loose_WithoutReverseMap::Insert__Bulk<3, ParExec>/1000000          61511 us        61080 us           11
 Benchmarks::DynamicOrthoTreeBox__MinPoint_Loose_WithoutReverseMap::InsertToLeaf/10                                          0.336 us        0.337 us      2133333
 Benchmarks::DynamicOrthoTreeBox__MinPoint_Loose_WithoutReverseMap::InsertToLeaf/20                                          0.335 us        0.330 us      2036364
 Benchmarks::DynamicOrthoTreeBox__MinPoint_Loose_WithoutReverseMap::InsertToLeaf/50                                          0.335 us        0.337 us      2133333
@@ -829,22 +829,22 @@ Benchmarks::DynamicOrthoTreeBox__MBR_Regular_WithoutReverseMap::Create__Oversize
 Benchmarks::DynamicOrthoTreeBox__MBR_Regular_WithoutReverseMap::Create__OversizedModelspace<3, ParExec>/10000                 446 us          444 us         1723
 Benchmarks::DynamicOrthoTreeBox__MBR_Regular_WithoutReverseMap::Create__OversizedModelspace<3, ParExec>/100000               3597 us         3593 us          187
 Benchmarks::DynamicOrthoTreeBox__MBR_Regular_WithoutReverseMap::Create__OversizedModelspace<3, ParExec>/1000000             71193 us        71181 us            9
-Benchmarks::DynamicOrthoTreeBox__MBR_Regular_WithoutReverseMap::Insert__Bulk<3, SeqExec>/10                                  2.16 us         2.15 us       320000
-Benchmarks::DynamicOrthoTreeBox__MBR_Regular_WithoutReverseMap::Insert__Bulk<3, SeqExec>/20                                  2.84 us         2.89 us       248889
-Benchmarks::DynamicOrthoTreeBox__MBR_Regular_WithoutReverseMap::Insert__Bulk<3, SeqExec>/50                                  5.62 us         5.58 us       112000
-Benchmarks::DynamicOrthoTreeBox__MBR_Regular_WithoutReverseMap::Insert__Bulk<3, SeqExec>/100                                 7.92 us         7.85 us        89600
-Benchmarks::DynamicOrthoTreeBox__MBR_Regular_WithoutReverseMap::Insert__Bulk<3, SeqExec>/1000                                62.1 us         62.5 us        10000
-Benchmarks::DynamicOrthoTreeBox__MBR_Regular_WithoutReverseMap::Insert__Bulk<3, SeqExec>/10000                                762 us          767 us          896
-Benchmarks::DynamicOrthoTreeBox__MBR_Regular_WithoutReverseMap::Insert__Bulk<3, SeqExec>/100000                              9572 us         9583 us           75
-Benchmarks::DynamicOrthoTreeBox__MBR_Regular_WithoutReverseMap::Insert__Bulk<3, SeqExec>/1000000                           129933 us       130208 us            6
-Benchmarks::DynamicOrthoTreeBox__MBR_Regular_WithoutReverseMap::Insert__Bulk<3, ParExec>/10                                  2.41 us         2.35 us       298667
-Benchmarks::DynamicOrthoTreeBox__MBR_Regular_WithoutReverseMap::Insert__Bulk<3, ParExec>/20                                  3.69 us         3.26 us       186667
-Benchmarks::DynamicOrthoTreeBox__MBR_Regular_WithoutReverseMap::Insert__Bulk<3, ParExec>/50                                  8.60 us         8.20 us        89600
-Benchmarks::DynamicOrthoTreeBox__MBR_Regular_WithoutReverseMap::Insert__Bulk<3, ParExec>/100                                 13.7 us         12.0 us        56000
-Benchmarks::DynamicOrthoTreeBox__MBR_Regular_WithoutReverseMap::Insert__Bulk<3, ParExec>/1000                                73.5 us         73.2 us         8960
-Benchmarks::DynamicOrthoTreeBox__MBR_Regular_WithoutReverseMap::Insert__Bulk<3, ParExec>/10000                                646 us          628 us         1120
-Benchmarks::DynamicOrthoTreeBox__MBR_Regular_WithoutReverseMap::Insert__Bulk<3, ParExec>/100000                              7951 us         7465 us           90
-Benchmarks::DynamicOrthoTreeBox__MBR_Regular_WithoutReverseMap::Insert__Bulk<3, ParExec>/1000000                           111937 us       111979 us            6
+Benchmarks::DynamicOrthoTreeBox__MBR_Regular_WithoutReverseMap::Insert__Bulk<3, SeqExec>/10                  0.936 us        0.942 us       746667
+Benchmarks::DynamicOrthoTreeBox__MBR_Regular_WithoutReverseMap::Insert__Bulk<3, SeqExec>/20                   1.52 us         1.50 us       448000
+Benchmarks::DynamicOrthoTreeBox__MBR_Regular_WithoutReverseMap::Insert__Bulk<3, SeqExec>/50                   3.13 us         3.08 us       248889
+Benchmarks::DynamicOrthoTreeBox__MBR_Regular_WithoutReverseMap::Insert__Bulk<3, SeqExec>/100                  5.14 us         5.16 us       100000
+Benchmarks::DynamicOrthoTreeBox__MBR_Regular_WithoutReverseMap::Insert__Bulk<3, SeqExec>/1000                 44.6 us         43.9 us        14933
+Benchmarks::DynamicOrthoTreeBox__MBR_Regular_WithoutReverseMap::Insert__Bulk<3, SeqExec>/10000                 653 us          642 us         1120
+Benchmarks::DynamicOrthoTreeBox__MBR_Regular_WithoutReverseMap::Insert__Bulk<3, SeqExec>/100000               9448 us         8854 us           90
+Benchmarks::DynamicOrthoTreeBox__MBR_Regular_WithoutReverseMap::Insert__Bulk<3, SeqExec>/1000000            113051 us       111979 us            6
+Benchmarks::DynamicOrthoTreeBox__MBR_Regular_WithoutReverseMap::Insert__Bulk<3, ParExec>/10                   1.55 us         1.46 us       448000
+Benchmarks::DynamicOrthoTreeBox__MBR_Regular_WithoutReverseMap::Insert__Bulk<3, ParExec>/20                   2.66 us         2.46 us       280000
+Benchmarks::DynamicOrthoTreeBox__MBR_Regular_WithoutReverseMap::Insert__Bulk<3, ParExec>/50                   6.64 us         5.31 us       100000
+Benchmarks::DynamicOrthoTreeBox__MBR_Regular_WithoutReverseMap::Insert__Bulk<3, ParExec>/100                  9.52 us         8.37 us        74667
+Benchmarks::DynamicOrthoTreeBox__MBR_Regular_WithoutReverseMap::Insert__Bulk<3, ParExec>/1000                 49.7 us         47.6 us        14452
+Benchmarks::DynamicOrthoTreeBox__MBR_Regular_WithoutReverseMap::Insert__Bulk<3, ParExec>/10000                 509 us          516 us         1000
+Benchmarks::DynamicOrthoTreeBox__MBR_Regular_WithoutReverseMap::Insert__Bulk<3, ParExec>/100000               5759 us         5312 us          100
+Benchmarks::DynamicOrthoTreeBox__MBR_Regular_WithoutReverseMap::Insert__Bulk<3, ParExec>/1000000             85472 us        81597 us            9
 Benchmarks::DynamicOrthoTreeBox__MBR_Regular_WithoutReverseMap::InsertToLeaf/10                                             0.288 us        0.285 us      2357895
 Benchmarks::DynamicOrthoTreeBox__MBR_Regular_WithoutReverseMap::InsertToLeaf/20                                             0.288 us        0.285 us      2357895
 Benchmarks::DynamicOrthoTreeBox__MBR_Regular_WithoutReverseMap::InsertToLeaf/50                                             0.288 us        0.285 us      2357895
@@ -925,22 +925,22 @@ Benchmarks::DynamicOrthoTreeBox__MBR_Loose_WithoutReverseMap::Create__OversizedM
 Benchmarks::DynamicOrthoTreeBox__MBR_Loose_WithoutReverseMap::Create__OversizedModelspace<3, ParExec>/10000                   522 us          516 us         1120
 Benchmarks::DynamicOrthoTreeBox__MBR_Loose_WithoutReverseMap::Create__OversizedModelspace<3, ParExec>/100000                 4925 us         4849 us          145
 Benchmarks::DynamicOrthoTreeBox__MBR_Loose_WithoutReverseMap::Create__OversizedModelspace<3, ParExec>/1000000              109040 us       109375 us            6
-Benchmarks::DynamicOrthoTreeBox__MBR_Loose_WithoutReverseMap::Insert__Bulk<3, SeqExec>/10                                    2.09 us         2.10 us       320000
-Benchmarks::DynamicOrthoTreeBox__MBR_Loose_WithoutReverseMap::Insert__Bulk<3, SeqExec>/20                                    1.85 us         1.80 us       373333
-Benchmarks::DynamicOrthoTreeBox__MBR_Loose_WithoutReverseMap::Insert__Bulk<3, SeqExec>/50                                    3.28 us         3.15 us       213333
-Benchmarks::DynamicOrthoTreeBox__MBR_Loose_WithoutReverseMap::Insert__Bulk<3, SeqExec>/100                                   5.18 us         4.88 us       112000
-Benchmarks::DynamicOrthoTreeBox__MBR_Loose_WithoutReverseMap::Insert__Bulk<3, SeqExec>/1000                                  49.6 us         50.0 us        10000
-Benchmarks::DynamicOrthoTreeBox__MBR_Loose_WithoutReverseMap::Insert__Bulk<3, SeqExec>/10000                                  788 us          750 us          896
-Benchmarks::DynamicOrthoTreeBox__MBR_Loose_WithoutReverseMap::Insert__Bulk<3, SeqExec>/100000                               10736 us        10498 us           64
-Benchmarks::DynamicOrthoTreeBox__MBR_Loose_WithoutReverseMap::Insert__Bulk<3, SeqExec>/1000000                             147484 us       146875 us            5
-Benchmarks::DynamicOrthoTreeBox__MBR_Loose_WithoutReverseMap::Insert__Bulk<3, ParExec>/10                                    2.36 us         2.29 us       320000
-Benchmarks::DynamicOrthoTreeBox__MBR_Loose_WithoutReverseMap::Insert__Bulk<3, ParExec>/20                                    3.56 us         3.38 us       203636
-Benchmarks::DynamicOrthoTreeBox__MBR_Loose_WithoutReverseMap::Insert__Bulk<3, ParExec>/50                                    7.85 us         7.32 us        74667
-Benchmarks::DynamicOrthoTreeBox__MBR_Loose_WithoutReverseMap::Insert__Bulk<3, ParExec>/100                                   13.2 us         12.3 us        56000
-Benchmarks::DynamicOrthoTreeBox__MBR_Loose_WithoutReverseMap::Insert__Bulk<3, ParExec>/1000                                  75.5 us         71.1 us        11200
-Benchmarks::DynamicOrthoTreeBox__MBR_Loose_WithoutReverseMap::Insert__Bulk<3, ParExec>/10000                                  725 us          715 us          896
-Benchmarks::DynamicOrthoTreeBox__MBR_Loose_WithoutReverseMap::Insert__Bulk<3, ParExec>/100000                                8770 us         8681 us           90
-Benchmarks::DynamicOrthoTreeBox__MBR_Loose_WithoutReverseMap::Insert__Bulk<3, ParExec>/1000000                             125231 us       125000 us            6
+Benchmarks::DynamicOrthoTreeBox__MBR_Loose_WithoutReverseMap::Insert__Bulk<3, SeqExec>/10                    0.889 us        0.854 us       896000
+Benchmarks::DynamicOrthoTreeBox__MBR_Loose_WithoutReverseMap::Insert__Bulk<3, SeqExec>/20                     1.46 us         1.46 us       448000
+Benchmarks::DynamicOrthoTreeBox__MBR_Loose_WithoutReverseMap::Insert__Bulk<3, SeqExec>/50                     2.84 us         2.67 us       263529
+Benchmarks::DynamicOrthoTreeBox__MBR_Loose_WithoutReverseMap::Insert__Bulk<3, SeqExec>/100                    4.66 us         4.65 us       144516
+Benchmarks::DynamicOrthoTreeBox__MBR_Loose_WithoutReverseMap::Insert__Bulk<3, SeqExec>/1000                   41.1 us         41.0 us        17920
+Benchmarks::DynamicOrthoTreeBox__MBR_Loose_WithoutReverseMap::Insert__Bulk<3, SeqExec>/10000                   656 us          645 us          896
+Benchmarks::DynamicOrthoTreeBox__MBR_Loose_WithoutReverseMap::Insert__Bulk<3, SeqExec>/100000                 8229 us         8125 us           75
+Benchmarks::DynamicOrthoTreeBox__MBR_Loose_WithoutReverseMap::Insert__Bulk<3, SeqExec>/1000000              115430 us       114583 us            6
+Benchmarks::DynamicOrthoTreeBox__MBR_Loose_WithoutReverseMap::Insert__Bulk<3, ParExec>/10                     1.39 us         1.32 us       497778
+Benchmarks::DynamicOrthoTreeBox__MBR_Loose_WithoutReverseMap::Insert__Bulk<3, ParExec>/20                     2.42 us         2.23 us       280000
+Benchmarks::DynamicOrthoTreeBox__MBR_Loose_WithoutReverseMap::Insert__Bulk<3, ParExec>/50                     6.24 us         5.31 us       100000
+Benchmarks::DynamicOrthoTreeBox__MBR_Loose_WithoutReverseMap::Insert__Bulk<3, ParExec>/100                    9.20 us         8.72 us        89600
+Benchmarks::DynamicOrthoTreeBox__MBR_Loose_WithoutReverseMap::Insert__Bulk<3, ParExec>/1000                   53.5 us         50.2 us        14933
+Benchmarks::DynamicOrthoTreeBox__MBR_Loose_WithoutReverseMap::Insert__Bulk<3, ParExec>/10000                   566 us          547 us         1000
+Benchmarks::DynamicOrthoTreeBox__MBR_Loose_WithoutReverseMap::Insert__Bulk<3, ParExec>/100000                 6708 us         6597 us           90
+Benchmarks::DynamicOrthoTreeBox__MBR_Loose_WithoutReverseMap::Insert__Bulk<3, ParExec>/1000000               95381 us        95982 us            7
 Benchmarks::DynamicOrthoTreeBox__MBR_Loose_WithoutReverseMap::InsertToLeaf/10                                               0.278 us        0.276 us      2488889
 Benchmarks::DynamicOrthoTreeBox__MBR_Loose_WithoutReverseMap::InsertToLeaf/20                                               0.277 us        0.276 us      2488889
 Benchmarks::DynamicOrthoTreeBox__MBR_Loose_WithoutReverseMap::InsertToLeaf/50                                               0.277 us        0.276 us      2488889
@@ -1021,22 +1021,22 @@ Benchmarks::DynamicOrthoTreeBox__MinPoint_Regular_WithReverseMap::Create__Oversi
 Benchmarks::DynamicOrthoTreeBox__MinPoint_Regular_WithReverseMap::Create__OversizedModelspace<3, ParExec>/10000               398 us          354 us         1723
 Benchmarks::DynamicOrthoTreeBox__MinPoint_Regular_WithReverseMap::Create__OversizedModelspace<3, ParExec>/100000             2868 us         2887 us          249
 Benchmarks::DynamicOrthoTreeBox__MinPoint_Regular_WithReverseMap::Create__OversizedModelspace<3, ParExec>/1000000           39223 us        39474 us           19
-Benchmarks::DynamicOrthoTreeBox__MinPoint_Regular_WithReverseMap::Insert__Bulk<3, SeqExec>/10                               0.997 us         1.00 us       746667
-Benchmarks::DynamicOrthoTreeBox__MinPoint_Regular_WithReverseMap::Insert__Bulk<3, SeqExec>/20                                1.52 us         1.54 us       497778
-Benchmarks::DynamicOrthoTreeBox__MinPoint_Regular_WithReverseMap::Insert__Bulk<3, SeqExec>/50                                2.91 us         2.95 us       248889
-Benchmarks::DynamicOrthoTreeBox__MinPoint_Regular_WithReverseMap::Insert__Bulk<3, SeqExec>/100                               4.87 us         4.97 us       144516
-Benchmarks::DynamicOrthoTreeBox__MinPoint_Regular_WithReverseMap::Insert__Bulk<3, SeqExec>/1000                              50.7 us         51.6 us        10000
-Benchmarks::DynamicOrthoTreeBox__MinPoint_Regular_WithReverseMap::Insert__Bulk<3, SeqExec>/10000                              624 us          628 us         1120
-Benchmarks::DynamicOrthoTreeBox__MinPoint_Regular_WithReverseMap::Insert__Bulk<3, SeqExec>/100000                            7103 us         7115 us          112
-Benchmarks::DynamicOrthoTreeBox__MinPoint_Regular_WithReverseMap::Insert__Bulk<3, SeqExec>/1000000                          80796 us        80357 us            7
-Benchmarks::DynamicOrthoTreeBox__MinPoint_Regular_WithReverseMap::Insert__Bulk<3, ParExec>/10                                1.63 us         1.57 us       407273
-Benchmarks::DynamicOrthoTreeBox__MinPoint_Regular_WithReverseMap::Insert__Bulk<3, ParExec>/20                                2.70 us         2.51 us       298667
-Benchmarks::DynamicOrthoTreeBox__MinPoint_Regular_WithReverseMap::Insert__Bulk<3, ParExec>/50                                7.58 us         7.15 us        89600
-Benchmarks::DynamicOrthoTreeBox__MinPoint_Regular_WithReverseMap::Insert__Bulk<3, ParExec>/100                               9.81 us         9.21 us        74667
-Benchmarks::DynamicOrthoTreeBox__MinPoint_Regular_WithReverseMap::Insert__Bulk<3, ParExec>/1000                              56.7 us         56.2 us        10000
-Benchmarks::DynamicOrthoTreeBox__MinPoint_Regular_WithReverseMap::Insert__Bulk<3, ParExec>/10000                              498 us          488 us         1120
-Benchmarks::DynamicOrthoTreeBox__MinPoint_Regular_WithReverseMap::Insert__Bulk<3, ParExec>/100000                            5149 us         5156 us          100
-Benchmarks::DynamicOrthoTreeBox__MinPoint_Regular_WithReverseMap::Insert__Bulk<3, ParExec>/1000000                          61490 us        62500 us           11
+Benchmarks::DynamicOrthoTreeBox__MinPoint_Regular_WithReverseMap::Insert__Bulk<3, SeqExec>/10                0.990 us        0.977 us       640000
+Benchmarks::DynamicOrthoTreeBox__MinPoint_Regular_WithReverseMap::Insert__Bulk<3, SeqExec>/20                 1.52 us         1.50 us       448000
+Benchmarks::DynamicOrthoTreeBox__MinPoint_Regular_WithReverseMap::Insert__Bulk<3, SeqExec>/50                 3.01 us         3.00 us       224000
+Benchmarks::DynamicOrthoTreeBox__MinPoint_Regular_WithReverseMap::Insert__Bulk<3, SeqExec>/100                5.01 us         5.08 us       144516
+Benchmarks::DynamicOrthoTreeBox__MinPoint_Regular_WithReverseMap::Insert__Bulk<3, SeqExec>/1000               41.4 us         41.0 us        16000
+Benchmarks::DynamicOrthoTreeBox__MinPoint_Regular_WithReverseMap::Insert__Bulk<3, SeqExec>/10000               603 us          600 us         1120
+Benchmarks::DynamicOrthoTreeBox__MinPoint_Regular_WithReverseMap::Insert__Bulk<3, SeqExec>/100000             7039 us         6836 us          112
+Benchmarks::DynamicOrthoTreeBox__MinPoint_Regular_WithReverseMap::Insert__Bulk<3, SeqExec>/1000000           84450 us        83333 us            9
+Benchmarks::DynamicOrthoTreeBox__MinPoint_Regular_WithReverseMap::Insert__Bulk<3, ParExec>/10                 1.73 us         1.54 us       497778
+Benchmarks::DynamicOrthoTreeBox__MinPoint_Regular_WithReverseMap::Insert__Bulk<3, ParExec>/20                 2.46 us         2.51 us       280000
+Benchmarks::DynamicOrthoTreeBox__MinPoint_Regular_WithReverseMap::Insert__Bulk<3, ParExec>/50                 7.40 us         6.42 us       112000
+Benchmarks::DynamicOrthoTreeBox__MinPoint_Regular_WithReverseMap::Insert__Bulk<3, ParExec>/100                9.94 us         9.84 us        74667
+Benchmarks::DynamicOrthoTreeBox__MinPoint_Regular_WithReverseMap::Insert__Bulk<3, ParExec>/1000               46.2 us         44.3 us        16593
+Benchmarks::DynamicOrthoTreeBox__MinPoint_Regular_WithReverseMap::Insert__Bulk<3, ParExec>/10000               461 us          415 us         1545
+Benchmarks::DynamicOrthoTreeBox__MinPoint_Regular_WithReverseMap::Insert__Bulk<3, ParExec>/100000             4884 us         4888 us          179
+Benchmarks::DynamicOrthoTreeBox__MinPoint_Regular_WithReverseMap::Insert__Bulk<3, ParExec>/1000000           65113 us        63920 us           11
 Benchmarks::DynamicOrthoTreeBox__MinPoint_Regular_WithReverseMap::InsertToLeaf/10                                           0.321 us        0.322 us      2133333
 Benchmarks::DynamicOrthoTreeBox__MinPoint_Regular_WithReverseMap::InsertToLeaf/20                                           0.321 us        0.315 us      2133333
 Benchmarks::DynamicOrthoTreeBox__MinPoint_Regular_WithReverseMap::InsertToLeaf/50                                           0.322 us        0.328 us      2240000
@@ -1117,22 +1117,22 @@ Benchmarks::DynamicOrthoTreeBox__MinPoint_Loose_WithReverseMap::Create__Oversize
 Benchmarks::DynamicOrthoTreeBox__MinPoint_Loose_WithReverseMap::Create__OversizedModelspace<3, ParExec>/10000                 504 us          488 us         1120
 Benchmarks::DynamicOrthoTreeBox__MinPoint_Loose_WithReverseMap::Create__OversizedModelspace<3, ParExec>/100000               4876 us         4883 us          112
 Benchmarks::DynamicOrthoTreeBox__MinPoint_Loose_WithReverseMap::Create__OversizedModelspace<3, ParExec>/1000000             77087 us        76705 us           11
-Benchmarks::DynamicOrthoTreeBox__MinPoint_Loose_WithReverseMap::Insert__Bulk<3, SeqExec>/10                                  1.01 us         1.00 us       640000
-Benchmarks::DynamicOrthoTreeBox__MinPoint_Loose_WithReverseMap::Insert__Bulk<3, SeqExec>/20                                  1.54 us         1.53 us       448000
-Benchmarks::DynamicOrthoTreeBox__MinPoint_Loose_WithReverseMap::Insert__Bulk<3, SeqExec>/50                                  2.73 us         2.73 us       263529
-Benchmarks::DynamicOrthoTreeBox__MinPoint_Loose_WithReverseMap::Insert__Bulk<3, SeqExec>/100                                 5.00 us         4.75 us       154483
-Benchmarks::DynamicOrthoTreeBox__MinPoint_Loose_WithReverseMap::Insert__Bulk<3, SeqExec>/1000                                44.2 us         44.3 us        14452
-Benchmarks::DynamicOrthoTreeBox__MinPoint_Loose_WithReverseMap::Insert__Bulk<3, SeqExec>/10000                                626 us          628 us         1120
-Benchmarks::DynamicOrthoTreeBox__MinPoint_Loose_WithReverseMap::Insert__Bulk<3, SeqExec>/100000                              8175 us         8160 us           90
-Benchmarks::DynamicOrthoTreeBox__MinPoint_Loose_WithReverseMap::Insert__Bulk<3, SeqExec>/1000000                           104809 us       104911 us            7
-Benchmarks::DynamicOrthoTreeBox__MinPoint_Loose_WithReverseMap::Insert__Bulk<3, ParExec>/10                                  1.53 us         1.50 us       448000
-Benchmarks::DynamicOrthoTreeBox__MinPoint_Loose_WithReverseMap::Insert__Bulk<3, ParExec>/20                                  2.61 us         2.29 us       280000
-Benchmarks::DynamicOrthoTreeBox__MinPoint_Loose_WithReverseMap::Insert__Bulk<3, ParExec>/50                                  6.15 us         5.62 us       100000
-Benchmarks::DynamicOrthoTreeBox__MinPoint_Loose_WithReverseMap::Insert__Bulk<3, ParExec>/100                                 9.64 us         8.12 us       100000
-Benchmarks::DynamicOrthoTreeBox__MinPoint_Loose_WithReverseMap::Insert__Bulk<3, ParExec>/1000                                59.8 us         60.0 us        11200
-Benchmarks::DynamicOrthoTreeBox__MinPoint_Loose_WithReverseMap::Insert__Bulk<3, ParExec>/10000                                563 us          558 us         1120
-Benchmarks::DynamicOrthoTreeBox__MinPoint_Loose_WithReverseMap::Insert__Bulk<3, ParExec>/100000                              6462 us         6417 us          112
-Benchmarks::DynamicOrthoTreeBox__MinPoint_Loose_WithReverseMap::Insert__Bulk<3, ParExec>/1000000                            76814 us        75893 us            7
+Benchmarks::DynamicOrthoTreeBox__MinPoint_Loose_WithReverseMap::Insert__Bulk<3, SeqExec>/10                  0.985 us        0.977 us       640000
+Benchmarks::DynamicOrthoTreeBox__MinPoint_Loose_WithReverseMap::Insert__Bulk<3, SeqExec>/20                   1.50 us         1.48 us       497778
+Benchmarks::DynamicOrthoTreeBox__MinPoint_Loose_WithReverseMap::Insert__Bulk<3, SeqExec>/50                   2.72 us         2.73 us       263529
+Benchmarks::DynamicOrthoTreeBox__MinPoint_Loose_WithReverseMap::Insert__Bulk<3, SeqExec>/100                  4.43 us         4.39 us       160000
+Benchmarks::DynamicOrthoTreeBox__MinPoint_Loose_WithReverseMap::Insert__Bulk<3, SeqExec>/1000                 38.3 us         38.5 us        18667
+Benchmarks::DynamicOrthoTreeBox__MinPoint_Loose_WithReverseMap::Insert__Bulk<3, SeqExec>/10000                 621 us          628 us         1120
+Benchmarks::DynamicOrthoTreeBox__MinPoint_Loose_WithReverseMap::Insert__Bulk<3, SeqExec>/100000               7624 us         7639 us           90
+Benchmarks::DynamicOrthoTreeBox__MinPoint_Loose_WithReverseMap::Insert__Bulk<3, SeqExec>/1000000             95971 us        93750 us            7
+Benchmarks::DynamicOrthoTreeBox__MinPoint_Loose_WithReverseMap::Insert__Bulk<3, ParExec>/10                   1.53 us         1.46 us       448000
+Benchmarks::DynamicOrthoTreeBox__MinPoint_Loose_WithReverseMap::Insert__Bulk<3, ParExec>/20                   2.57 us         2.34 us       280000
+Benchmarks::DynamicOrthoTreeBox__MinPoint_Loose_WithReverseMap::Insert__Bulk<3, ParExec>/50                   6.18 us         5.00 us       100000
+Benchmarks::DynamicOrthoTreeBox__MinPoint_Loose_WithReverseMap::Insert__Bulk<3, ParExec>/100                  10.1 us         8.50 us        80929
+Benchmarks::DynamicOrthoTreeBox__MinPoint_Loose_WithReverseMap::Insert__Bulk<3, ParExec>/1000                 51.2 us         44.3 us        16593
+Benchmarks::DynamicOrthoTreeBox__MinPoint_Loose_WithReverseMap::Insert__Bulk<3, ParExec>/10000                 515 us          519 us         1445
+Benchmarks::DynamicOrthoTreeBox__MinPoint_Loose_WithReverseMap::Insert__Bulk<3, ParExec>/100000               6072 us         5938 us          100
+Benchmarks::DynamicOrthoTreeBox__MinPoint_Loose_WithReverseMap::Insert__Bulk<3, ParExec>/1000000             82418 us        79861 us            9
 Benchmarks::DynamicOrthoTreeBox__MinPoint_Loose_WithReverseMap::InsertToLeaf/10                                             0.328 us        0.330 us      2133333
 Benchmarks::DynamicOrthoTreeBox__MinPoint_Loose_WithReverseMap::InsertToLeaf/20                                             0.329 us        0.315 us      2133333
 Benchmarks::DynamicOrthoTreeBox__MinPoint_Loose_WithReverseMap::InsertToLeaf/50                                             0.326 us        0.322 us      2133333
@@ -1213,22 +1213,22 @@ Benchmarks::DynamicOrthoTreeBox__MBR_Regular_WithReverseMap::Create__OversizedMo
 Benchmarks::DynamicOrthoTreeBox__MBR_Regular_WithReverseMap::Create__OversizedModelspace<3, ParExec>/10000                    449 us          444 us         1723
 Benchmarks::DynamicOrthoTreeBox__MBR_Regular_WithReverseMap::Create__OversizedModelspace<3, ParExec>/100000                  3621 us         3606 us          195
 Benchmarks::DynamicOrthoTreeBox__MBR_Regular_WithReverseMap::Create__OversizedModelspace<3, ParExec>/1000000                76820 us        78125 us            9
-Benchmarks::DynamicOrthoTreeBox__MBR_Regular_WithReverseMap::Insert__Bulk<3, SeqExec>/10                                     1.07 us         1.07 us       746667
-Benchmarks::DynamicOrthoTreeBox__MBR_Regular_WithReverseMap::Insert__Bulk<3, SeqExec>/20                                     1.71 us         1.71 us       448000
-Benchmarks::DynamicOrthoTreeBox__MBR_Regular_WithReverseMap::Insert__Bulk<3, SeqExec>/50                                     3.34 us         3.30 us       203636
-Benchmarks::DynamicOrthoTreeBox__MBR_Regular_WithReverseMap::Insert__Bulk<3, SeqExec>/100                                    5.71 us         5.62 us       100000
-Benchmarks::DynamicOrthoTreeBox__MBR_Regular_WithReverseMap::Insert__Bulk<3, SeqExec>/1000                                   58.7 us         58.6 us        11200
-Benchmarks::DynamicOrthoTreeBox__MBR_Regular_WithReverseMap::Insert__Bulk<3, SeqExec>/10000                                   780 us          785 us          896
-Benchmarks::DynamicOrthoTreeBox__MBR_Regular_WithReverseMap::Insert__Bulk<3, SeqExec>/100000                                 9640 us         9583 us           75
-Benchmarks::DynamicOrthoTreeBox__MBR_Regular_WithReverseMap::Insert__Bulk<3, SeqExec>/1000000                              133359 us       134375 us            5
-Benchmarks::DynamicOrthoTreeBox__MBR_Regular_WithReverseMap::Insert__Bulk<3, ParExec>/10                                     1.98 us         1.88 us       407273
-Benchmarks::DynamicOrthoTreeBox__MBR_Regular_WithReverseMap::Insert__Bulk<3, ParExec>/20                                     3.37 us         3.37 us       194783
-Benchmarks::DynamicOrthoTreeBox__MBR_Regular_WithReverseMap::Insert__Bulk<3, ParExec>/50                                     7.69 us         6.98 us        89600
-Benchmarks::DynamicOrthoTreeBox__MBR_Regular_WithReverseMap::Insert__Bulk<3, ParExec>/100                                    12.6 us         10.6 us        56000
-Benchmarks::DynamicOrthoTreeBox__MBR_Regular_WithReverseMap::Insert__Bulk<3, ParExec>/1000                                   71.1 us         69.8 us         8960
-Benchmarks::DynamicOrthoTreeBox__MBR_Regular_WithReverseMap::Insert__Bulk<3, ParExec>/10000                                   672 us          670 us         1120
-Benchmarks::DynamicOrthoTreeBox__MBR_Regular_WithReverseMap::Insert__Bulk<3, ParExec>/100000                                 8329 us         8333 us           90
-Benchmarks::DynamicOrthoTreeBox__MBR_Regular_WithReverseMap::Insert__Bulk<3, ParExec>/1000000                              111340 us       104167 us            6
+Benchmarks::DynamicOrthoTreeBox__MBR_Regular_WithReverseMap::Insert__Bulk<3, SeqExec>/10                     0.999 us         1.00 us       640000
+Benchmarks::DynamicOrthoTreeBox__MBR_Regular_WithReverseMap::Insert__Bulk<3, SeqExec>/20                      1.68 us         1.65 us       407273
+Benchmarks::DynamicOrthoTreeBox__MBR_Regular_WithReverseMap::Insert__Bulk<3, SeqExec>/50                      3.83 us         3.85 us       194783
+Benchmarks::DynamicOrthoTreeBox__MBR_Regular_WithReverseMap::Insert__Bulk<3, SeqExec>/100                     5.98 us         5.72 us       112000
+Benchmarks::DynamicOrthoTreeBox__MBR_Regular_WithReverseMap::Insert__Bulk<3, SeqExec>/1000                    51.9 us         51.6 us        10000
+Benchmarks::DynamicOrthoTreeBox__MBR_Regular_WithReverseMap::Insert__Bulk<3, SeqExec>/10000                    725 us          711 us         1120
+Benchmarks::DynamicOrthoTreeBox__MBR_Regular_WithReverseMap::Insert__Bulk<3, SeqExec>/100000                  7912 us         7639 us           90
+Benchmarks::DynamicOrthoTreeBox__MBR_Regular_WithReverseMap::Insert__Bulk<3, SeqExec>/1000000               116091 us       114583 us            6
+Benchmarks::DynamicOrthoTreeBox__MBR_Regular_WithReverseMap::Insert__Bulk<3, ParExec>/10                      1.52 us         1.50 us       448000
+Benchmarks::DynamicOrthoTreeBox__MBR_Regular_WithReverseMap::Insert__Bulk<3, ParExec>/20                      2.64 us         2.51 us       298667
+Benchmarks::DynamicOrthoTreeBox__MBR_Regular_WithReverseMap::Insert__Bulk<3, ParExec>/50                      5.41 us         4.74 us       112000
+Benchmarks::DynamicOrthoTreeBox__MBR_Regular_WithReverseMap::Insert__Bulk<3, ParExec>/100                     9.31 us         8.16 us        74667
+Benchmarks::DynamicOrthoTreeBox__MBR_Regular_WithReverseMap::Insert__Bulk<3, ParExec>/1000                    49.9 us         46.0 us        14933
+Benchmarks::DynamicOrthoTreeBox__MBR_Regular_WithReverseMap::Insert__Bulk<3, ParExec>/10000                    541 us          516 us         1000
+Benchmarks::DynamicOrthoTreeBox__MBR_Regular_WithReverseMap::Insert__Bulk<3, ParExec>/100000                  5645 us         5162 us          112
+Benchmarks::DynamicOrthoTreeBox__MBR_Regular_WithReverseMap::Insert__Bulk<3, ParExec>/1000000                91610 us        89286 us            7
 Benchmarks::DynamicOrthoTreeBox__MBR_Regular_WithReverseMap::InsertToLeaf/10                                                0.280 us        0.285 us      2635294
 Benchmarks::DynamicOrthoTreeBox__MBR_Regular_WithReverseMap::InsertToLeaf/20                                                0.280 us        0.276 us      2488889
 Benchmarks::DynamicOrthoTreeBox__MBR_Regular_WithReverseMap::InsertToLeaf/50                                                0.280 us        0.283 us      2488889
@@ -1309,22 +1309,22 @@ Benchmarks::DynamicOrthoTreeBox__MBR_Loose_WithReverseMap::Create__OversizedMode
 Benchmarks::DynamicOrthoTreeBox__MBR_Loose_WithReverseMap::Create__OversizedModelspace<3, ParExec>/10000                      550 us          547 us         1000
 Benchmarks::DynamicOrthoTreeBox__MBR_Loose_WithReverseMap::Create__OversizedModelspace<3, ParExec>/100000                    5471 us         5441 us          112
 Benchmarks::DynamicOrthoTreeBox__MBR_Loose_WithReverseMap::Create__OversizedModelspace<3, ParExec>/1000000                 121436 us       122396 us            6
-Benchmarks::DynamicOrthoTreeBox__MBR_Loose_WithReverseMap::Insert__Bulk<3, SeqExec>/10                                       1.05 us         1.05 us       640000
-Benchmarks::DynamicOrthoTreeBox__MBR_Loose_WithReverseMap::Insert__Bulk<3, SeqExec>/20                                       1.64 us         1.64 us       448000
-Benchmarks::DynamicOrthoTreeBox__MBR_Loose_WithReverseMap::Insert__Bulk<3, SeqExec>/50                                       3.01 us         3.00 us       224000
-Benchmarks::DynamicOrthoTreeBox__MBR_Loose_WithReverseMap::Insert__Bulk<3, SeqExec>/100                                      5.03 us         5.16 us       100000
-Benchmarks::DynamicOrthoTreeBox__MBR_Loose_WithReverseMap::Insert__Bulk<3, SeqExec>/1000                                     50.6 us         51.6 us        10000
-Benchmarks::DynamicOrthoTreeBox__MBR_Loose_WithReverseMap::Insert__Bulk<3, SeqExec>/10000                                     805 us          795 us          747
-Benchmarks::DynamicOrthoTreeBox__MBR_Loose_WithReverseMap::Insert__Bulk<3, SeqExec>/100000                                  10512 us        10498 us           64
-Benchmarks::DynamicOrthoTreeBox__MBR_Loose_WithReverseMap::Insert__Bulk<3, SeqExec>/1000000                                151781 us       152344 us            4
-Benchmarks::DynamicOrthoTreeBox__MBR_Loose_WithReverseMap::Insert__Bulk<3, ParExec>/10                                       1.92 us         1.84 us       373333
-Benchmarks::DynamicOrthoTreeBox__MBR_Loose_WithReverseMap::Insert__Bulk<3, ParExec>/20                                       3.12 us         2.93 us       213333
-Benchmarks::DynamicOrthoTreeBox__MBR_Loose_WithReverseMap::Insert__Bulk<3, ParExec>/50                                       7.14 us         6.88 us       100000
-Benchmarks::DynamicOrthoTreeBox__MBR_Loose_WithReverseMap::Insert__Bulk<3, ParExec>/100                                      12.3 us         11.5 us        74667
-Benchmarks::DynamicOrthoTreeBox__MBR_Loose_WithReverseMap::Insert__Bulk<3, ParExec>/1000                                     72.1 us         69.8 us        11200
-Benchmarks::DynamicOrthoTreeBox__MBR_Loose_WithReverseMap::Insert__Bulk<3, ParExec>/10000                                     751 us          750 us          896
-Benchmarks::DynamicOrthoTreeBox__MBR_Loose_WithReverseMap::Insert__Bulk<3, ParExec>/100000                                   9598 us         9583 us           75
-Benchmarks::DynamicOrthoTreeBox__MBR_Loose_WithReverseMap::Insert__Bulk<3, ParExec>/1000000                                140389 us       140625 us            4
+Benchmarks::DynamicOrthoTreeBox__MBR_Loose_WithReverseMap::Insert__Bulk<3, SeqExec>/10                       0.949 us        0.942 us       746667
+Benchmarks::DynamicOrthoTreeBox__MBR_Loose_WithReverseMap::Insert__Bulk<3, SeqExec>/20                        1.53 us         1.53 us       448000
+Benchmarks::DynamicOrthoTreeBox__MBR_Loose_WithReverseMap::Insert__Bulk<3, SeqExec>/50                        2.86 us         2.76 us       248889
+Benchmarks::DynamicOrthoTreeBox__MBR_Loose_WithReverseMap::Insert__Bulk<3, SeqExec>/100                       4.80 us         4.87 us       144516
+Benchmarks::DynamicOrthoTreeBox__MBR_Loose_WithReverseMap::Insert__Bulk<3, SeqExec>/1000                      42.6 us         43.6 us        17920
+Benchmarks::DynamicOrthoTreeBox__MBR_Loose_WithReverseMap::Insert__Bulk<3, SeqExec>/10000                      665 us          684 us         1120
+Benchmarks::DynamicOrthoTreeBox__MBR_Loose_WithReverseMap::Insert__Bulk<3, SeqExec>/100000                    8307 us         8333 us           90
+Benchmarks::DynamicOrthoTreeBox__MBR_Loose_WithReverseMap::Insert__Bulk<3, SeqExec>/1000000                 120344 us       119792 us            6
+Benchmarks::DynamicOrthoTreeBox__MBR_Loose_WithReverseMap::Insert__Bulk<3, ParExec>/10                        1.47 us         1.41 us       497778
+Benchmarks::DynamicOrthoTreeBox__MBR_Loose_WithReverseMap::Insert__Bulk<3, ParExec>/20                        2.41 us         2.30 us       298667
+Benchmarks::DynamicOrthoTreeBox__MBR_Loose_WithReverseMap::Insert__Bulk<3, ParExec>/50                        4.65 us         4.49 us       160000
+Benchmarks::DynamicOrthoTreeBox__MBR_Loose_WithReverseMap::Insert__Bulk<3, ParExec>/100                       9.85 us         8.72 us        89600
+Benchmarks::DynamicOrthoTreeBox__MBR_Loose_WithReverseMap::Insert__Bulk<3, ParExec>/1000                      56.5 us         49.7 us        14452
+Benchmarks::DynamicOrthoTreeBox__MBR_Loose_WithReverseMap::Insert__Bulk<3, ParExec>/10000                      591 us          547 us         1000
+Benchmarks::DynamicOrthoTreeBox__MBR_Loose_WithReverseMap::Insert__Bulk<3, ParExec>/100000                    6724 us         6696 us          112
+Benchmarks::DynamicOrthoTreeBox__MBR_Loose_WithReverseMap::Insert__Bulk<3, ParExec>/1000000                 102598 us        96354 us            6
 Benchmarks::DynamicOrthoTreeBox__MBR_Loose_WithReverseMap::InsertToLeaf/10                                                  0.283 us        0.283 us      2488889
 Benchmarks::DynamicOrthoTreeBox__MBR_Loose_WithReverseMap::InsertToLeaf/20                                                  0.284 us        0.283 us      2488889
 Benchmarks::DynamicOrthoTreeBox__MBR_Loose_WithReverseMap::InsertToLeaf/50                                                  0.283 us        0.278 us      2357895
