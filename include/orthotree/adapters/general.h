@@ -940,6 +940,9 @@ namespace OrthoTree
       constexpr static std::optional<RayHitTester> Make(
         Vector const& origin, Vector const& normalizedDirection, FloatScalar minTolerance, FloatScalar toleranceIncrement) noexcept
       {
+        if (detail::isnan(minTolerance) || detail::isnan(toleranceIncrement))
+          return std::nullopt;
+
         if (!Self::IsNormalizedVector(normalizedDirection))
         {
           assert(false && "Normalized vector is required for Ray direction!");
@@ -952,6 +955,7 @@ namespace OrthoTree
 
         boxPickTester->m_minTolerance = minTolerance;
         boxPickTester->m_toleranceIncrement = toleranceIncrement;
+        boxPickTester->m_hasTolerance = (minTolerance > FloatScalar(0)) || (toleranceIncrement > FloatScalar(0));
 
         detail::static_for<DIMENSION_NO>([&](dim_t dimensionID) noexcept {
           boxPickTester->m_normalizedDirection[dimensionID] = static_cast<FloatScalar>(Base::GetPointC(normalizedDirection, dimensionID));
@@ -976,28 +980,24 @@ namespace OrthoTree
       };
 
       template<bool isConeToleranceConsidered = true>
-      constexpr std::optional<PickResult> Hit(Vector const& minPoint, Vector const& size) const noexcept
+      ORTHOTREE_FORCEINLINE constexpr std::optional<PickResult> Hit(Vector const& minPoint, Vector const& size) const noexcept
       {
         FloatVector minDifference, maxDifference;
         detail::static_for<DIMENSION_NO>([&](dim_t dimensionID) noexcept {
-          minDifference[dimensionID] = static_cast<FloatScalar>(Base::GetPointC(minPoint, dimensionID)) - m_origin[dimensionID];
-        });
-        detail::static_for<DIMENSION_NO>([&](dim_t dimensionID) noexcept {
-          maxDifference[dimensionID] =
-            static_cast<FloatScalar>(Base::GetPointC(minPoint, dimensionID)) + static_cast<FloatScalar>(Base::GetPointC(size, dimensionID)) - m_origin[dimensionID];
+          auto const minC = static_cast<FloatScalar>(Base::GetPointC(minPoint, dimensionID));
+          minDifference[dimensionID] = minC - m_origin[dimensionID];
+          maxDifference[dimensionID] = minC + static_cast<FloatScalar>(Base::GetPointC(size, dimensionID)) - m_origin[dimensionID];
         });
 
         return BoxHitTest<isConeToleranceConsidered>(minDifference, maxDifference);
       }
 
       template<bool isConeToleranceConsidered = true>
-      constexpr std::optional<PickResult> Hit(Box const& box) const noexcept
+      ORTHOTREE_FORCEINLINE constexpr std::optional<PickResult> Hit(Box const& box) const noexcept
       {
         FloatVector minDifference, maxDifference;
         detail::static_for<DIMENSION_NO>([&](dim_t dimensionID) noexcept {
           minDifference[dimensionID] = static_cast<FloatScalar>(Base::GetBoxMinC(box, dimensionID)) - m_origin[dimensionID];
-        });
-        detail::static_for<DIMENSION_NO>([&](dim_t dimensionID) noexcept {
           maxDifference[dimensionID] = static_cast<FloatScalar>(Base::GetBoxMaxC(box, dimensionID)) - m_origin[dimensionID];
         });
 
@@ -1037,39 +1037,46 @@ namespace OrthoTree
       constexpr RayHitTester() = default;
 
       template<bool isConeToleranceConsidered = true>
-      constexpr std::optional<PickResult> BoxHitTest(FloatVector const& minDifference, FloatVector const& maxDifference) const noexcept
+      ORTHOTREE_FORCEINLINE constexpr std::optional<PickResult> BoxHitTest(FloatVector const& minDifference, FloatVector const& maxDifference) const noexcept
       {
-        if (detail::isnan(m_minTolerance) || detail::isnan(m_toleranceIncrement))
-          return std::nullopt;
-
-        for (dim_t dimensionID = 0; dimensionID < DIMENSION_NO; ++dimensionID)
+        if constexpr (!isConeToleranceConsidered)
         {
-          if (detail::isnan(minDifference[dimensionID]) || detail::isnan(maxDifference[dimensionID]))
-            return std::nullopt;
+          return BoxHitTestNoTolerance(minDifference, maxDifference);
         }
-
-        // plane distances
-        std::array<FloatVector, 2> pd{};
-        auto rawEnter = -std::numeric_limits<FloatScalar>::max();
-        auto rawExit = std::numeric_limits<FloatScalar>::max();
-
-        detail::static_for<DIMENSION_NO>([&](dim_t dimensionID) noexcept {
-          if (m_isZeroDirection.test(dimensionID))
-            return;
-
-          pd[0][dimensionID] = minDifference[dimensionID] * m_inverseDirection[dimensionID];
-          pd[1][dimensionID] = maxDifference[dimensionID] * m_inverseDirection[dimensionID];
-          rawEnter = std::max(rawEnter, pd[m_signInfo[dimensionID]][dimensionID]);
-          rawExit = std::min(rawExit, pd[1 - m_signInfo[dimensionID]][dimensionID]);
-        });
-
-        // Apply tolerance
-        auto exitTolerance = FloatScalar{};
-        auto enterDistance = rawEnter;
-        auto exitDistance = rawExit;
-
-        if constexpr (isConeToleranceConsidered)
+        else
         {
+          if (!m_hasTolerance)
+            return BoxHitTestNoTolerance(minDifference, maxDifference);
+
+          // plane distances
+          std::array<FloatVector, 2> pd;
+          auto rawEnter = -std::numeric_limits<FloatScalar>::max();
+          auto rawExit = std::numeric_limits<FloatScalar>::max();
+
+          if (!m_hasNaNComponent)
+          {
+            detail::static_for<DIMENSION_NO>([&](dim_t dimensionID) noexcept {
+              auto const invDir = m_inverseDirection[dimensionID];
+              pd[0][dimensionID] = minDifference[dimensionID] * invDir;
+              pd[1][dimensionID] = maxDifference[dimensionID] * invDir;
+              rawEnter = std::max(rawEnter, pd[m_signInfo[dimensionID]][dimensionID]);
+              rawExit = std::min(rawExit, pd[1 - m_signInfo[dimensionID]][dimensionID]);
+            });
+          }
+          else
+          {
+            detail::static_for<DIMENSION_NO>([&](dim_t dimensionID) noexcept {
+              if (m_isZeroDirection.test(dimensionID))
+                return;
+
+              auto const invDir = m_inverseDirection[dimensionID];
+              pd[0][dimensionID] = minDifference[dimensionID] * invDir;
+              pd[1][dimensionID] = maxDifference[dimensionID] * invDir;
+              rawEnter = std::max(rawEnter, pd[m_signInfo[dimensionID]][dimensionID]);
+              rawExit = std::min(rawExit, pd[1 - m_signInfo[dimensionID]][dimensionID]);
+            });
+          }
+
           auto tCenter = FloatScalar{};
           auto tHalfExtent = FloatScalar{};
           detail::static_for<DIMENSION_NO>([&](dim_t dimensionID) noexcept {
@@ -1078,7 +1085,7 @@ namespace OrthoTree
             tHalfExtent += FloatScalar(0.5) * (maxDifference[dimensionID] - minDifference[dimensionID]) * std::abs(n);
           });
           auto const tRef = std::max(FloatScalar(0), std::max(rawExit, tCenter));
-          exitTolerance = tRef * m_toleranceIncrement + m_minTolerance;
+          auto const exitTolerance = tRef * m_toleranceIncrement + m_minTolerance;
 
           auto const tMaxAlongRay = tCenter + tHalfExtent;
           if (!(tMaxAlongRay + FloatScalar(0.5) * exitTolerance > FloatScalar(0)))
@@ -1087,10 +1094,18 @@ namespace OrthoTree
           auto const epsSlack = FloatScalar(0.5) * std::max(FloatScalar(1), rawExit) * std::numeric_limits<FloatScalar>::epsilon();
           auto const lateralTol = std::max(exitTolerance, epsSlack);
 
-          if (lateralTol > FloatScalar(0))
+          auto enterDistance = -std::numeric_limits<FloatScalar>::max();
+          auto exitDistance = std::numeric_limits<FloatScalar>::max();
+          if (!m_hasNaNComponent)
           {
-            enterDistance = -std::numeric_limits<FloatScalar>::max();
-            exitDistance = std::numeric_limits<FloatScalar>::max();
+            detail::static_for<DIMENSION_NO>([&](dim_t dimensionID) noexcept {
+              auto const slabTol = lateralTol * std::abs(m_inverseDirection[dimensionID]);
+              enterDistance = std::max(enterDistance, pd[m_signInfo[dimensionID]][dimensionID] - slabTol);
+              exitDistance = std::min(exitDistance, pd[1 - m_signInfo[dimensionID]][dimensionID] + slabTol);
+            });
+          }
+          else
+          {
             detail::static_for<DIMENSION_NO>([&](dim_t dimensionID) noexcept {
               if (m_isZeroDirection.test(dimensionID))
                 return;
@@ -1100,23 +1115,72 @@ namespace OrthoTree
               exitDistance = std::min(exitDistance, pd[1 - m_signInfo[dimensionID]][dimensionID] + slabTol);
             });
           }
+
+          // Only real, ray-direction hit is allowed
+          if (!(enterDistance < exitDistance) || !(exitDistance > FloatScalar(0)))
+            return std::nullopt;
+
+          // Ray origin inside the box case
+          enterDistance = std::max(FloatScalar(0), enterDistance);
+
+          // Handle zero direction components
+          if (m_hasNaNComponent)
+          {
+            for (dim_t dimensionID = 0; dimensionID < DIMENSION_NO; ++dimensionID)
+            {
+              if (!m_isZeroDirection.test(dimensionID))
+                continue;
+
+              if (!(minDifference[dimensionID] <= exitTolerance) || !(maxDifference[dimensionID] >= -exitTolerance))
+                return std::nullopt;
+            }
+          }
+
+          return PickResult{ .enterDistance = enterDistance, .exitDistance = exitDistance };
+        }
+      }
+
+      ORTHOTREE_FORCEINLINE constexpr std::optional<PickResult> BoxHitTestNoTolerance(FloatVector const& minDifference, FloatVector const& maxDifference) const noexcept
+      {
+        auto rawEnter = -std::numeric_limits<FloatScalar>::max();
+        auto rawExit = std::numeric_limits<FloatScalar>::max();
+
+        if (!m_hasNaNComponent)
+        {
+          detail::static_for<DIMENSION_NO>([&](dim_t dimensionID) noexcept {
+            auto const invDir = m_inverseDirection[dimensionID];
+            auto const t0 = minDifference[dimensionID] * invDir;
+            auto const t1 = maxDifference[dimensionID] * invDir;
+            auto const lo = (t0 < t1) ? t0 : t1;
+            auto const hi = !(t0 < t1) ? t0 : t1;
+            rawEnter = !(lo <= rawEnter) ? lo : rawEnter;
+            rawExit = !(hi >= rawExit) ? hi : rawExit;
+          });
         }
         else
-        { // Numerical inaccuracies could cause false-miss
-          exitTolerance = FloatScalar(0.5) * std::max(FloatScalar(1), rawExit) * std::numeric_limits<FloatScalar>::epsilon();
+        {
+          detail::static_for<DIMENSION_NO>([&](dim_t dimensionID) noexcept {
+            if (m_isZeroDirection.test(dimensionID))
+              return;
 
-          enterDistance -= exitTolerance;
-          exitDistance += exitTolerance;
+            auto const invDir = m_inverseDirection[dimensionID];
+            auto const t0 = minDifference[dimensionID] * invDir;
+            auto const t1 = maxDifference[dimensionID] * invDir;
+            auto const lo = (t0 < t1) ? t0 : t1;
+            auto const hi = !(t0 < t1) ? t0 : t1;
+            rawEnter = !(lo <= rawEnter) ? lo : rawEnter;
+            rawExit = !(hi >= rawExit) ? hi : rawExit;
+          });
         }
 
-        // Only real, ray-direction hit is allowed
+        // Numerical inaccuracies could cause false-miss (also handles flat zero-thickness AABBs)
+        auto const exitTolerance = FloatScalar(0.5) * std::max(FloatScalar(1), rawExit) * std::numeric_limits<FloatScalar>::epsilon();
+        auto const enterDistance = rawEnter - exitTolerance;
+        auto const exitDistance = rawExit + exitTolerance;
+
         if (!(enterDistance < exitDistance) || !(exitDistance > FloatScalar(0)))
           return std::nullopt;
 
-        // Ray origin inside the box case
-        enterDistance = std::max(FloatScalar(0), enterDistance);
-
-        // Handle zero direction components
         if (m_hasNaNComponent)
         {
           for (dim_t dimensionID = 0; dimensionID < DIMENSION_NO; ++dimensionID)
@@ -1129,7 +1193,7 @@ namespace OrthoTree
           }
         }
 
-        return PickResult{ .enterDistance = enterDistance, .exitDistance = exitDistance };
+        return PickResult{ .enterDistance = std::max(FloatScalar(0), enterDistance), .exitDistance = exitDistance };
       }
 
     private:
@@ -1141,6 +1205,7 @@ namespace OrthoTree
       std::bitset<DIMENSION_NO> m_signInfo = {};
       std::bitset<DIMENSION_NO> m_isZeroDirection = {};
       bool m_hasNaNComponent = false;
+      bool m_hasTolerance = false;
     };
   };
 

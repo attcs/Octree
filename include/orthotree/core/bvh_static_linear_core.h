@@ -660,5 +660,8 @@ namespace OrthoTree
 
 
     static constexpr bool AreChildNodesOverlapping() noexcept { return true; }
+
+  protected:
+    auto const& GetEntityStorage() const noexcept { return m_entityStorage; }
   };
 } // namespace OrthoTree

@@ -545,6 +545,60 @@ namespace OrthoTree
       auto const searchRangeSize = FloatGA::GetBoxSize(rangeF);
       auto const nodeOverlapTolerance =
         (EA::GEOMETRY_TYPE == GeometryType::Box && rangeSearchMode == RangeSearchMode::Overlap) ? -tolerance : tolerance;
+
+      auto const rootNodeValue = Core::GetRootNodeValue();
+      auto const& rootMinPoint = Core::GetNodeMinPoint(rootNodeValue);
+      auto const& rootSize = Core::GetNodeSize(rootNodeValue);
+      if (!FloatGA::AreBoxesOverlappingByMinPoint(searchRangeMinPoint, searchRangeSize, rootMinPoint, rootSize, nodeOverlapTolerance))
+        return foundEntities;
+
+      if (FloatGA::DoesBoxContainBox(rangeF, rootMinPoint, rootSize, nodeOverlapTolerance))
+      {
+        if constexpr (requires(OrthoTreeQueryBase const& self) { self.Core::GetEntityStorage(); })
+        {
+          auto const& allEntities = Core::GetEntityStorage();
+          if constexpr (std::is_same_v<TTester, std::monostate>)
+          {
+            foundEntities.assign(allEntities.begin(), allEntities.end());
+          }
+          else
+          {
+            foundEntities.reserve(allEntities.size());
+            std::ranges::copy_if(allEntities, std::back_inserter(foundEntities), [&, this](auto const entityID) {
+              return TestEntity(tester, entityID, entities, range);
+            });
+          }
+          return foundEntities;
+        }
+        else if constexpr (requires(OrthoTreeQueryBase const& self) { self.Core::GetNodes(); })
+        {
+          auto const entityCount = EA::GetEntityCount(entities);
+          if constexpr (EA::ENTITY_ID_STRATEGY == EntityIdStrategy::ContiguousIndex && std::is_same_v<TTester, std::monostate>)
+          {
+            foundEntities.resize(entityCount);
+            std::iota(foundEntities.begin(), foundEntities.end(), EntityID{});
+            return foundEntities;
+          }
+
+          foundEntities.reserve(entityCount);
+          for (auto const& [nodeID, node] : Core::GetNodes())
+          {
+            auto const& nodeEntities = node.GetEntities();
+            if constexpr (std::is_same_v<TTester, std::monostate>)
+            {
+              foundEntities.insert(foundEntities.end(), nodeEntities.begin(), nodeEntities.end());
+            }
+            else
+            {
+              std::ranges::copy_if(nodeEntities, std::back_inserter(foundEntities), [&, this](auto const entityID) {
+                return TestEntity(tester, entityID, entities, range);
+              });
+            }
+          }
+          return foundEntities;
+        }
+      }
+
       TraverseNodesDepthFirst([&, this](auto const nodeValue) {
         auto const& nodeMinPoint = Core::GetNodeMinPoint(nodeValue);
         auto const& nodeSize = Core::GetNodeSize(nodeValue);
@@ -553,18 +607,19 @@ namespace OrthoTree
 
         if (FloatGA::DoesBoxContainBox(rangeF, nodeMinPoint, nodeSize, nodeOverlapTolerance))
         {
-          if (nodeValue == Core::GetRootNodeValue())
+          if (nodeValue == rootNodeValue)
             foundEntities.reserve(EA::GetEntityCount(entities));
 
           TraverseNodesDepthFirst(
             [&, this](auto const childNodeValue) {
+              auto const& childEntities = Core::GetNodeEntities(childNodeValue);
               if constexpr (std::is_same_v<TTester, std::monostate>)
               {
-                std::ranges::copy(Core::GetNodeEntities(childNodeValue), std::back_inserter(foundEntities));
+                foundEntities.insert(foundEntities.end(), childEntities.begin(), childEntities.end());
               }
               else
               {
-                std::ranges::copy_if(Core::GetNodeEntities(childNodeValue), std::back_inserter(foundEntities), [&, this](auto const entityID) {
+                std::ranges::copy_if(childEntities, std::back_inserter(foundEntities), [&, this](auto const entityID) {
                   return TestEntity(tester, entityID, entities, range);
                 });
               }
