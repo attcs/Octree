@@ -45,7 +45,6 @@ SOFTWARE.
 #include <cstdlib>
 #include <cstring>
 #include <exception>
-#include <execution>
 #include <forward_list>
 #include <functional>
 #include <iostream>
@@ -54,14 +53,12 @@ SOFTWARE.
 #include <list>
 #include <map>
 #include <memory>
-#include <memory_resource>
 #include <numeric>
 #include <optional>
 #include <queue>
 #include <ranges>
 #include <set>
 #include <span>
-#include <stack>
 #include <stdexcept>
 #include <string>
 #include <thread>
@@ -77,7 +74,6 @@ SOFTWARE.
 
 #ifndef ORTHOTREE__OCTREE_H_INCLUDED
 #define ORTHOTREE__OCTREE_H_INCLUDED
-#endif
 
 #if defined(ORTHOTREE__USE_PMR) || defined(_MSC_VER)
 #ifndef ORTHOTREE__DISABLE_PMR
@@ -228,8 +224,10 @@ namespace OrthoTree
 
 #ifdef ORTHOTREE__LARGE_DATASET
   using serialized_size_t = std::uint64_t;
+  using storage_index_t = std::uint64_t;
 #else
   using serialized_size_t = std::uint32_t;
+  using storage_index_t = std::uint32_t;
 #endif
 
   // Type of the dimension
@@ -302,8 +300,8 @@ namespace OrthoTree
     template<typename TVector>
     struct BoundingBoxMinPointAndSize
     {
-      TVector minPoint;
-      TVector size;
+      TVector minPoint{};
+      TVector size{};
     };
 
     template<typename TBegin, typename TLength>
@@ -346,11 +344,7 @@ namespace OrthoTree
     struct NodeStorageGeneral
     {
       using NodeSegmentIndex = uint32_t;
-#ifdef ORTHOTREE__LARGE_DATASET
-      using EntitySegment = Segment<uint64_t, uint64_t>;
-#else
-      using EntitySegment = Segment<uint32_t, uint32_t>;
-#endif
+      using EntitySegment = Segment<storage_index_t, storage_index_t>;
       std::vector<NodeSegmentIndex> nodeChildSegmentBegins;
       std::vector<EntitySegment> nodeEntitySegment;
     };
@@ -364,6 +358,10 @@ namespace OrthoTree
   } // namespace detail
 } // namespace OrthoTree
 
+#if __has_include(<execution>)
+#include <execution>
+#endif
+
 
 #if defined(__cpp_lib_unreachable) && (__cpp_lib_unreachable >= 202202L)
 #define ORTHOTREE_UNREACHABLE() std::unreachable()
@@ -376,7 +374,7 @@ namespace OrthoTree
 #endif
 
 
-#if (defined(__BMI2__) || defined(__AVX2__)) && (defined(_M_X64) || defined(__x86_64__) || defined(__amd64__))
+#if (defined(__BMI2__) || (defined(_MSC_VER) && defined(__AVX2__))) && (defined(_M_X64) || defined(__x86_64__) || defined(__amd64__))
 #ifdef __has_include
 #if __has_include(<immintrin.h>)
 #include <immintrin.h>
@@ -397,40 +395,48 @@ namespace OrthoTree
 #define ORTHOTREE_LOOPIVDEP
 #endif
 
-#ifndef CRASH
-#define CRASH_UNDEF
-#define CRASH(errorMessage)        \
-  do                               \
-  {                                \
-    assert(false && errorMessage); \
-    std::terminate();              \
+#if defined(_MSC_VER)
+#define ORTHOTREE_FORCEINLINE __forceinline
+#elif defined(__GNUC__) || defined(__clang__)
+#define ORTHOTREE_FORCEINLINE inline __attribute__((always_inline))
+#else
+#define ORTHOTREE_FORCEINLINE inline
+#endif
+
+#ifndef ORTHOTREE_CRASH
+#define ORTHOTREE_CRASH_UNDEF
+#define ORTHOTREE_CRASH(errorMessage) \
+  do                                  \
+  {                                   \
+    assert(false && errorMessage);    \
+    std::terminate();                 \
   } while (0)
-#endif // !CRASH
+#endif // !ORTHOTREE_CRASH
 
 #ifndef ORTHOTREE_CRASH_IF
-#define CRASH_IF_UNDEF
+#define ORTHOTREE_CRASH_IF_UNDEF
 #define ORTHOTREE_CRASH_IF(cond, errorMessage) \
   do                                           \
   {                                            \
     if (cond)                                  \
     {                                          \
-      CRASH(errorMessage);                     \
+      ORTHOTREE_CRASH(errorMessage);           \
     }                                          \
   } while (0)
 #endif // !ORTHOTREE_CRASH_IF
 
 #ifdef __cpp_lib_execution
-#define EXEC_POL_DEF(e) \
-  (void)execMode;       \
+#define ORTHOTREE_EXEC_POL_DEF(e) \
+  (void)execMode;                 \
   std::conditional_t<std::is_same_v<TExecMode, ExecutionTags::Parallel>, std::execution::parallel_unsequenced_policy, std::execution::unsequenced_policy> constexpr e
-#define EXEC_POL_PAR_DEF(e) \
-  (void)execMode;           \
+#define ORTHOTREE_EXEC_POL_PAR_DEF(e) \
+  (void)execMode;                     \
   std::conditional_t<std::is_same_v<TExecMode, ExecutionTags::Parallel>, std::execution::parallel_policy, std::execution::sequenced_policy> constexpr e
-#define EXEC_POL_ADD(e) e,
+#define ORTHOTREE_EXEC_POL_ADD(e) e,
 #else
-#define EXEC_POL_DEF(e)
-#define EXEC_POL_PAR_DEF(e)
-#define EXEC_POL_ADD(e)
+#define ORTHOTREE_EXEC_POL_DEF(e)
+#define ORTHOTREE_EXEC_POL_PAR_DEF(e)
+#define ORTHOTREE_EXEC_POL_ADD(e)
 #endif
 
 namespace OrthoTree::detail
@@ -438,7 +444,8 @@ namespace OrthoTree::detail
   inline unsigned int GetParallelWorkerCount() noexcept
   {
 #ifdef __cpp_lib_execution
-    return std::thread::hardware_concurrency();
+    auto const count = std::thread::hardware_concurrency();
+    return count > 0u ? count : 1u;
 #else
     return 1u;
 #endif
@@ -525,8 +532,9 @@ namespace OrthoTree::detail
     {
       assert(m_size < N);
       auto non_const_it = begin() + (whereIt - begin());
-      std::copy_backward(non_const_it, end(), end() + 1);
-      *non_const_it = val;
+      auto valueCopy = val;
+      std::move_backward(non_const_it, end(), end() + 1);
+      *non_const_it = std::move(valueCopy);
       ++m_size;
       return non_const_it;
     }
@@ -535,8 +543,9 @@ namespace OrthoTree::detail
     {
       assert(m_size < N);
       auto non_const_it = begin() + (whereIt - begin());
-      std::copy_backward(non_const_it, end(), end() + 1);
-      *non_const_it = std::move(val);
+      auto valueMove = std::move(val);
+      std::move_backward(non_const_it, end(), end() + 1);
+      *non_const_it = std::move(valueMove);
       ++m_size;
       return non_const_it;
     }
@@ -547,7 +556,7 @@ namespace OrthoTree::detail
       auto non_const_it = begin() + (it - begin());
       if (non_const_it >= begin() && non_const_it < end())
       {
-        std::copy(non_const_it + 1, end(), non_const_it);
+        std::move(non_const_it + 1, end(), non_const_it);
         --m_size;
         return non_const_it;
       }
@@ -570,6 +579,2211 @@ namespace OrthoTree::detail
     std::size_t m_size = 0;
   };
 #endif
+} // namespace OrthoTree::detail
+
+
+namespace OrthoTree::detail
+{
+  using PageID = std::uint32_t;
+  static constexpr PageID PRIMARY_PAGEID = 0;
+  static constexpr PageID MAIN_PAGEID = PRIMARY_PAGEID; // legacy alias for serialization
+  static constexpr PageID INVALID_PAGEID = std::numeric_limits<PageID>::max();
+
+  template<typename T>
+  using MemoryBlock = std::span<T>;
+
+  template<typename T>
+  struct MemorySegment
+  {
+    PageID pageID = PRIMARY_PAGEID;
+    MemoryBlock<T> segment;
+  };
+
+  // RawPage: std::vector<T> like container without initialization
+  template<typename T, typename Allocator = std::allocator<T>>
+  class RawPage
+  {
+  public:
+    constexpr RawPage() noexcept = default;
+    constexpr RawPage(RawPage const&) = delete;
+    constexpr RawPage& operator=(RawPage const&) = delete;
+
+    constexpr RawPage(RawPage&& o) noexcept
+    : m_data(o.m_data)
+    , m_size(o.m_size)
+    , m_capacity(o.m_capacity)
+    {
+      o.m_data = nullptr;
+      o.m_size = o.m_capacity = 0;
+    }
+
+    constexpr RawPage& operator=(RawPage&& o) noexcept
+    {
+      if (this != &o)
+      {
+        Free();
+        m_data = o.m_data;
+        m_size = o.m_size;
+        m_capacity = o.m_capacity;
+        o.m_data = nullptr;
+        o.m_size = o.m_capacity = 0;
+      }
+      return *this;
+    }
+
+    constexpr ~RawPage() noexcept { Free(); }
+
+    constexpr void Allocate(std::size_t size, std::size_t capacity = -1) noexcept
+    {
+      Free();
+      if (size == 0)
+        return;
+
+      m_capacity = capacity == -1 ? CalcCapacity(size) : capacity;
+      m_data = Allocator{}.allocate(m_capacity);
+      m_size = size;
+      if constexpr (!std::is_trivially_copyable_v<T> && std::is_default_constructible_v<T>)
+        std::uninitialized_default_construct_n(m_data, size);
+    }
+
+    constexpr void Free() noexcept
+    {
+      if (!m_data)
+        return;
+
+      if constexpr (!std::is_trivially_copyable_v<T> && std::is_default_constructible_v<T> && !std::is_trivially_destructible_v<T>)
+        std::destroy_n(m_data, m_size);
+
+      Allocator{}.deallocate(m_data, m_capacity);
+      m_data = nullptr;
+      m_size = m_capacity = 0;
+    }
+
+    // Resize: allocates more if needed (doubling capacity), default-constructs new elements.
+    constexpr void Resize(std::size_t newSize) noexcept
+    {
+      if (newSize > m_capacity)
+      {
+        std::size_t newCapacity = CalcCapacity(newSize);
+        T* nd = Allocator{}.allocate(newCapacity);
+        if (m_data && m_size > 0)
+        {
+          if constexpr (std::is_trivially_copyable_v<T>)
+            std::memcpy(nd, m_data, m_size * sizeof(T));
+          else
+            std::uninitialized_move_n(m_data, m_size, nd);
+        }
+        if constexpr (!std::is_trivially_copyable_v<T> && std::is_default_constructible_v<T>)
+          std::uninitialized_default_construct_n(nd + m_size, newSize - m_size);
+        Free();
+        m_data = nd;
+        m_capacity = newCapacity;
+      }
+      else
+      {
+        if (newSize > m_size)
+        {
+          if constexpr (!std::is_trivially_copyable_v<T> && std::is_default_constructible_v<T>)
+            std::uninitialized_default_construct_n(m_data + m_size, newSize - m_size);
+        }
+        else if (newSize < m_size)
+        {
+          if constexpr (!std::is_trivially_destructible_v<T>)
+            std::destroy_n(m_data + newSize, m_size - newSize);
+        }
+      }
+      m_size = newSize;
+    }
+
+    constexpr T* Data() const noexcept { return m_data; }
+    constexpr std::size_t Size() const noexcept { return m_size; }
+    constexpr std::size_t Capacity() const noexcept { return m_capacity; }
+
+  private:
+    static constexpr std::size_t CalcCapacity(std::size_t size) noexcept
+    {
+      return std::clamp(std::bit_ceil(size), static_cast<std::size_t>(1.10 * size), static_cast<std::size_t>(1.30 * size));
+    }
+
+  private:
+    T* m_data = nullptr;
+    std::size_t m_size = 0;     // logical used size
+    std::size_t m_capacity = 0; // physical allocation size
+  };
+
+
+  template<typename T>
+  class AllocatorInterface
+  {
+  public:
+    virtual ~AllocatorInterface() = default;
+    virtual MemorySegment<T> Allocate(std::size_t capacity) noexcept = 0;
+    virtual void Deallocate(MemorySegment<T>& segment) noexcept = 0;
+    virtual bool TryToExtend(PageID pageID, MemoryBlock<T>& segment, std::size_t sizeIncrease) noexcept = 0;
+    virtual bool TryToShrink(PageID pageID, MemoryBlock<T>& segment, std::size_t sizeDecrease) noexcept = 0;
+    virtual void Reset() noexcept = 0;
+  };
+
+
+  template<typename T, std::size_t BUCKET_SIZE>
+  class BucketAllocator : public AllocatorInterface<T>
+  {
+  public:
+    static constexpr std::size_t POOL_SIZE = std::max<std::size_t>(64, 16 * 1024 / sizeof(T) / BUCKET_SIZE);
+    struct Page
+    {
+    private:
+      alignas(T) std::byte m_data[POOL_SIZE * BUCKET_SIZE * sizeof(T)];
+
+    public:
+      std::uint16_t pageOccupancy = 0;
+      constexpr T* data() noexcept { return reinterpret_cast<T*>(m_data); }
+    };
+
+  public:
+    constexpr explicit BucketAllocator() noexcept = default;
+    constexpr explicit BucketAllocator(BucketAllocator&&) noexcept = default;
+    constexpr BucketAllocator& operator=(BucketAllocator&&) noexcept = default;
+
+    constexpr MemorySegment<T> Allocate(std::size_t size) noexcept override
+    {
+      assert(size <= BUCKET_SIZE);
+
+      T* bucketPtr = nullptr;
+      PageID pageID = 0;
+
+      if (m_freeList.empty())
+      {
+        if (m_pages.empty() || m_cursor == POOL_SIZE * BUCKET_SIZE)
+        {
+          m_pages.emplace_back(new Page);
+          m_cursor = 0;
+        }
+
+        pageID = PageID(m_pages.size() - 1);
+        bucketPtr = m_pages.back()->data() + m_cursor;
+        m_cursor += BUCKET_SIZE;
+      }
+      else
+      {
+        auto item = m_freeList.back();
+        m_freeList.pop_back();
+        pageID = item.first;
+        bucketPtr = m_pages[pageID]->data() + item.second;
+      }
+
+      ++m_pages[pageID]->pageOccupancy;
+
+      if constexpr (!std::is_trivially_copyable_v<T> && std::is_default_constructible_v<T>)
+        std::uninitialized_default_construct_n(bucketPtr, size);
+
+      return { pageID, std::span<T>(bucketPtr, size) };
+    }
+
+    constexpr void Deallocate(MemorySegment<T>& segment) noexcept override
+    {
+      assert(segment.pageID < m_pages.size());
+      if (segment.pageID >= m_pages.size())
+        return;
+
+      if constexpr (!std::is_trivially_copyable_v<T> && std::is_default_constructible_v<T> && !std::is_trivially_destructible_v<T>)
+        std::destroy_n(segment.segment.data(), segment.segment.size());
+
+      assert(m_pages[segment.pageID]);
+      assert(m_pages[segment.pageID]->pageOccupancy > 0);
+      --m_pages[segment.pageID]->pageOccupancy;
+
+      // If it matches the current cursor, just move cursor back
+      if (segment.pageID == m_pages.size() - 1 && segment.segment.data() == (m_pages.back()->data() + (m_cursor - BUCKET_SIZE)))
+      {
+        m_cursor -= BUCKET_SIZE;
+      }
+      else
+      {
+        m_freeList.push_back({ segment.pageID, static_cast<std::uint16_t>(segment.segment.data() - m_pages[segment.pageID]->data()) });
+      }
+
+      // Recursive reclamation of terminal empty pages
+      while (!m_pages.empty() && m_pages.back()->pageOccupancy == 0)
+      {
+        PageID const lastPageID = PageID(m_pages.size() - 1);
+        std::erase_if(m_freeList, [lastPageID](auto const& p) { return p.first == lastPageID; });
+        m_pages.pop_back();
+        m_cursor = POOL_SIZE * BUCKET_SIZE;
+      }
+    }
+
+    constexpr bool TryToExtend(PageID pageID, MemoryBlock<T>& segment, std::size_t sizeIncrease) noexcept override
+    {
+      assert(pageID < m_pages.size());
+      if (pageID >= m_pages.size())
+        return false;
+
+      assert(m_pages[pageID]);
+      auto const requestedSize = segment.size() + sizeIncrease;
+      if (requestedSize > BUCKET_SIZE)
+        return false;
+
+      if constexpr (!std::is_trivially_copyable_v<T> && std::is_default_constructible_v<T>)
+        std::uninitialized_default_construct_n(segment.data() + segment.size(), sizeIncrease);
+
+      segment = std::span<T>(segment.data(), requestedSize);
+      return true;
+    }
+
+    constexpr bool TryToShrink(PageID pageID, MemoryBlock<T>& segment, std::size_t sizeDecrease) noexcept override
+    {
+      assert(pageID < m_pages.size());
+      if (pageID >= m_pages.size())
+        return false;
+
+      if (sizeDecrease == 0)
+        return true;
+
+      if (sizeDecrease >= segment.size())
+        return false;
+
+      assert(m_pages[pageID]);
+      auto const requestedSize = segment.size() - sizeDecrease;
+      if (requestedSize < 1)
+        return false;
+
+      if constexpr (!std::is_trivially_destructible_v<T>)
+        std::destroy_n(segment.data() + requestedSize, sizeDecrease);
+
+      segment = std::span<T>(segment.data(), requestedSize);
+      return true;
+    }
+
+    constexpr void Reset() noexcept override
+    {
+      m_pages.clear();
+      m_freeList.clear();
+      m_cursor = 0;
+    }
+
+  private:
+    std::vector<std::unique_ptr<Page>> m_pages;
+    std::vector<std::pair<PageID, std::uint16_t>> m_freeList;
+    std::uint16_t m_cursor = 0;
+
+    static_assert(std::numeric_limits<decltype(m_cursor)>::max() > POOL_SIZE * BUCKET_SIZE);
+  };
+
+
+  template<typename T>
+  class PagedHeapAllocator : public AllocatorInterface<T>
+  {
+  public:
+    constexpr explicit PagedHeapAllocator() noexcept = default;
+
+    constexpr MemorySegment<T> Allocate(std::size_t capacity) noexcept override
+    {
+      if (capacity == 0)
+        return { INVALID_PAGEID, {} };
+
+      PageID id = 0;
+      if (!m_freeList.empty())
+      {
+        id = m_freeList.back();
+        m_freeList.pop_back();
+      }
+      else
+      {
+        id = static_cast<PageID>(m_pages.size());
+        m_pages.emplace_back();
+      }
+
+      m_pages[id].Allocate(capacity);
+      return { id, std::span<T>(m_pages[id].Data(), capacity) };
+    }
+
+    constexpr void Deallocate(MemorySegment<T>& segment) noexcept override
+    {
+      if (segment.segment.empty() || segment.pageID == INVALID_PAGEID)
+        return;
+
+      PageID id = segment.pageID;
+      assert(id < m_pages.size());
+      m_pages[id].Free();
+
+      if (id < m_pages.size() - 1)
+      {
+        m_freeList.push_back(id);
+      }
+      else
+      {
+        m_pages.pop_back();
+        /*
+        // Fully reclaim any trailing free pages
+        while (!m_pages.empty())
+        {
+          auto lastId = static_cast<PageID>(m_pages.size() - 1);
+          auto it = std::find(m_freeList.begin(), m_freeList.end(), lastId);
+          if (it == m_freeList.end())
+            break;
+
+          m_freeList.erase(it);
+          m_pages.pop_back();
+        }
+        */
+      }
+    }
+
+    constexpr bool TryToExtend(PageID pageID, MemoryBlock<T>& segment, std::size_t sizeIncrease) noexcept override
+    {
+      assert(pageID < m_pages.size());
+      auto const requestedSize = segment.size() + sizeIncrease;
+
+      m_pages[pageID].Resize(requestedSize);
+      segment = std::span<T>(m_pages[pageID].Data(), requestedSize);
+      return true;
+    }
+
+    constexpr bool TryToShrink(PageID pageID, MemoryBlock<T>& segment, std::size_t sizeDecrease) noexcept override
+    {
+      assert(pageID < m_pages.size());
+      if (sizeDecrease == 0)
+        return true;
+
+      if (sizeDecrease >= segment.size())
+        return false;
+
+      auto const requestedSize = segment.size() - sizeDecrease;
+      if (requestedSize < 1)
+        return false;
+
+      m_pages[pageID].Resize(requestedSize);
+      segment = std::span<T>(m_pages[pageID].Data(), requestedSize);
+      return true;
+    }
+
+    constexpr void Reset() noexcept override
+    {
+      m_pages.clear();
+      m_freeList.clear();
+    }
+
+  private:
+    std::vector<RawPage<T>> m_pages;
+    std::vector<PageID> m_freeList;
+  };
+
+  // ============================================================================
+  // FixedBufferAllocator
+  // Single pre-allocated buffer + address-sorted free list.
+  //   • TryAllocate  : O(k) first-fit linear scan (k = free-segment count, typically < 32)
+  //   • TryExtend    : O(log k) binary search
+  //   • DeallocateRange : O(log k) binary search + O(k) insert/erase (rare)
+  // Free list is kept sorted by begin address, enabling O(log k) neighbour
+  // lookup during coalescing (vs. the old capacity-sorted scheme which needed
+  // O(k) linear scans for FindConnecting/PrecedingFreeSegment).
+  // ============================================================================
+  template<typename T>
+  class FixedBufferAllocator : public AllocatorInterface<T>
+  {
+  public:
+#ifdef ORTHOTREE__LARGE_DATASET
+    using Index = std::uint64_t;
+#else
+    using Index = std::uint32_t;
+#endif
+
+    static constexpr std::size_t MIN_SEGMENT_SIZE = 4;
+
+  private:
+    struct FreeSegment
+    {
+      Index begin = 0;
+      Index capacity = 0;
+    };
+
+  public:
+    constexpr void Init(std::size_t pageSize) noexcept
+    {
+      m_page.Allocate(pageSize + MIN_SEGMENT_SIZE, pageSize + MIN_SEGMENT_SIZE);
+      m_free.clear();
+      m_free.reserve(16);
+      m_free.push_back({ 0, Index(m_page.Size()) });
+    }
+
+    // First-fit allocation: O(k) scan. Small leftover fragments (< MIN_SEGMENT_SIZE)
+    // are consumed whole to avoid unusable slivers.
+    constexpr MemorySegment<T> Allocate(std::size_t n) noexcept override
+    {
+      auto const requiredSize = Index(n);
+      for (auto freeIt = m_free.begin(); freeIt != m_free.end(); ++freeIt)
+      {
+        if (freeIt->capacity < requiredSize)
+          continue;
+
+        T* ptr = m_page.Data() + freeIt->begin;
+        auto const remaining = freeIt->capacity - requiredSize;
+
+        if (remaining == 0)
+        {
+          m_free.erase(freeIt);
+        }
+        else
+        {
+          freeIt->begin += requiredSize;
+          freeIt->capacity = remaining;
+        }
+        return {
+          PRIMARY_PAGEID, { ptr, n }
+        };
+      }
+      return { PRIMARY_PAGEID, {} };
+    }
+
+    // O(log k): extend seg into the immediately following free segment.
+    constexpr bool TryToExtend(PageID /*pageID*/, MemoryBlock<T>& seg, std::size_t increase) noexcept override
+    {
+      if (seg.empty())
+        return false;
+      auto const endIdx = IndexOf(seg.data()) + Index(seg.size());
+      auto const increase_ = Index(increase);
+
+      auto it = LowerBoundBegin(endIdx);
+      if (it == m_free.end() || it->begin != endIdx || it->capacity < increase_)
+        return false;
+
+      it->begin += increase_;
+      it->capacity -= increase_;
+      if (it->capacity == 0)
+        m_free.erase(it);
+      seg = std::span<T>(seg.data(), seg.size() + increase);
+      return true;
+    }
+
+    // Return the tail `sizeDecrease` elements back to the free list and shrink seg.
+    constexpr bool TryToShrink(PageID /*pageID*/, MemoryBlock<T>& seg, std::size_t sizeDecrease) noexcept override
+    {
+      if (sizeDecrease == 0)
+        return true;
+      if (seg.size() <= sizeDecrease)
+        return false;
+      DeallocateRange(std::span<T>(seg.data() + seg.size() - sizeDecrease, sizeDecrease));
+      seg = seg.first(seg.size() - sizeDecrease);
+      return true;
+    }
+
+    constexpr void Deallocate(MemorySegment<T>& seg) noexcept override
+    {
+      if (!seg.segment.empty())
+        DeallocateRange(seg.segment);
+    }
+
+    constexpr void Reset() noexcept override
+    {
+      m_page.Free();
+      m_free.clear();
+    }
+
+    // Copy-compact all non-empty spans into a single contiguous block at the
+    // start of this page. Updates each span pointer in-place.
+    // Precondition: this allocator is fresh / reset.
+    constexpr void CompactInto(std::vector<std::span<T>*>& spans, std::size_t totalSize)
+    {
+      m_page.Resize(totalSize);
+      if (m_page.Capacity() > totalSize)
+        m_page.Resize(m_page.Capacity());
+      T* dest = m_page.Data();
+      for (auto* s : spans)
+      {
+        if (s->empty())
+          continue;
+        auto const n = s->size();
+        if constexpr (std::is_trivially_copyable_v<T>)
+          std::memcpy(dest, s->data(), n * sizeof(T));
+        else
+          std::uninitialized_copy_n(s->data(), n, dest);
+        *s = std::span<T>(dest, n);
+        dest += n;
+      }
+      m_free.clear();
+      std::size_t remaining = m_page.Size() - totalSize;
+      if (remaining > 0)
+        m_free.push_back({ Index(totalSize), Index(remaining) });
+    }
+
+  private:
+    constexpr Index IndexOf(T const* ptr) const noexcept { return Index(ptr - m_page.Data()); }
+
+    // First free segment with begin >= val.
+    constexpr auto LowerBoundBegin(Index val) noexcept
+    {
+      return std::lower_bound(m_free.begin(), m_free.end(), val, [](FreeSegment const& f, Index v) { return f.begin < v; });
+    }
+
+    // O(log k): return freed region to the free list, coalescing with neighbours.
+    constexpr void DeallocateRange(std::span<T> seg) noexcept
+    {
+      auto const beginIdx = IndexOf(seg.data());
+      auto const segSize = Index(seg.size());
+      auto const endIdx = beginIdx + segSize;
+
+      // First free segment that starts at or after the freed block's end.
+      auto nextIt = LowerBoundBegin(endIdx);
+      bool hasNext = (nextIt != m_free.end()) && (nextIt->begin == endIdx);
+
+      // The potential predecessor is the entry immediately before nextIt.
+      auto prevIt = nextIt;
+      bool hasPrev = false;
+      if (nextIt != m_free.begin())
+      {
+        --prevIt;
+        hasPrev = (prevIt->begin + prevIt->capacity == beginIdx);
+      }
+
+      if (hasPrev && hasNext)
+      {
+        prevIt->capacity += segSize + nextIt->capacity; // merge all three
+        m_free.erase(nextIt);
+      }
+      else if (hasPrev)
+      {
+        prevIt->capacity += segSize;
+      }
+      else if (hasNext)
+      {
+        nextIt->begin = beginIdx; // extend backwards
+        nextIt->capacity += segSize;
+      }
+      else
+      {
+        m_free.insert(nextIt, FreeSegment{ beginIdx, segSize }); // new isolated block
+      }
+
+#ifdef _DEBUG
+      if constexpr (std::is_integral_v<T>)
+        std::fill(seg.begin(), seg.end(), std::numeric_limits<T>::max());
+      assert(CheckFreeList());
+#endif
+    }
+
+    [[maybe_unused]] constexpr bool CheckFreeList() const noexcept
+    {
+      for (std::size_t i = 1; i < m_free.size(); ++i)
+        if (m_free[i - 1].begin + m_free[i - 1].capacity > m_free[i].begin)
+          return false;
+      return true;
+    }
+
+    template<typename T2>
+    friend class MemoryResource;
+
+  private:
+    RawPage<T> m_page;
+    std::vector<FreeSegment> m_free; // sorted ascending by begin address
+  };
+
+  template<typename T>
+  class MemoryResource
+  {
+  public:
+#ifdef ORTHOTREE__LARGE_DATASET
+    using Index = std::uint64_t;
+#else
+    using Index = std::uint32_t;
+#endif
+
+    using MemorySegment = detail::MemorySegment<T>;
+
+    static constexpr std::size_t MIN_SEGMENT_SIZE = FixedBufferAllocator<T>::MIN_SEGMENT_SIZE;
+    static constexpr std::size_t DEFAULT_PAGE_SIZE = 4096 / sizeof(T);
+
+  public:
+    MemoryResource() = default;
+    MemoryResource(MemoryResource const&) = delete;
+    MemoryResource(MemoryResource&&) = default;
+    MemoryResource& operator=(MemoryResource&&) = default;
+
+    void Init(std::size_t firstPageSize = DEFAULT_PAGE_SIZE) noexcept { m_primary.Init(firstPageSize); }
+
+    void Reset() noexcept
+    {
+      m_primary.Reset();
+      m_bucket4.Reset();
+      m_bucket8.Reset();
+      m_bucket16.Reset();
+      m_bucket24.Reset();
+      m_bucket32.Reset();
+      m_fallback.Reset();
+    }
+
+
+    MemorySegment Allocate(std::size_t capacity) noexcept
+    {
+      ORTHOTREE_CRASH_IF(capacity > std::numeric_limits<Index>::max(), "Too many elements. Use ORTHOTREE__LARGE_DATASET!");
+      assert(capacity > 0);
+
+      // Hot path: fixed primary buffer (cache-friendly, no heap round-trip)
+      if (capacity > 32)
+      {
+        if (auto ms = m_primary.Allocate(capacity); !ms.segment.empty())
+          return ms;
+      }
+
+      // Bucket allocators for small, frequent allocations
+      auto bucketIndex = (capacity - 1) / 4;
+      switch (bucketIndex)
+      {
+      case 0: {
+        auto ms = m_bucket4.Allocate(capacity);
+        ms.pageID = GetGlobalPageID(ms.pageID, 0);
+        return ms;
+      }
+      case 1: {
+        auto ms = m_bucket8.Allocate(capacity);
+        ms.pageID = GetGlobalPageID(ms.pageID, 1);
+        return ms;
+      }
+      case 2:
+      case 3: {
+        auto ms = m_bucket16.Allocate(capacity);
+        ms.pageID = GetGlobalPageID(ms.pageID, 2);
+        return ms;
+      }
+      case 4:
+      case 5: {
+        auto ms = m_bucket24.Allocate(capacity);
+        ms.pageID = GetGlobalPageID(ms.pageID, 3);
+        return ms;
+      }
+      case 6:
+      case 7: {
+        auto ms = m_bucket32.Allocate(capacity);
+        ms.pageID = GetGlobalPageID(ms.pageID, 4);
+        return ms;
+      }
+      default: {
+        auto ms = m_fallback.Allocate(capacity);
+        ++ms.pageID;
+        return ms;
+      }
+      }
+    }
+
+    MemorySegment AllocatePrimary(std::size_t capacity) noexcept
+    {
+      ORTHOTREE_CRASH_IF(capacity > std::numeric_limits<Index>::max(), "Too many elements. Use ORTHOTREE__LARGE_DATASET!");
+      assert(capacity > 0);
+
+      if (auto ms = m_primary.Allocate(capacity); !ms.segment.empty())
+        return ms;
+
+      return Allocate(capacity);
+    }
+
+    void Deallocate(MemorySegment const& ms) noexcept
+    {
+      if (ms.segment.empty())
+        return;
+
+      auto localMs = ms;
+
+      if (ms.pageID == PRIMARY_PAGEID)
+      {
+        m_primary.Deallocate(localMs);
+      }
+      else if (IsBucketPageID(ms.pageID))
+      {
+        localMs.pageID = GetLocalPageID(ms.pageID);
+        switch (GetBucketIndex(ms.pageID))
+        {
+        case 0: m_bucket4.Deallocate(localMs); break;
+        case 1: m_bucket8.Deallocate(localMs); break;
+        case 2: m_bucket16.Deallocate(localMs); break;
+        case 3: m_bucket24.Deallocate(localMs); break;
+        case 4: m_bucket32.Deallocate(localMs); break;
+        default: break;
+        }
+      }
+      else
+      {
+        localMs.pageID = GetLocalPageID(ms.pageID);
+        m_fallback.Deallocate(localMs);
+      }
+    }
+
+    AllocatorInterface<T>& GetAllocator(PageID pageID) noexcept
+    {
+      if (pageID == PRIMARY_PAGEID)
+      {
+        return m_primary;
+      }
+      else if (IsBucketPageID(pageID))
+      {
+        switch (GetBucketIndex(pageID))
+        {
+        case 0: return m_bucket4;
+        case 1: return m_bucket8;
+        case 2: return m_bucket16;
+        case 3: return m_bucket24;
+        case 4: return m_bucket32;
+        default: return m_fallback;
+        }
+      }
+      else
+      {
+        return m_fallback;
+      }
+    }
+
+    void IncreaseSegment(MemorySegment& ms, std::size_t sizeIncrease) noexcept
+    {
+      if (ms.segment.empty())
+      {
+        ms = Allocate(sizeIncrease);
+        return;
+      }
+
+      auto& allocator = GetAllocator(ms.pageID);
+      if (allocator.TryToExtend(GetLocalPageID(ms.pageID), ms.segment, sizeIncrease))
+        return;
+
+      auto newMs = Allocate(ms.segment.size() + sizeIncrease);
+      CopyOrMove(ms.segment, newMs.segment);
+      Deallocate(ms);
+      ms = newMs;
+    }
+
+    void DecreaseSegment(MemorySegment& ms, std::size_t sizeDecrease) noexcept
+    {
+      if (ms.segment.empty() || sizeDecrease == 0)
+        return;
+      assert(ms.segment.size() >= sizeDecrease);
+
+      auto& allocator = GetAllocator(ms.pageID);
+      if (allocator.TryToShrink(GetLocalPageID(ms.pageID), ms.segment, sizeDecrease))
+        return;
+
+      if (sizeDecrease < ms.segment.size())
+      {
+        auto newMs = Allocate(ms.segment.size() - sizeDecrease);
+        CopyOrMove(ms.segment.first(ms.segment.size() - sizeDecrease), newMs.segment);
+        Deallocate(ms);
+        ms = newMs;
+      }
+      else
+      {
+        Deallocate(ms);
+        ms = {};
+      }
+    }
+
+    // Copy-compact all segments into a single contiguous block in dst.
+    // Updates each MemorySegment pointer to refer to the new location.
+    // After this call every segment has pageID == PRIMARY_PAGEID.
+    void Clone(MemoryResource& dst, std::vector<MemorySegment*> memorySegments) const noexcept
+    {
+      assert(&dst != this);
+      std::size_t totalSize = 0;
+      for (auto* pms : memorySegments)
+        totalSize += pms->segment.size();
+
+      std::vector<std::span<T>*> spans;
+      spans.reserve(memorySegments.size());
+      for (auto* pms : memorySegments)
+        spans.push_back(&pms->segment);
+
+      dst.m_primary.CompactInto(spans, totalSize);
+      dst.m_bucket4.Reset();
+      dst.m_bucket8.Reset();
+      dst.m_bucket16.Reset();
+      dst.m_bucket24.Reset();
+      dst.m_bucket32.Reset();
+      dst.m_fallback.Reset();
+
+      for (auto* pms : memorySegments)
+        pms->pageID = PRIMARY_PAGEID;
+    }
+
+  private:
+    static constexpr bool IsBucketPageID(PageID pageID) noexcept { return pageID >= (1u << 31); }
+    static constexpr int GetBucketIndex(PageID pageID) noexcept { return static_cast<int>((pageID >> 28) & 0x7); }
+
+    static constexpr PageID GetLocalPageID(PageID pageID) noexcept
+    {
+      if (IsBucketPageID(pageID))
+        return pageID & 0x0FFFFFFF;
+
+      if (pageID == PRIMARY_PAGEID)
+        return PRIMARY_PAGEID;
+
+      return pageID - 1;
+    }
+
+    static constexpr PageID GetGlobalPageID(PageID localPageID, int bucketIndex) noexcept
+    {
+      return (1u << 31) | (static_cast<uint32_t>(bucketIndex) << 28) | localPageID;
+    }
+
+    static void CopyOrMove(MemoryBlock<T> const& src, MemoryBlock<T>& dst) noexcept
+    {
+      if constexpr (std::is_trivially_copyable_v<T>)
+        std::memcpy(dst.data(), src.data(), src.size() * sizeof(T));
+      else
+        std::uninitialized_move_n(src.data(), src.size(), dst.data());
+    }
+
+  private:
+    /*
+      Version 0 -> 1: m_memorySize from std::size_t to serialized_size_t
+    */
+    static constexpr uint32_t SERIALIZED_VERSION_ID = 1;
+
+    template<typename TData, typename TNodeMap>
+    friend class MemoryResourceSerializerProxy;
+
+    template<typename TArchive, typename TData, typename TNodes>
+    friend void serialize(TArchive& ar, MemoryResource<TData>& memoryResource, TNodes& nodes);
+
+  private:
+    FixedBufferAllocator<T> m_primary;
+    BucketAllocator<T, 4> m_bucket4;
+    BucketAllocator<T, 8> m_bucket8;
+    BucketAllocator<T, 16> m_bucket16;
+    BucketAllocator<T, 24> m_bucket24;
+    BucketAllocator<T, 32> m_bucket32;
+    PagedHeapAllocator<T> m_fallback;
+  };
+} // namespace OrthoTree::detail
+
+
+#if __has_include(<execution>)
+#include <execution>
+#endif
+
+
+#ifdef __clang__
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wreturn-type"
+#endif
+
+#ifdef __GNUC__
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wreturn-type"
+#endif
+
+#ifdef _MSC_VER
+#pragma warning(push)
+#pragma warning(disable : 4715)
+#endif
+
+namespace OrthoTree::detail
+{
+  template<typename T>
+  struct IsStdOptional : std::false_type
+  {
+    using BaseType = T;
+  };
+
+  template<typename U>
+  struct IsStdOptional<std::optional<U>> : std::true_type
+  {
+    using BaseType = U;
+  };
+
+  template<typename T>
+  constexpr bool IsStdOptionalV = IsStdOptional<T>::value;
+
+  template<typename T>
+  struct IsStdFunction : std::false_type
+  {};
+
+  template<typename R, typename... Args>
+  struct IsStdFunction<std::function<R(Args...)>> : std::true_type
+  {};
+
+  template<typename T>
+  constexpr bool IsStdFunctionV = IsStdFunction<std::remove_cvref_t<T>>::value;
+
+  template<typename T>
+  constexpr bool isnan(T value) noexcept
+  {
+    if constexpr (std::is_integral_v<T>)
+    {
+      return false;
+    }
+    else
+    {
+      if (std::is_constant_evaluated())
+        return value != value;
+
+      return std::isnan(value);
+    }
+  }
+
+  template<typename T>
+  constexpr bool isfinite(T value) noexcept
+  {
+    if constexpr (std::is_integral_v<T>)
+    {
+      return true;
+    }
+    else
+    {
+      if (std::is_constant_evaluated())
+      {
+        if (value != value)
+          return false;
+        if constexpr (std::numeric_limits<T>::has_infinity)
+        {
+          auto const inf = std::numeric_limits<T>::infinity();
+          return value != inf && value != -inf;
+        }
+        else
+        {
+          return true;
+        }
+      }
+
+      return std::isfinite(value);
+    }
+  }
+
+
+  template<size_t... Is, class F>
+  constexpr void static_for_impl(std::index_sequence<Is...>, F&& f) noexcept
+  {
+    (f(static_cast<uint32_t>(std::integral_constant<size_t, Is>{})), ...);
+  }
+
+  template<size_t N, class F>
+  constexpr void static_for(F&& f) noexcept
+  {
+    if constexpr (N < 16)
+    {
+      static_for_impl(std::make_index_sequence<N>{}, std::forward<F>(f));
+    }
+    else
+    {
+      constexpr uint32_t uintN = static_cast<uint32_t>(N);
+      ORTHOTREE_LOOPIVDEP
+      for (uint32_t i = 0; i < uintN; ++i)
+        f(i);
+    }
+  }
+
+  template<typename T>
+  struct is_reference_stable : std::false_type
+  {};
+
+  // Standard pointer-stable containers
+  template<typename T, std::size_t N>
+  struct is_reference_stable<std::array<T, N>> : std::true_type
+  {};
+  template<typename... T>
+  struct is_reference_stable<std::list<T...>> : std::true_type
+  {};
+  template<typename... T>
+  struct is_reference_stable<std::forward_list<T...>> : std::true_type
+  {};
+  template<typename... T>
+  struct is_reference_stable<std::map<T...>> : std::true_type
+  {};
+  template<typename... T>
+  struct is_reference_stable<std::set<T...>> : std::true_type
+  {};
+  template<typename... T>
+  struct is_reference_stable<std::multimap<T...>> : std::true_type
+  {};
+  template<typename... T>
+  struct is_reference_stable<std::multiset<T...>> : std::true_type
+  {};
+  template<typename... T>
+  struct is_reference_stable<std::unordered_map<T...>> : std::true_type
+  {};
+  template<typename... T>
+  struct is_reference_stable<std::unordered_set<T...>> : std::true_type
+  {};
+  template<typename... T>
+  struct is_reference_stable<std::unordered_multimap<T...>> : std::true_type
+  {};
+  template<typename... T>
+  struct is_reference_stable<std::unordered_multiset<T...>> : std::true_type
+  {};
+
+  template<typename T>
+  constexpr bool is_reference_stable_v = is_reference_stable<T>::value;
+
+  template<typename... Handlers>
+  struct Overloaded : Handlers...
+  {
+    using Handlers::operator()...;
+  };
+
+  template<typename... Handlers>
+  Overloaded(Handlers...) -> Overloaded<Handlers...>;
+
+  template<typename VariantT, typename... Handlers>
+  decltype(auto) VisitVariant(VariantT&& variant, Handlers&&... handlers)
+  {
+    static_assert(std::variant_size_v<std::remove_reference_t<VariantT>> > 0, "VisitVariant requires a std::variant");
+
+    auto overloaded = Overloaded<std::decay_t<Handlers>...>{ std::forward<Handlers>(handlers)... };
+
+    return std::visit(overloaded, std::forward<VariantT>(variant));
+  }
+
+  template<typename VariantT, typename... Handlers>
+  decltype(auto) VisitVariant(VariantT const& variant, Handlers&&... handlers)
+  {
+    static_assert(std::variant_size_v<std::remove_reference_t<VariantT>> > 0, "VisitVariant requires a std::variant");
+
+    auto overloaded = Overloaded<std::decay_t<Handlers>...>{ std::forward<Handlers>(handlers)... };
+
+    return std::visit(overloaded, variant);
+  }
+
+
+  // Trait to check if TOrthoTreeCore::Create() has maxDepthID and boxSpace parameters
+  template<typename TCore>
+  concept HasCreateWithBoxSpace = requires(
+    TCore& tree,
+    typename TCore::EA::EntityContainerView entities,
+    std::optional<depth_t> maxDepthID,
+    std::optional<typename TCore::GA::Box> boxSpace,
+    std::size_t maxElementNoInNode,
+    SeqExec execMode) { TCore::Create(tree, entities, maxDepthID, boxSpace, maxElementNoInNode, execMode); };
+
+  template<typename TCore>
+  inline constexpr bool HasCreateWithBoxSpaceV = HasCreateWithBoxSpace<TCore>;
+
+
+  // Trait to check if TOrthoTreeCore::Create() has NO maxDepthID and boxSpace parameters (typical for BVH)
+  template<typename TCore>
+  concept HasCreateSimple = requires(TCore& tree, typename TCore::EA::EntityContainerView entities, std::size_t maxElementNoInNode, SeqExec execMode) {
+    TCore::Create(tree, entities, maxElementNoInNode, execMode);
+  };
+
+  template<typename TCore>
+  inline constexpr bool HasCreateSimpleV = HasCreateSimple<TCore>;
+
+
+  template<typename TContainer, typename TKey>
+  concept HasAt = requires(TContainer container, TKey key) { container.at(key); };
+
+  template<typename T>
+  concept HasFirst = requires(T value) { value.first; };
+  template<typename T>
+  concept HasSecond = requires(T value) { value.second; };
+
+  template<typename, typename key_type = std::void_t<>>
+  struct container_key_type
+  {
+    using type = index_t;
+  };
+
+  template<typename TContainer>
+  struct container_key_type<TContainer, std::void_t<typename TContainer::key_type>>
+  {
+    using type = TContainer::key_type;
+  };
+
+
+  template<typename T, std::size_t N>
+  constexpr index_t getID(std::array<T, N> const& container, T const& value) noexcept
+  {
+    return index_t(std::distance(container.data(), &value));
+  }
+
+  template<typename T>
+  constexpr index_t getID(std::vector<T> const& container, T const& value) noexcept
+  {
+    return index_t(std::distance(container.data(), &value));
+  }
+
+
+  template<typename T, std::size_t Extent>
+  constexpr index_t getID(std::span<T, Extent> const& container, std::type_identity_t<T> const& value) noexcept
+  {
+    return index_t(std::distance<T const*>(container.data(), &value));
+  }
+
+  template<typename TContainer>
+  constexpr typename TContainer::key_type getKeyPart(TContainer const&, typename TContainer::value_type const& value) noexcept
+    requires(HasFirst<typename TContainer::value_type>)
+  {
+    return value.first;
+  }
+
+  template<typename TValue>
+  constexpr auto getKeyPart(TValue const& value) noexcept
+  {
+    return value.first;
+  }
+
+  template<typename TContainer>
+  constexpr index_t getKeyPart(TContainer const& container, typename TContainer::value_type const& value) noexcept
+    requires(std::contiguous_iterator<typename TContainer::iterator>)
+  {
+    return index_t(std::distance(&container[0], &value));
+  }
+
+  template<typename T>
+  constexpr const auto& getValuePart(T const& value) noexcept
+    requires(HasSecond<T>)
+  {
+    return value.second;
+  }
+
+  template<typename value_type>
+  constexpr const auto& getValuePart(value_type const& value) noexcept
+  {
+    return value;
+  }
+
+  template<typename value_type, typename entity_type>
+  constexpr void setValuePart(value_type& value, entity_type const& entity) noexcept
+    requires(HasSecond<value_type>)
+  {
+    value.second = entity;
+  }
+
+  template<typename value_type, typename entity_type>
+  constexpr void setValuePart(value_type& value, entity_type const& entity) noexcept
+  {
+    value = entity;
+  }
+
+
+  template<typename TContainer, typename TKey>
+  concept HasMapFind = requires(TContainer& c, TKey const& k) { c.find(k)->second; };
+
+  template<typename TContainer, typename TKey>
+  concept HasSubscript = requires(TContainer& c, TKey const& k) { c[k]; } && !HasMapFind<TContainer, TKey>;
+
+  template<typename TContainer, typename TKey>
+  constexpr const auto& at(TContainer const& container, TKey const& key) noexcept
+    requires(HasMapFind<TContainer, TKey>)
+  {
+    auto it = container.find(key);
+    assert(it != container.end());
+    return it->second;
+  }
+
+  template<typename TContainer, typename TKey>
+  constexpr auto& at(TContainer& container, TKey const& key) noexcept
+    requires(HasMapFind<TContainer, TKey>)
+  {
+    auto it = container.find(key);
+    assert(it != container.end());
+    return it->second;
+  }
+
+  template<typename TContainer, typename TKey>
+  constexpr const auto& at(TContainer const& container, TKey const& key) noexcept
+    requires(HasSubscript<TContainer, TKey>)
+  {
+    return container[key];
+  }
+
+  template<typename TContainer, typename TKey>
+  constexpr auto& at(TContainer& container, TKey const& key) noexcept
+    requires(HasSubscript<TContainer, TKey>)
+  {
+    return container[key];
+  }
+
+  template<typename TContainer, typename TKey>
+  constexpr const auto& at(TContainer const& container, TKey const& key) noexcept
+    requires(!HasMapFind<TContainer, TKey> && !HasSubscript<TContainer, TKey> && HasAt<TContainer, TKey>)
+  {
+    return container.at(key);
+  }
+
+  template<typename TContainer, typename TKey>
+  constexpr auto& at(TContainer& container, TKey const& key) noexcept
+    requires(!HasMapFind<TContainer, TKey> && !HasSubscript<TContainer, TKey> && HasAt<TContainer, TKey>)
+  {
+    return container.at(key);
+  }
+
+  template<typename TContainer, typename TKey, typename TValue>
+  constexpr void set(TContainer& container, TKey key, TValue&& value) noexcept
+  {
+    container[key] = std::forward<TValue>(value);
+  }
+
+  template<typename TContainer, typename TValue>
+  constexpr void insert(TContainer& container, TValue&& value)
+  {
+    if constexpr (requires { container.push_back(std::forward<TValue>(value)); })
+    {
+      container.push_back(std::forward<TValue>(value));
+    }
+    else if constexpr (requires { container.insert(std::forward<TValue>(value)); })
+    {
+      container.insert(std::forward<TValue>(value));
+    }
+    else
+    {
+      static_assert(sizeof(TContainer) == 0, "Insert: unsupported container type");
+    }
+  }
+
+  template<typename TReturn = std::size_t>
+  constexpr TReturn size(auto const& container) noexcept
+  {
+    return static_cast<TReturn>(container.size());
+  }
+
+
+  template<typename TReturn = std::size_t>
+  constexpr TReturn size(auto beginIt, auto endIt) noexcept
+  {
+    return static_cast<TReturn>(std::distance(beginIt, endIt));
+  }
+
+  struct pair_hash
+  {
+    template<typename T>
+    static constexpr void hash_combine(std::size_t& seed, T value) noexcept
+    {
+      seed ^= value + std::size_t{ 0x9e3779b9 } + (seed << std::size_t{ 6 }) + (seed >> std::size_t{ 2 });
+    }
+
+    template<typename T1, typename T2>
+    constexpr std::size_t operator()(std::pair<T1, T2> const& pair) const noexcept
+    {
+      std::size_t seed = 0;
+      hash_combine(seed, pair.first);
+      hash_combine(seed, pair.second);
+      return seed;
+    }
+  };
+
+  template<typename TContainer, typename... TElement>
+  concept HasEmplaceBack = requires(TContainer container, TElement&&... elements) { container.emplace_back(std::forward<TElement>(elements)...); };
+
+  template<HasEmplaceBack TContainer, typename... TElement>
+  constexpr void emplace(TContainer& container, TElement&&... element) noexcept
+  {
+    container.emplace_back(std::forward<TElement>(element)...);
+  }
+
+  template<typename TContainer, typename... TElement>
+  concept HasEmplace = requires(TContainer container, TElement&&... elements) { container.emplace(std::forward<TElement>(elements)...); };
+
+  template<HasEmplace TContainer, typename... TElement>
+  constexpr void emplace(TContainer& container, TElement&&... element) noexcept
+  {
+    container.emplace(std::forward<TElement>(element)...);
+  }
+
+
+  template<HasEmplaceBack TContainer, typename TKey, typename TMappedType>
+  constexpr void add(TContainer& container, TKey&& key, TMappedType&& mappedType) noexcept
+  {
+    if (static_cast<std::size_t>(key) >= container.size())
+      container.resize(static_cast<std::size_t>(key) + 1);
+    container[key] = std::forward<TMappedType>(mappedType);
+  }
+
+  template<HasEmplace TContainer, typename TKey, typename TMappedType>
+  constexpr void add(TContainer& container, TKey&& key, TMappedType&& mappedType) noexcept
+  {
+    container[std::forward<TKey>(key)] = std::forward<TMappedType>(mappedType);
+  }
+
+
+  constexpr bool contains(auto const& container, auto const& element) noexcept
+  {
+    return container.contains(element);
+  }
+
+  constexpr void clear(auto& container) noexcept
+  {
+    container.clear();
+  }
+
+  template<typename T, std::integral TIndex>
+  constexpr auto erase(std::vector<T>& container, TIndex index) noexcept
+  {
+    return container.erase(container.begin() + static_cast<std::size_t>(index));
+  }
+
+  template<typename TContainer, typename TKey>
+    requires(requires(TContainer& c, TKey const& k) { c.erase(k); })
+  constexpr auto erase(TContainer& container, TKey const& element) noexcept
+  {
+    return container.erase(element);
+  }
+
+  template<typename TContainer, typename TValue>
+    requires(!requires(TContainer& c, TValue const& v) { c.extract(v); })
+  constexpr void decrementKeys(TContainer& container, TValue const& element) noexcept
+  {
+    detail::erase(container, element);
+  }
+
+  template<typename TContainer, typename TValue>
+    requires(requires(TContainer& c, TValue const& v) { c.extract(v); })
+  constexpr void decrementKeys(TContainer& container, TValue const& element) noexcept
+  {
+    auto reverseMap = std::move(container);
+    for (auto it = reverseMap.begin(); it != reverseMap.end();)
+    {
+      auto node = reverseMap.extract(it++);
+      node.key() -= (element <= node.key());
+      container.insert(std::move(node));
+    }
+  }
+
+  // Indexable containers (std::array, std::vector, std::span)
+  template<typename Container, typename Key>
+    requires(
+      requires(Container& c, Key k) { c[k]; } && !requires(Container& c, Key k) { c.find(k); })
+  constexpr decltype(auto) get(Container& container, Key id) noexcept
+  {
+    return container[id];
+  }
+
+  template<typename Container, typename Key>
+    requires(
+      requires(const Container& c, Key k) { c[k]; } && !requires(const Container& c, Key k) { c.find(k); })
+  constexpr decltype(auto) get(const Container& container, Key id) noexcept
+  {
+    return container[id];
+  }
+
+  template<typename Container, typename Key>
+    requires requires(Container& c, Key k) { c.find(k); }
+  constexpr decltype(auto) get(Container& container, const Key& id) noexcept
+  {
+    auto it = container.find(id);
+    assert(it != container.end());
+    return *it;
+  }
+
+  template<typename Container, typename Key>
+    requires requires(const Container& c, Key k) { c.find(k); }
+  constexpr decltype(auto) get(const Container& container, const Key& id) noexcept
+  {
+    auto it = container.find(id);
+    assert(it != container.end());
+    return *it;
+  }
+
+
+  template<typename Container, typename Key>
+    requires(
+      requires(Container& c, Key k) { c[k]; } && !requires(Container& c, Key k) { c.find(k); })
+  constexpr decltype(auto) get_if(Container& container, Key id) noexcept
+  {
+    return std::size_t(id) < container.size() ? &container[id] : nullptr;
+  }
+
+  template<typename Container, typename Key>
+    requires(
+      requires(const Container& c, Key k) { c[k]; } && !requires(const Container& c, Key k) { c.find(k); })
+  constexpr decltype(auto) get_if(const Container& container, Key id) noexcept
+  {
+    return std::size_t(id) < container.size() ? &container[id] : nullptr;
+  }
+
+  template<typename Container, typename Key>
+    requires requires(Container& c, Key k) { c.find(k); }
+  constexpr decltype(auto) get_if(Container& container, const Key& id) noexcept
+  {
+    auto it = container.find(id);
+    return it != container.end() ? &it->second : nullptr;
+  }
+
+  template<typename Container, typename Key>
+    requires requires(const Container& c, Key k) { c.find(k); }
+  constexpr decltype(auto) get_if(const Container& container, const Key& id) noexcept
+  {
+    auto it = container.find(id);
+    return it != container.end() ? &it->second : nullptr;
+  }
+
+
+  template<typename T, bool DOES_ORDER_MATTER>
+  static std::pair<T, T> makePair(T a, T b) noexcept
+  {
+    if constexpr (DOES_ORDER_MATTER)
+      return a < b ? std::pair<T, T>{ a, b } : std::pair<T, T>{ b, a };
+    else
+      return std::pair<T, T>{ a, b };
+  }
+
+  template<typename TContainer>
+  void sortAndUnique(TContainer& c) noexcept
+  {
+    std::sort(c.begin(), c.end());
+    c.erase(std::unique(c.begin(), c.end()), c.end());
+  }
+
+  template<typename TContainer>
+  concept HasReserve = requires(TContainer container) { container.reserve(0); };
+
+  template<HasReserve TContainer>
+  constexpr void reserve(TContainer& c, std::size_t n) noexcept
+  {
+    c.reserve(n);
+  };
+
+  template<typename TContainer>
+  constexpr void reserve(TContainer&, std::size_t) noexcept {};
+
+  template<typename TContainer>
+  concept HasResize = requires(TContainer container) { container.resize(0); };
+
+  template<HasResize TContainer>
+  constexpr void resize(TContainer& c, std::size_t n) noexcept
+  {
+    c.resize(n);
+  };
+
+  template<typename TContainer>
+  constexpr void resize(TContainer&, std::size_t) noexcept {};
+
+  template<uint8_t e, typename TOut = std::size_t>
+  consteval TOut pow2_ce()
+  {
+    constexpr auto bitSize = sizeof(TOut) * CHAR_BIT;
+    static_assert(e >= 0 && e < bitSize);
+    return TOut{ 1 } << e;
+  }
+
+  template<typename TIn, typename TOut = std::size_t>
+  constexpr TOut pow2(TIn e) noexcept
+  {
+    if constexpr (std::is_signed_v<TIn>)
+      assert(e >= 0);
+    assert(static_cast<std::size_t>(e) < (sizeof(TOut) * CHAR_BIT));
+    return TOut{ 1 } << e;
+  }
+
+  constexpr void inplaceMerge(auto const& comparator, auto& entityIDs, std::size_t middleIndex) noexcept
+  {
+    auto const beginIt = entityIDs.begin();
+    auto const middleIt = beginIt + middleIndex;
+    auto const endIt = entityIDs.end();
+    std::sort(middleIt, endIt, comparator);
+    std::inplace_merge(beginIt, middleIt, endIt, comparator);
+  }
+
+  template<dim_t DIMENSION_NO, depth_t MAX_THEORETICAL_DEPTH_ID>
+  static constexpr std::size_t EstimateNodeNumber(std::size_t elementNo, depth_t maxDepthID, std::size_t maxElementNo) noexcept
+  {
+    assert(maxElementNo > 0);
+    assert(maxDepthID > 0);
+
+    if (elementNo < 10)
+      return 10;
+
+    auto constexpr rMult = 1.5;
+    constexpr depth_t bitSize = sizeof(std::size_t) * CHAR_BIT;
+    if ((maxDepthID + 1) * DIMENSION_NO < bitSize)
+    {
+      auto const nMaxChild = detail::pow2(maxDepthID * DIMENSION_NO);
+      auto const nElementInNode = elementNo / nMaxChild;
+      if (nElementInNode > maxElementNo / 2)
+        return nMaxChild;
+    }
+
+    auto const nElementInNodeAvg = static_cast<double>(elementNo) / static_cast<double>(maxElementNo);
+    if (nElementInNodeAvg <= 1.0)
+      return 10;
+
+    auto const logVal = std::ceil((std::log2(nElementInNodeAvg) + 1.0) / static_cast<double>(DIMENSION_NO));
+    auto const nDepthEstimated = std::min(maxDepthID, static_cast<depth_t>(std::max(0.0, logVal)));
+    if (nDepthEstimated * DIMENSION_NO < bitSize)
+      return static_cast<std::size_t>(1.05 * detail::pow2(nDepthEstimated * std::min<depth_t>(6, DIMENSION_NO)));
+
+    return static_cast<std::size_t>(rMult * nElementInNodeAvg);
+  }
+
+  template<dim_t DIMENSION_NO, depth_t MAX_THEORETICAL_DEPTH_ID>
+  static depth_t EstimateMaxDepth(std::size_t elementNo, std::size_t maxElementNo) noexcept
+  {
+    if (elementNo <= maxElementNo)
+      return 2;
+
+    auto const nLeaf = elementNo / maxElementNo;
+    // nLeaf = (2^nDepth)^DIMENSION_NO
+    return std::clamp(static_cast<depth_t>(std::log2(nLeaf) / static_cast<double>(DIMENSION_NO)), depth_t(2), MAX_THEORETICAL_DEPTH_ID);
+  }
+
+} // namespace OrthoTree::detail
+
+
+#ifdef _MSC_VER
+#pragma warning(pop)
+#endif
+
+#ifdef __clang__
+#pragma clang diagnostic pop
+#endif
+
+#ifdef __GNUC__
+#pragma GCC diagnostic pop
+#endif
+
+
+namespace OrthoTree::Partitioning
+{
+  template<uint32_t kChunkBitSize>
+  class flagset
+  {
+  private:
+    using BucketIndexType = uint64_t;
+    static constexpr std::size_t kBucketIndexBitSize = sizeof(BucketIndexType) * 8;
+    static constexpr std::size_t kChunkNum = (kChunkBitSize + kBucketIndexBitSize - 1) / kBucketIndexBitSize;
+    using Container = std::array<BucketIndexType, kChunkNum>;
+
+    static_assert(kChunkBitSize > 0);
+
+  public:
+    class Iterator
+    {
+    public:
+      constexpr Iterator(BucketIndexType const* chunks, uint32_t currentChunkIndex, BucketIndexType currentChunkState) noexcept
+      : m_chunks(chunks)
+      , m_currentChunkIndex(currentChunkIndex)
+      , m_currentChunkState(currentChunkState)
+      {
+        AdvanceToValid();
+      }
+
+      constexpr uint32_t operator*() const noexcept
+      {
+        return m_currentChunkIndex * kBucketIndexBitSize + static_cast<uint32_t>(std::countr_zero(m_currentChunkState));
+      }
+
+      constexpr Iterator& operator++() noexcept
+      {
+        m_currentChunkState &= m_currentChunkState - 1; // clear lowest bit
+        AdvanceToValid();
+        return *this;
+      }
+
+      constexpr bool operator==(std::default_sentinel_t) const noexcept { return m_currentChunkIndex >= kChunkNum; }
+
+    private:
+      constexpr void AdvanceToValid() noexcept
+      {
+        while (!m_currentChunkState && ++m_currentChunkIndex < kChunkNum)
+          m_currentChunkState = m_chunks[m_currentChunkIndex];
+      }
+
+      BucketIndexType const* m_chunks;
+      uint32_t m_currentChunkIndex;
+      BucketIndexType m_currentChunkState;
+    };
+
+    constexpr flagset() = default;
+
+    constexpr Iterator begin() const noexcept { return Iterator(m_chunks.data(), 0, m_chunks[0]); }
+
+    constexpr std::default_sentinel_t end() const noexcept { return {}; }
+
+    constexpr void set(uint32_t bucketID) noexcept
+    {
+      auto const indexID = bucketID / kBucketIndexBitSize;
+      auto const indexBit = bucketID - indexID * kBucketIndexBitSize;
+      m_chunks[indexID] |= BucketIndexType(1) << indexBit;
+    }
+
+    constexpr std::size_t size() const noexcept
+    {
+      std::size_t bucketNum = 0;
+      for (const auto bucketIndexChunk : m_chunks)
+        bucketNum += std::popcount(bucketIndexChunk);
+
+      return bucketNum;
+    }
+
+    constexpr void for_each(auto&& fn) const noexcept
+    {
+      for (std::size_t bucketIndexID = 0; bucketIndexID < kChunkNum; ++bucketIndexID)
+      {
+        auto bucketIndexChunk = m_chunks[bucketIndexID];
+        while (bucketIndexChunk)
+        {
+          auto const bucketID = bucketIndexID * kBucketIndexBitSize + std::countr_zero(bucketIndexChunk);
+          bucketIndexChunk &= bucketIndexChunk - 1;
+          fn(bucketID);
+        }
+      }
+    }
+
+  private:
+    Container m_chunks = {};
+  };
+
+
+  constexpr auto Quicksort3WayPartitionImpl(auto beginIt, auto endIt, auto const& accessor) noexcept
+  {
+    assert(detail::size(beginIt, endIt) > 1);
+
+    auto lastIt = std::prev(endIt);
+    auto midIt = beginIt + (lastIt - beginIt) / 2;
+    if (accessor(*midIt) < accessor(*beginIt))
+      std::iter_swap(midIt, beginIt);
+    if (accessor(*lastIt) < accessor(*beginIt))
+      std::iter_swap(lastIt, beginIt);
+    if (accessor(*midIt) < accessor(*lastIt))
+      std::iter_swap(midIt, lastIt);
+    auto const v = accessor(*lastIt);
+
+    auto i = beginIt;
+    auto j = lastIt;
+
+    // equal elements cursors
+    auto p = beginIt; // elements equal to pivot from left
+    auto q = lastIt;  // elements equal to pivot from right
+
+    for (;;)
+    {
+      while (accessor(*i) < v)
+        ++i;
+
+      while (v < accessor(*(--j)))
+        if (j == beginIt)
+          break;
+
+      if (i >= j)
+        break;
+
+      std::iter_swap(i, j);
+
+      if (accessor(*i) == v)
+      {
+        std::iter_swap(p, i);
+        ++p;
+      }
+
+      if (accessor(*j) == v)
+      {
+        --q;
+        std::iter_swap(j, q);
+      }
+
+      ++i;
+    }
+
+    // Moving equal elements to center
+    std::iter_swap(i, lastIt);
+
+    auto left_ptr = i;
+    for (auto k = beginIt; k < p; ++k)
+    {
+      if (left_ptr != beginIt)
+      {
+        --left_ptr;
+        std::iter_swap(k, left_ptr);
+      }
+    }
+
+    auto right_ptr = i;
+    for (auto k = std::prev(lastIt); k >= q; --k)
+    {
+      ++right_ptr;
+      std::iter_swap(k, right_ptr);
+    }
+
+    return std::pair{ left_ptr, std::next(right_ptr) };
+  }
+
+  // Bentley-McIlroy 3-way quicksort-based partitioning
+  void Quicksort3WayPartition(auto beginIt, auto endIt, auto const& accessor, std::size_t maxClusterSize, auto& partitionEnds) noexcept
+  {
+    auto const elementNum = detail::size(beginIt, endIt);
+    if (elementNum <= maxClusterSize)
+    {
+      partitionEnds.push_back(endIt);
+      return;
+    }
+
+    auto const [midBeginIt, midEndIt] = Quicksort3WayPartitionImpl(beginIt, endIt, accessor);
+    if (beginIt != midBeginIt)
+      Quicksort3WayPartition(beginIt, midBeginIt, accessor, maxClusterSize, partitionEnds);
+    partitionEnds.push_back(midEndIt);
+    if (midEndIt != endIt)
+      Quicksort3WayPartition(midEndIt, endIt, accessor, maxClusterSize, partitionEnds);
+  }
+
+  constexpr auto partition(auto first, auto last, auto&& p, auto&& spectate) noexcept
+  {
+    while (true)
+    {
+      while (first != last && p(*first))
+      {
+        spectate(*first);
+        ++first;
+      }
+
+      if (first == last)
+        return first;
+
+      while (true)
+      {
+        if (first == --last)
+          return first;
+
+        if (p(*last))
+          break;
+      }
+
+      spectate(*last);
+      std::iter_swap(first, last);
+      ++first;
+    }
+  }
+
+
+  constexpr auto partition(auto first, auto last, auto&& p, auto&& spectateTrue, auto&& spectateFalse) noexcept
+  {
+    while (true)
+    {
+      while (first != last && p(*first))
+      {
+        spectateTrue(*first);
+        ++first;
+      }
+
+      if (first == last)
+        return first;
+
+      while (true)
+      {
+        if (first == --last)
+        {
+          spectateFalse(*first);
+          return first;
+        }
+
+        if (p(*last))
+          break;
+
+        spectateFalse(*last);
+      }
+
+      spectateTrue(*last);
+      spectateFalse(*first);
+      std::iter_swap(first, last);
+      ++first;
+    }
+  }
+} // namespace OrthoTree::Partitioning
+
+
+namespace OrthoTree::detail
+{
+  // Generates a contiguous sequence of integral values:
+  // [beginValue, beginValue + length)
+  template<typename TValue>
+  class SequenceView
+  {
+  public:
+    using ValueType = TValue;
+    using SizeType = std::size_t;
+
+    class Iterator
+    {
+    public:
+      using iterator_category = std::random_access_iterator_tag;
+      using value_type = ValueType;
+      using difference_type = std::ptrdiff_t;
+      using pointer = void;
+      using reference = ValueType;
+
+      constexpr Iterator() = default;
+      constexpr explicit Iterator(ValueType value)
+      : m_value(value)
+      {}
+
+      constexpr ValueType operator*() const noexcept { return m_value; }
+
+      constexpr Iterator& operator++() noexcept
+      {
+        ++m_value;
+        return *this;
+      }
+
+      constexpr Iterator operator++(int) noexcept
+      {
+        Iterator tmp(*this);
+        ++(*this);
+        return tmp;
+      }
+
+      constexpr Iterator& operator--() noexcept
+      {
+        --m_value;
+        return *this;
+      }
+
+      constexpr Iterator operator--(int) noexcept
+      {
+        Iterator tmp(*this);
+        --(*this);
+        return tmp;
+      }
+
+      constexpr Iterator& operator+=(difference_type n) noexcept
+      {
+        m_value += static_cast<ValueType>(n);
+        return *this;
+      }
+
+      constexpr Iterator& operator-=(difference_type n) noexcept
+      {
+        m_value -= static_cast<ValueType>(n);
+        return *this;
+      }
+
+      constexpr Iterator operator+(difference_type n) const noexcept { return Iterator(m_value + static_cast<ValueType>(n)); }
+      friend constexpr Iterator operator+(difference_type n, Iterator it) noexcept { return it + n; }
+
+      constexpr Iterator operator-(difference_type n) const noexcept { return Iterator(m_value - static_cast<ValueType>(n)); }
+
+      constexpr difference_type operator-(Iterator const& other) const noexcept { return static_cast<difference_type>(m_value - other.m_value); }
+
+      constexpr ValueType operator[](difference_type n) const noexcept { return m_value + static_cast<ValueType>(n); }
+
+      constexpr bool operator==(Iterator const& other) const noexcept { return m_value == other.m_value; }
+      constexpr bool operator!=(Iterator const& other) const noexcept { return m_value != other.m_value; }
+      constexpr bool operator<(Iterator const& other) const noexcept { return m_value < other.m_value; }
+      constexpr bool operator>(Iterator const& other) const noexcept { return m_value > other.m_value; }
+      constexpr bool operator<=(Iterator const& other) const noexcept { return m_value <= other.m_value; }
+      constexpr bool operator>=(Iterator const& other) const noexcept { return m_value >= other.m_value; }
+
+    private:
+      ValueType m_value = {};
+    };
+
+    constexpr SequenceView(ValueType beginValue, ValueType endValue) noexcept
+    : m_beginValue(beginValue)
+    , m_endValue(endValue)
+    {}
+
+    constexpr Iterator begin() const noexcept { return Iterator(m_beginValue); }
+    constexpr Iterator end() const noexcept { return Iterator(m_endValue); }
+    constexpr SizeType size() const noexcept { return m_endValue - m_beginValue; }
+    constexpr bool empty() const noexcept { return size() == 0; }
+
+  private:
+    ValueType m_beginValue = {};
+    ValueType m_endValue = {};
+  };
+} // namespace OrthoTree::detail
+
+
+namespace OrthoTree::detail
+{
+  template<typename It1, typename It2>
+  class proxy_reference
+  {
+  private:
+    using T1 = typename std::iterator_traits<It1>::value_type;
+    using T2 = typename std::iterator_traits<It2>::value_type;
+    using R1 = typename std::iterator_traits<It1>::reference;
+    using R2 = typename std::iterator_traits<It2>::reference;
+    using value_type = std::pair<T1, T2>;
+    using reference = std::pair<R1, R2>;
+
+  private:
+    constexpr proxy_reference() = default;
+
+  public:
+    constexpr proxy_reference(It1 it1, It2 it2) noexcept
+    : m_it1(it1)
+    , m_it2(it2)
+    {}
+
+    constexpr proxy_reference(const proxy_reference&) noexcept = default;
+    constexpr proxy_reference(proxy_reference&&) noexcept = default;
+
+    constexpr proxy_reference& operator=(const proxy_reference& right) noexcept
+    {
+      *m_it1 = *right.m_it1;
+      *m_it2 = *right.m_it2;
+      return *this;
+    }
+
+    constexpr proxy_reference& operator=(proxy_reference&& right) noexcept
+    {
+      *m_it1 = std::move(*right.m_it1);
+      *m_it2 = std::move(*right.m_it2);
+      return *this;
+    }
+
+    constexpr proxy_reference& operator=(const value_type& val) noexcept
+    {
+      *m_it1 = val.first;
+      *m_it2 = val.second;
+      return *this;
+    }
+
+    constexpr proxy_reference& operator=(value_type&& val) noexcept
+    {
+      *m_it1 = std::move(val.first);
+      *m_it2 = std::move(val.second);
+      return *this;
+    }
+
+    constexpr proxy_reference const& operator=(const proxy_reference& right) const noexcept
+    {
+      *m_it1 = *right.m_it1;
+      *m_it2 = *right.m_it2;
+      return *this;
+    }
+
+    constexpr proxy_reference const& operator=(proxy_reference&& right) const noexcept
+    {
+      *m_it1 = std::move(*right.m_it1);
+      *m_it2 = std::move(*right.m_it2);
+      return *this;
+    }
+
+    constexpr proxy_reference const& operator=(const value_type& val) const noexcept
+    {
+      *m_it1 = val.first;
+      *m_it2 = val.second;
+      return *this;
+    }
+
+    constexpr proxy_reference const& operator=(value_type&& val) const noexcept
+    {
+      *m_it1 = std::move(val.first);
+      *m_it2 = std::move(val.second);
+      return *this;
+    }
+
+    constexpr operator value_type() const& noexcept { return { *m_it1, *m_it2 }; }
+    constexpr operator value_type() && noexcept { return { std::move(*m_it1), std::move(*m_it2) }; }
+
+    constexpr R1 const GetFirst() const noexcept { return *m_it1; }
+    constexpr R1 GetFirst() noexcept { return *m_it1; }
+    constexpr R2 const GetSecond() const noexcept { return *m_it2; }
+    constexpr R2 GetSecond() noexcept { return *m_it2; }
+
+    friend constexpr void swap(proxy_reference left, proxy_reference right) noexcept
+    {
+      auto val1 = std::move(*left.m_it1);
+      *left.m_it1 = std::move(*right.m_it1);
+      *right.m_it1 = std::move(val1);
+
+      auto val2 = std::move(*left.m_it2);
+      *left.m_it2 = std::move(*right.m_it2);
+      *right.m_it2 = std::move(val2);
+    }
+
+    // Tuple protocol for std::get compatibility
+    template<std::size_t I>
+    friend constexpr auto get(proxy_reference const& p) noexcept -> std::conditional_t<I == 0, R1, R2>
+    {
+      if constexpr (I == 0)
+        return p.GetFirst();
+      else
+        return p.GetSecond();
+    }
+    template<std::size_t I>
+    friend constexpr auto get(proxy_reference& p) noexcept -> std::conditional_t<I == 0, R1, R2>
+    {
+      if constexpr (I == 0)
+        return p.GetFirst();
+      else
+        return p.GetSecond();
+    }
+    template<std::size_t I>
+    friend constexpr auto get(proxy_reference&& p) noexcept -> std::conditional_t<I == 0, R1, R2>
+    {
+      if constexpr (I == 0)
+        return p.GetFirst();
+      else
+        return p.GetSecond();
+    }
+
+  private:
+    It1 m_it1;
+    It2 m_it2;
+  };
+
+  template<typename It1, typename It2>
+  class zip_iterator
+  {
+  public:
+    using iterator_concept = std::random_access_iterator_tag;
+    using iterator_category = std::random_access_iterator_tag;
+
+    using difference_type = std::common_type_t<typename std::iterator_traits<It1>::difference_type, typename std::iterator_traits<It2>::difference_type>;
+    using pointer = void;
+
+    using reference = proxy_reference<It1, It2>;
+    using value_type = std::pair<typename std::iterator_traits<It1>::value_type, typename std::iterator_traits<It2>::value_type>;
+
+    constexpr zip_iterator() noexcept = default;
+    constexpr zip_iterator(It1 it1, It2 it2) noexcept
+    : it1_(it1)
+    , it2_(it2)
+    {}
+
+    // constexpr reference operator*() noexcept { return reference(it1_, it2_); }
+    constexpr auto operator*() const noexcept { return proxy_reference<It1, It2>{ it1_, it2_ }; }
+    // constexpr reference operator*() const noexcept { return reference(it1_, it2_); }
+    constexpr It1 GetFirst() const noexcept { return it1_; }
+    constexpr It2 GetSecond() const noexcept { return it2_; }
+
+    constexpr zip_iterator& operator++() noexcept
+    {
+      ++it1_;
+      ++it2_;
+      return *this;
+    }
+
+    constexpr zip_iterator operator++(int) noexcept
+    {
+      auto tmp = *this;
+      ++(*this);
+      return tmp;
+    }
+
+    constexpr zip_iterator& operator--() noexcept
+    {
+      --it1_;
+      --it2_;
+      return *this;
+    }
+    constexpr zip_iterator operator--(int) noexcept
+    {
+      auto tmp = *this;
+      --(*this);
+      return tmp;
+    }
+
+    constexpr zip_iterator& operator+=(difference_type n) noexcept
+    {
+      it1_ += n;
+      it2_ += n;
+      return *this;
+    }
+    constexpr zip_iterator& operator-=(difference_type n) noexcept
+    {
+      it1_ -= n;
+      it2_ -= n;
+      return *this;
+    }
+
+    constexpr zip_iterator operator+(difference_type n) const noexcept { return zip_iterator(it1_ + n, it2_ + n); }
+    constexpr zip_iterator operator-(difference_type n) const noexcept { return zip_iterator(it1_ - n, it2_ - n); }
+    constexpr difference_type operator-(const zip_iterator& other) const noexcept { return it1_ - other.it1_; }
+    friend constexpr zip_iterator operator+(difference_type n, zip_iterator it) noexcept { return it + n; }
+
+    constexpr reference operator[](difference_type n) noexcept { return *(*this + n); }
+    constexpr reference operator[](difference_type n) const noexcept { return *(*this + n); }
+
+    constexpr bool operator==(const zip_iterator& other) const noexcept { return it1_ == other.it1_; }
+    constexpr bool operator!=(const zip_iterator& other) const noexcept { return !(*this == other); }
+    constexpr bool operator<(const zip_iterator& other) const noexcept { return it1_ < other.it1_; }
+    constexpr bool operator>(const zip_iterator& other) const noexcept { return it1_ > other.it1_; }
+    constexpr bool operator<=(const zip_iterator& other) const noexcept { return it1_ <= other.it1_; }
+    constexpr bool operator>=(const zip_iterator& other) const noexcept { return it1_ >= other.it1_; }
+    // Required for std::iter_swap to work correctly with proxy_reference Without this, algorithms using move-based swap corrupt data because
+    // proxy_reference is a reference type (points to data) not a value type.
+    friend constexpr void iter_swap(zip_iterator const& left, zip_iterator const& right) noexcept
+    {
+      using std::swap;
+      swap(*left.it1_, *right.it1_);
+      swap(*left.it2_, *right.it2_);
+    }
+    // Required for algorithms that use iter_move (C++20 ranges)
+    friend constexpr auto iter_move(zip_iterator const& it) noexcept
+    {
+      using T1 = typename std::iterator_traits<It1>::value_type;
+      using T2 = typename std::iterator_traits<It2>::value_type;
+      return std::pair<T1, T2>{ std::move(*it.it1_), std::move(*it.it2_) };
+    }
+
+  private:
+    It1 it1_;
+    It2 it2_;
+  };
+
+
+  template<typename T1, typename T2>
+  class zip_view : public std::ranges::view_interface<zip_view<T1, T2>>
+  {
+  public:
+    using It1 = typename T1::iterator;
+    using It2 = typename T2::iterator;
+
+    using iterator = zip_iterator<It1, It2>;
+    using const_iterator = iterator;
+
+    constexpr zip_view(T1& data1, T2& data2) noexcept
+      requires(std::ranges::contiguous_range<T1> && std::ranges::contiguous_range<T2>)
+    : m_data1(&data1)
+    , m_data2(&data2)
+    {
+      assert(m_data1->size() == m_data2->size());
+      assert(static_cast<void const*>(m_data1->data()) != static_cast<void const*>(m_data2->data()));
+
+      // overlap is not allowed
+      assert(
+        std::less_equal<void const*>{}(m_data1->data() + m_data1->size(), m_data2->data()) ||
+        std::less_equal<void const*>{}(m_data2->data() + m_data2->size(), m_data1->data()));
+    }
+
+    constexpr zip_view(const zip_view& other) noexcept
+    : m_data1(other.m_data1)
+    , m_data2(other.m_data2)
+    {
+      assert(m_data1->size() == m_data2->size());
+    }
+
+    constexpr zip_view(zip_view&& other) noexcept
+    : m_data1(other.m_data1)
+    , m_data2(other.m_data2)
+    {
+      assert(m_data1->size() == m_data2->size());
+    }
+
+    constexpr zip_view& operator=(const zip_view& other) noexcept
+    {
+      if (this != &other)
+      {
+        m_data1 = other.m_data1;
+        m_data2 = other.m_data2;
+        assert(m_data1->size() == m_data2->size());
+      }
+      return *this;
+    }
+
+    constexpr zip_view& operator=(zip_view&& other) noexcept
+    {
+      if (this != &other)
+      {
+        m_data1 = other.m_data1;
+        m_data2 = other.m_data2;
+        assert(m_data1->size() == m_data2->size());
+      }
+      return *this;
+    }
+
+    constexpr iterator begin() noexcept { return iterator(m_data1->begin(), m_data2->begin()); }
+    constexpr const_iterator begin() const noexcept { return const_iterator(m_data1->begin(), m_data2->begin()); }
+
+    constexpr iterator end() noexcept { return iterator(m_data1->end(), m_data2->end()); }
+    constexpr const_iterator end() const noexcept { return const_iterator(m_data1->end(), m_data2->end()); }
+
+    constexpr std::size_t size() const noexcept { return m_data1->size(); }
+
+  private:
+    T1* m_data1;
+    T2* m_data2;
+  };
+
+  static_assert(std::ranges::random_access_range<zip_view<std::vector<int>, std::vector<int>>>);
+  static_assert(std::ranges::sized_range<zip_view<std::vector<int>, std::vector<int>>>);
+
 } // namespace OrthoTree::detail
 
 
@@ -636,15 +2850,1426 @@ namespace OrthoTree
   template<class TAdapter, dim_t DIMENSION_NO, typename TVector, typename TBox, typename TRay, typename TPlane, typename TScalar, typename TFloatScalar>
   concept GeometryAdapterConcept = requires {
     requires BaseGeometryAdapterConcept<TAdapter, DIMENSION_NO, TVector, TBox, TRay, TPlane, TScalar, TFloatScalar>;
-  } && requires(TBox const& box, TVector const& point, TFloatScalar tolerance) {
+  } && requires(TBox const& box, TVector const& point, TVector const& p2, TFloatScalar tolerance) {
+    { TAdapter::ArePointsEqual(point, p2, tolerance) } -> std::convertible_to<bool>;
     { TAdapter::DoesBoxContainPoint(box, point, tolerance) } -> std::convertible_to<bool>;
   } && requires(TBox const& e1, TBox const& e2, bool e1_must_contain_e2, bool fOverlapPtTouchAllowed, TFloatScalar tolerance) {
+    { TAdapter::AreBoxesEqual(e1, e2, tolerance) } -> std::convertible_to<bool>;
     { TAdapter::AreBoxesOverlapped(e1, e2, e1_must_contain_e2, fOverlapPtTouchAllowed, tolerance) } -> std::convertible_to<bool>;
   } && requires(TBox const& e1, TBox const& e2, TFloatScalar tolerance) {
     { TAdapter::AreBoxesOverlappedStrict(e1, e2, tolerance) } -> std::convertible_to<bool>;
-  } && requires(TVector const& box, TScalar distanceOfOrigo, TVector const& planeNormal, TFloatScalar tolerance) {
-    { TAdapter::GetPointPlaneRelation(box, distanceOfOrigo, planeNormal, tolerance) } -> std::convertible_to<PlaneRelation>;
+  } && requires(TVector const& point, TScalar distanceOfOrigo, TVector const& planeNormal, TFloatScalar tolerance) {
+    { TAdapter::GetPointPlaneRelation(point, distanceOfOrigo, planeNormal, tolerance) } -> std::convertible_to<PlaneRelation>;
+    { TAdapter::IsNormalizedVector(planeNormal) } -> std::convertible_to<bool>;
+  } && requires(TVector const& p1, TVector const& p2, TBox const& box, TFloatScalar tolerance) {
+    { TAdapter::Distance(p1, p2) } -> std::convertible_to<TFloatScalar>;
+    { TAdapter::MinMaxDistance(p1, box, tolerance) };
   };
+} // namespace OrthoTree
+
+namespace OrthoTree
+{
+  // Adapters
+
+  // Provides basic accessor and mutator methods for generic geometric types (points, boxes, rays, planes).
+  template<dim_t DIMENSION_NO_, typename TVector, typename TBox, typename TRay, typename TPlane, typename TScalar = double, typename TFloatScalar = double>
+  struct GeneralBaseGeometryAdapter
+  {
+    using Scalar = TScalar;
+    using FloatScalar = TFloatScalar;
+    using Vector = TVector;
+    using Box = TBox;
+    using Ray = TRay;
+    using Plane = TPlane;
+
+    static constexpr dim_t DIMENSION_NO = DIMENSION_NO_;
+    static constexpr FloatScalar BASE_TOLERANCE = std::numeric_limits<FloatScalar>::epsilon() * FloatScalar(100);
+    static constexpr bool HAS_TRIVIAL_RAW_VECTOR = std::is_trivially_default_constructible_v<Vector> && sizeof(Vector) == sizeof(Scalar) * DIMENSION_NO;
+    static constexpr bool HAS_TRIVIAL_RAW_BOX = std::is_trivially_default_constructible_v<Box> && sizeof(Box) == sizeof(Scalar) * DIMENSION_NO * 2;
+
+    static constexpr Vector MakePoint() noexcept { return {}; };
+    static constexpr Scalar GetPointC(Vector const& point, dim_t dimensionID) noexcept { return point[dimensionID]; }
+    static constexpr void SetPointC(Vector& point, dim_t dimensionID, TScalar value) noexcept { point[dimensionID] = value; }
+
+    static constexpr Box MakeBox() noexcept { return {}; };
+    ORTHOTREE_FORCEINLINE static constexpr Box MakeBox(Vector const& minPoint, Vector const& maxPoint) noexcept
+      requires requires { Box{ minPoint, maxPoint }; }
+    {
+      return Box{ minPoint, maxPoint };
+    }
+    ORTHOTREE_FORCEINLINE static constexpr Box MakeBoxInverted() noexcept
+    {
+      Box ext{};
+      constexpr auto maxVal = std::numeric_limits<Scalar>::max();
+      constexpr auto minVal = std::numeric_limits<Scalar>::lowest();
+      detail::static_for<DIMENSION_NO>([&](dim_t dimensionID) noexcept {
+        ext.Min[dimensionID] = maxVal;
+        ext.Max[dimensionID] = minVal;
+      });
+      return ext;
+    }
+    static constexpr Vector const& GetBoxMinPoint(Box const& box) noexcept { return box.Min; }
+    static constexpr Scalar GetBoxMinC(Box const& box, dim_t dimensionID) noexcept { return box.Min[dimensionID]; }
+    static constexpr Scalar GetBoxMaxC(Box const& box, dim_t dimensionID) noexcept { return box.Max[dimensionID]; }
+    static constexpr void SetBoxMinC(Box& box, dim_t dimensionID, TScalar value) noexcept { box.Min[dimensionID] = value; }
+    static constexpr void SetBoxMaxC(Box& box, dim_t dimensionID, TScalar value) noexcept { box.Max[dimensionID] = value; }
+
+    static constexpr Vector const& GetRayDirection(Ray const& ray) noexcept { return ray.Direction; }
+    static constexpr Vector const& GetRayOrigin(Ray const& ray) noexcept { return ray.Origin; }
+
+    static constexpr Vector const& GetPlaneNormal(Plane const& plane) noexcept { return plane.Normal; }
+    static constexpr Scalar GetPlaneOrigoDistance(Plane const& plane) noexcept { return plane.OrigoDistance; }
+  };
+
+  // Provides general vector/box/ray/plane operations based on a basic adapter interface.
+  // Pass the derived adapter type as TDerived (CRTP) to let inherited operations dispatch to derived overrides (e.g., BLAS/SIMD optimizations).
+  template<typename TBaseGeometryAdapter, typename TDerived = void>
+  struct GeneralGeometryAdapter : TBaseGeometryAdapter
+  {
+    using Base = TBaseGeometryAdapter;
+    using Self = std::conditional_t<std::is_void_v<TDerived>, GeneralGeometryAdapter, TDerived>;
+
+    using Scalar = Base::Scalar;
+    using FloatScalar = Base::FloatScalar;
+    using Vector = Base::Vector;
+    using Box = Base::Box;
+    using Ray = Base::Ray;
+    using Plane = Base::Plane;
+
+    static constexpr dim_t DIMENSION_NO = Base::DIMENSION_NO;
+
+    static_assert(BaseGeometryAdapterConcept<Base, DIMENSION_NO, Vector, Box, Ray, Plane, Scalar, FloatScalar>);
+
+  private:
+    static constexpr bool HasTrivialRawVectorV = []() consteval {
+      if constexpr (requires { Base::HAS_TRIVIAL_RAW_VECTOR; })
+        return Base::HAS_TRIVIAL_RAW_VECTOR && std::is_trivially_default_constructible_v<Vector>;
+      else
+        return false;
+    }();
+
+    static constexpr bool HasTrivialRawBoxV = []() consteval {
+      if constexpr (requires { Base::HAS_TRIVIAL_RAW_BOX; })
+        return Base::HAS_TRIVIAL_RAW_BOX && std::is_trivially_default_constructible_v<Box>;
+      else
+        return false;
+    }();
+
+    template<typename TFill>
+    static constexpr Vector BuildPoint(TFill&& fill) noexcept
+    {
+      if constexpr (HasTrivialRawVectorV)
+      {
+        if (!std::is_constant_evaluated())
+        {
+          Vector point;
+          fill(point);
+          return point;
+        }
+      }
+      auto point = MakePoint();
+      fill(point);
+      return point;
+    }
+
+    template<typename TFill>
+    static constexpr Box BuildBox(TFill&& fill) noexcept
+    {
+      if constexpr (HasTrivialRawBoxV)
+      {
+        if (!std::is_constant_evaluated())
+        {
+          Box box;
+          fill(box);
+          return box;
+        }
+      }
+      auto box = MakeBox();
+      fill(box);
+      return box;
+    }
+
+  public:
+    static constexpr Vector MakePoint() noexcept
+    {
+      if constexpr (requires { Base::MakePoint(); })
+        return Base::MakePoint();
+      else
+        return Vector{};
+    }
+
+    static constexpr Box MakeBox() noexcept
+    {
+      if constexpr (requires { Base::MakeBox(); })
+        return Base::MakeBox();
+      else
+        return Box{};
+    }
+
+    ORTHOTREE_FORCEINLINE static constexpr Box MakeBox(Vector const& minPoint, Vector const& maxPoint) noexcept
+    {
+      if constexpr (requires { Base::MakeBox(minPoint, maxPoint); })
+      {
+        return Base::MakeBox(minPoint, maxPoint);
+      }
+      else
+      {
+        return BuildBox([&](Box& box) noexcept {
+          detail::static_for<DIMENSION_NO>([&](dim_t dimensionID) noexcept {
+            Base::SetBoxMinC(box, dimensionID, Base::GetPointC(minPoint, dimensionID));
+            Base::SetBoxMaxC(box, dimensionID, Base::GetPointC(maxPoint, dimensionID));
+          });
+        });
+      }
+    }
+
+    static constexpr Vector MakePointFilled(Scalar value) noexcept
+    {
+      return BuildPoint([&](Vector& point) noexcept {
+        detail::static_for<DIMENSION_NO>([&](dim_t dimensionID) noexcept { Base::SetPointC(point, dimensionID, value); });
+      });
+    }
+
+    static constexpr bool AreBoxesEqualExact(Box const& a, Box const& b) noexcept
+    {
+      for (dim_t dimensionID = 0; dimensionID < DIMENSION_NO; ++dimensionID)
+      {
+        if (Base::GetBoxMinC(a, dimensionID) != Base::GetBoxMinC(b, dimensionID) || Base::GetBoxMaxC(a, dimensionID) != Base::GetBoxMaxC(b, dimensionID))
+          return false;
+      }
+      return true;
+    }
+
+    static constexpr bool AreBoxesEqual(Box const& boxL, Box const& boxR, FloatScalar tolerance) noexcept
+    {
+      for (dim_t dimensionID = 0; dimensionID < DIMENSION_NO; ++dimensionID)
+      {
+        if (
+          !(std::abs(static_cast<FloatScalar>(Base::GetBoxMinC(boxL, dimensionID)) - static_cast<FloatScalar>(Base::GetBoxMinC(boxR, dimensionID))) <=
+            tolerance) ||
+          !(std::abs(static_cast<FloatScalar>(Base::GetBoxMaxC(boxL, dimensionID)) - static_cast<FloatScalar>(Base::GetBoxMaxC(boxR, dimensionID))) <=
+            tolerance))
+          return false;
+      }
+      return true;
+    }
+
+    ORTHOTREE_FORCEINLINE static constexpr Vector Add(Vector const& ptL, Vector const& ptR) noexcept
+    {
+      return BuildPoint([&](Vector& point) noexcept {
+        detail::static_for<DIMENSION_NO>([&](dim_t dimensionID) noexcept {
+          Base::SetPointC(point, dimensionID, Base::GetPointC(ptL, dimensionID) + Base::GetPointC(ptR, dimensionID));
+        });
+      });
+    }
+
+    ORTHOTREE_FORCEINLINE static constexpr Vector Subtract(Vector const& ptL, Vector const& ptR) noexcept
+    {
+      return BuildPoint([&](Vector& point) noexcept {
+        detail::static_for<DIMENSION_NO>([&](dim_t dimensionID) noexcept {
+          Base::SetPointC(point, dimensionID, Base::GetPointC(ptL, dimensionID) - Base::GetPointC(ptR, dimensionID));
+        });
+      });
+    }
+
+    ORTHOTREE_FORCEINLINE static constexpr Vector Multiply(Vector const& v, FloatScalar scalar) noexcept
+    {
+      return BuildPoint([&](Vector& result) noexcept {
+        detail::static_for<DIMENSION_NO>([&](dim_t dimensionID) noexcept {
+          Base::SetPointC(result, dimensionID, static_cast<Scalar>(static_cast<FloatScalar>(Base::GetPointC(v, dimensionID)) * scalar));
+        });
+      });
+    }
+
+    static constexpr void MovePoint(Vector& v, Vector const& moveVector) noexcept
+    {
+      ORTHOTREE_LOOPIVDEP
+      for (dim_t dimensionID = 0; dimensionID < DIMENSION_NO; ++dimensionID)
+        Base::SetPointC(v, dimensionID, Base::GetPointC(v, dimensionID) + Base::GetPointC(moveVector, dimensionID));
+    }
+
+    static constexpr void MoveBox(Box& box, Vector const& moveVector) noexcept
+    {
+      ORTHOTREE_LOOPIVDEP
+      for (dim_t dimensionID = 0; dimensionID < DIMENSION_NO; ++dimensionID)
+      {
+        Base::SetBoxMinC(box, dimensionID, Base::GetBoxMinC(box, dimensionID) + Base::GetPointC(moveVector, dimensionID));
+        Base::SetBoxMaxC(box, dimensionID, Base::GetBoxMaxC(box, dimensionID) + Base::GetPointC(moveVector, dimensionID));
+      }
+    }
+
+    ORTHOTREE_FORCEINLINE static constexpr Box MakeBoxInverted() noexcept
+    {
+      if constexpr (requires { Base::MakeBoxInverted(); })
+      {
+        return Base::MakeBoxInverted();
+      }
+      else
+      {
+        constexpr auto maxVal = std::numeric_limits<Scalar>::max();
+        constexpr auto minVal = std::numeric_limits<Scalar>::lowest();
+        return BuildBox([&](Box& ext) noexcept {
+          detail::static_for<DIMENSION_NO>([&](dim_t dimensionID) noexcept {
+            Base::SetBoxMinC(ext, dimensionID, maxVal);
+            Base::SetBoxMaxC(ext, dimensionID, minVal);
+          });
+        });
+      }
+    }
+
+    static constexpr Box MakeBoxFromPoint(Vector const& point) noexcept
+    {
+      return BuildBox([&](Box& box) noexcept {
+        detail::static_for<DIMENSION_NO>([&](dim_t dimensionID) noexcept {
+          auto const v = Base::GetPointC(point, dimensionID);
+          Base::SetBoxMinC(box, dimensionID, v);
+          Base::SetBoxMaxC(box, dimensionID, v);
+        });
+      });
+    }
+
+    ORTHOTREE_FORCEINLINE static constexpr decltype(auto) GetBoxMinPoint(Box const& box) noexcept
+    {
+      if constexpr (requires { Base::GetBoxMinPoint(box); })
+      {
+        return Base::GetBoxMinPoint(box);
+      }
+      else
+      {
+        return BuildPoint([&](Vector& minPoint) noexcept {
+          detail::static_for<DIMENSION_NO>(
+            [&](dim_t dimensionID) noexcept { Base::SetPointC(minPoint, dimensionID, Base::GetBoxMinC(box, dimensionID)); });
+        });
+      }
+    }
+
+    ORTHOTREE_FORCEINLINE static constexpr Vector GetBoxCenter(Box const& box) noexcept
+    {
+      return BuildPoint([&](Vector& center) noexcept {
+        detail::static_for<DIMENSION_NO>(
+          [&](dim_t dimensionID) noexcept { Base::SetPointC(center, dimensionID, static_cast<Scalar>(Self::GetBoxCenterC(box, dimensionID))); });
+      });
+    }
+
+    static constexpr FloatScalar GetBoxCenterC(Box const& box, dim_t dimensionID) noexcept
+    {
+      return static_cast<FloatScalar>(Base::GetBoxMinC(box, dimensionID)) * FloatScalar(0.5) +
+             static_cast<FloatScalar>(Base::GetBoxMaxC(box, dimensionID)) * FloatScalar(0.5);
+    }
+
+    ORTHOTREE_FORCEINLINE static constexpr Vector GetBoxSize(Box const& box) noexcept
+    {
+      return BuildPoint([&](Vector& sizes) noexcept {
+        detail::static_for<DIMENSION_NO>([&](dim_t dimensionID) noexcept {
+          Base::SetPointC(sizes, dimensionID, Base::GetBoxMaxC(box, dimensionID) - Base::GetBoxMinC(box, dimensionID));
+        });
+      });
+    }
+
+    ORTHOTREE_FORCEINLINE static constexpr void UniteBoxes(Box& target, Box const& other) noexcept
+    {
+      detail::static_for<DIMENSION_NO>([&](dim_t dimensionID) noexcept {
+        Base::SetBoxMinC(target, dimensionID, std::min(Base::GetBoxMinC(target, dimensionID), Base::GetBoxMinC(other, dimensionID)));
+        Base::SetBoxMaxC(target, dimensionID, std::max(Base::GetBoxMaxC(target, dimensionID), Base::GetBoxMaxC(other, dimensionID)));
+      });
+    }
+
+    ORTHOTREE_FORCEINLINE static constexpr void UniteBoxWithPoint(Box& target, Vector const& point) noexcept
+    {
+      detail::static_for<DIMENSION_NO>([&](dim_t dimensionID) noexcept {
+        auto const p = Base::GetPointC(point, dimensionID);
+        Base::SetBoxMinC(target, dimensionID, std::min(Base::GetBoxMinC(target, dimensionID), p));
+        Base::SetBoxMaxC(target, dimensionID, std::max(Base::GetBoxMaxC(target, dimensionID), p));
+      });
+    }
+
+    ORTHOTREE_FORCEINLINE static constexpr Scalar Size2(Vector const& point) noexcept
+    {
+      auto d2 = Scalar{ 0 };
+      for (dim_t dimensionID = 0; dimensionID < DIMENSION_NO; ++dimensionID)
+      {
+        auto const d = Base::GetPointC(point, dimensionID);
+        d2 += d * d;
+      }
+      return d2;
+    }
+
+    // FloatScalar: the length of an integer vector is generally not an integer
+    static constexpr FloatScalar Size(Vector const& point) noexcept { return std::sqrt(static_cast<FloatScalar>(Self::Size2(point))); }
+
+    ORTHOTREE_FORCEINLINE static constexpr Scalar Dot(Vector const& ptL, Vector const& ptR) noexcept
+    {
+      auto value = Scalar{};
+      for (dim_t dimensionID = 0; dimensionID < DIMENSION_NO; ++dimensionID)
+        value += Base::GetPointC(ptL, dimensionID) * Base::GetPointC(ptR, dimensionID);
+
+      return value;
+    }
+
+    ORTHOTREE_FORCEINLINE static constexpr Scalar Distance2(Vector const& ptL, Vector const& ptR) noexcept
+    {
+      auto d2 = Scalar{ 0 };
+      for (dim_t dimensionID = 0; dimensionID < DIMENSION_NO; ++dimensionID)
+      {
+        auto const d = Base::GetPointC(ptL, dimensionID) - Base::GetPointC(ptR, dimensionID);
+        d2 += d * d;
+      }
+      return d2;
+    }
+
+    // FloatScalar: the distance of integer points is generally not an integer
+    static constexpr FloatScalar Distance(Vector const& ptL, Vector const& ptR) noexcept
+    {
+      return std::sqrt(static_cast<FloatScalar>(Self::Distance2(ptL, ptR)));
+    }
+
+    struct PointBoxMinMaxDistance
+    {
+      // Minimum possible distance from the query point to any object contained in the box.
+      // If the point lies inside the box, this value is zero.
+      FloatScalar min = {};
+
+      // Maximum possible nearest-distance in the worst case.
+      // Assumes an object inside the box is placed adversarially so as to maximize
+      // its minimum distance to the query point (i.e. the worst-case nearest object).
+      FloatScalar minMax = {};
+    };
+    static constexpr PointBoxMinMaxDistance MinMaxDistance2(Vector const& pt, Box const& box, FloatScalar tolerance) noexcept
+    {
+      // N. Roussopoulos, S. Kelley, F. Vincent - Nearest Neighbor Queries (1995) DOI.10.1145 / 223784.223794
+      // MINMAXDIST
+
+      // Squared distances are accumulated in Scalar, which is exact for integer scalars
+      Scalar min2 = {};
+      Scalar minMax2 = {};
+      Scalar farthestInsideDistance2 = std::numeric_limits<Scalar>::max();
+      Scalar largestMinMax2Difference = {};
+      auto isInside = true;
+      for (dim_t dimensionID = 0; dimensionID < DIMENSION_NO; ++dimensionID)
+      {
+        const auto v = Base::GetPointC(pt, dimensionID);
+        const auto minC = Base::GetBoxMinC(box, dimensionID);
+        const auto maxC = Base::GetBoxMaxC(box, dimensionID);
+
+        const auto minDist = v - minC;
+        const auto maxDist = maxC - v;
+
+        bool isInsideInComponent = (-tolerance <= minDist && -tolerance <= maxDist);
+        isInside &= isInsideInComponent;
+
+        auto minDist2 = minDist * minDist;
+        auto maxDist2 = maxDist * maxDist;
+
+        if (maxDist2 < minDist2)
+          std::swap(minDist2, maxDist2);
+
+        if (isInside)
+          farthestInsideDistance2 = std::min(farthestInsideDistance2, maxDist2);
+
+        if (!isInsideInComponent)
+          min2 += minDist2;
+
+        largestMinMax2Difference = std::max(largestMinMax2Difference, maxDist2 - minDist2);
+        minMax2 += maxDist2;
+      }
+
+      if (isInside)
+        return { FloatScalar{}, static_cast<FloatScalar>(farthestInsideDistance2) };
+
+      return { static_cast<FloatScalar>(min2), static_cast<FloatScalar>(minMax2 - largestMinMax2Difference) };
+    }
+
+    static constexpr PointBoxMinMaxDistance MinMaxDistance(Vector const& pt, Box const& box, FloatScalar tolerance) noexcept
+    {
+      auto dist = Self::MinMaxDistance2(pt, box, tolerance);
+      dist.min = std::sqrt(dist.min);
+      dist.minMax = std::sqrt(dist.minMax);
+      return dist;
+    }
+
+    static constexpr bool ArePointsEqual(Vector const& ptL, Vector const& ptR, FloatScalar tolerance) noexcept
+    {
+      return Self::Distance2(ptL, ptR) <= tolerance * tolerance;
+    }
+
+    static constexpr bool IsNormalizedVector(Vector const& normal) noexcept { return std::abs(Self::Size2(normal) - 1.0) < 0.000001; }
+
+    ORTHOTREE_FORCEINLINE static constexpr bool DoesBoxContainPoint(Box const& box, Vector const& point, FloatScalar tolerance = Base::BASE_TOLERANCE) noexcept
+    {
+      if (tolerance != 0.0)
+      {
+        assert(tolerance > 0);
+        for (dim_t dimensionID = 0; dimensionID < DIMENSION_NO; ++dimensionID)
+          if (!(Base::GetBoxMinC(box, dimensionID) - tolerance < Base::GetPointC(point, dimensionID) &&
+                Base::GetPointC(point, dimensionID) < Base::GetBoxMaxC(box, dimensionID) + tolerance))
+            return false;
+      }
+      else
+      {
+        for (dim_t dimensionID = 0; dimensionID < DIMENSION_NO; ++dimensionID)
+          if (!(Base::GetBoxMinC(box, dimensionID) <= Base::GetPointC(point, dimensionID) &&
+                Base::GetPointC(point, dimensionID) <= Base::GetBoxMaxC(box, dimensionID)))
+            return false;
+      }
+      return true;
+    }
+
+    ORTHOTREE_FORCEINLINE static constexpr bool DoesBoxContainPoint(
+      Vector const& minPoint, Vector const& size, Vector const& point, FloatScalar tolerance = Base::BASE_TOLERANCE) noexcept
+    {
+      if (detail::isnan(tolerance))
+        return false;
+
+      if (tolerance != FloatScalar(0))
+      {
+        assert(tolerance > FloatScalar(0));
+        for (dim_t dimensionID = 0; dimensionID < DIMENSION_NO; ++dimensionID)
+        {
+          auto const halfSize = static_cast<FloatScalar>(Base::GetPointC(size, dimensionID)) * FloatScalar(0.5);
+          auto const pointDistance = std::abs(
+            static_cast<FloatScalar>(Base::GetPointC(point, dimensionID)) - static_cast<FloatScalar>(Base::GetPointC(minPoint, dimensionID)) - halfSize);
+          if (!(pointDistance < halfSize + tolerance))
+            return false;
+        }
+      }
+      else
+      {
+        for (dim_t dimensionID = 0; dimensionID < DIMENSION_NO; ++dimensionID)
+        {
+          auto const halfSize = static_cast<FloatScalar>(Base::GetPointC(size, dimensionID)) * FloatScalar(0.5);
+          auto const pointDistance = std::abs(
+            static_cast<FloatScalar>(Base::GetPointC(point, dimensionID)) - static_cast<FloatScalar>(Base::GetPointC(minPoint, dimensionID)) - halfSize);
+          if (!(pointDistance <= halfSize))
+            return false;
+        }
+      }
+      return true;
+    }
+
+    ORTHOTREE_FORCEINLINE static constexpr bool DoesBoxContainBox(
+      FloatScalar rangeMin, FloatScalar rangeMax, FloatScalar boxMin, FloatScalar boxMax, FloatScalar tolerance) noexcept
+    {
+      if (!(rangeMin - tolerance <= boxMin) || !(boxMin <= rangeMax + tolerance))
+        return false;
+
+      if (!(rangeMin - tolerance <= boxMax) || !(boxMax <= rangeMax + tolerance))
+        return false;
+
+      return true;
+    }
+
+    ORTHOTREE_FORCEINLINE static constexpr bool DoesBoxContainBox(Box const& range, Box const& box, FloatScalar tolerance = Base::BASE_TOLERANCE) noexcept
+    {
+      for (dim_t dimensionID = 0; dimensionID < DIMENSION_NO; ++dimensionID)
+      {
+        if (!DoesBoxContainBox(
+              static_cast<FloatScalar>(Base::GetBoxMinC(range, dimensionID)),
+              static_cast<FloatScalar>(Base::GetBoxMaxC(range, dimensionID)),
+              static_cast<FloatScalar>(Base::GetBoxMinC(box, dimensionID)),
+              static_cast<FloatScalar>(Base::GetBoxMaxC(box, dimensionID)),
+              tolerance))
+        {
+          return false;
+        }
+      }
+      return true;
+    }
+
+    ORTHOTREE_FORCEINLINE static constexpr bool DoesBoxContainBox(
+      Box const& range, Vector const& minPoint, Vector const& size, FloatScalar tolerance = Base::BASE_TOLERANCE) noexcept
+    {
+      for (dim_t dimensionID = 0; dimensionID < DIMENSION_NO; ++dimensionID)
+      {
+        auto const boxMin = static_cast<FloatScalar>(Base::GetPointC(minPoint, dimensionID));
+        auto const boxMax = boxMin + static_cast<FloatScalar>(Base::GetPointC(size, dimensionID));
+        if (!DoesBoxContainBox(
+              static_cast<FloatScalar>(Base::GetBoxMinC(range, dimensionID)),
+              static_cast<FloatScalar>(Base::GetBoxMaxC(range, dimensionID)),
+              boxMin,
+              boxMax,
+              tolerance))
+        {
+          return false;
+        }
+      }
+      return true;
+    }
+
+    ORTHOTREE_FORCEINLINE static constexpr bool AreBoxesOverlappingStrict(Box const& a, Box const& b) noexcept
+    {
+      for (dim_t dimensionID = 0; dimensionID < DIMENSION_NO; ++dimensionID)
+      {
+        if (!(Base::GetBoxMinC(a, dimensionID) < Base::GetBoxMaxC(b, dimensionID)) || !(Base::GetBoxMinC(b, dimensionID) < Base::GetBoxMaxC(a, dimensionID)))
+          return false;
+      }
+      return true;
+    }
+
+    ORTHOTREE_FORCEINLINE static constexpr bool AreBoxesOverlappingWithTolerance(Box const& a, Box const& b, FloatScalar tolerance) noexcept
+    {
+      if (tolerance >= FloatScalar(0))
+        return Self::AreBoxesOverlappingStrict(a, b);
+      if (detail::isnan(tolerance))
+        return false;
+
+      for (dim_t dimensionID = 0; dimensionID < DIMENSION_NO; ++dimensionID)
+      {
+        auto const aMin = static_cast<FloatScalar>(Base::GetBoxMinC(a, dimensionID));
+        auto const aMax = static_cast<FloatScalar>(Base::GetBoxMaxC(a, dimensionID));
+        auto const bMin = static_cast<FloatScalar>(Base::GetBoxMinC(b, dimensionID));
+        auto const bMax = static_cast<FloatScalar>(Base::GetBoxMaxC(b, dimensionID));
+        if (!(aMin <= aMax) || !(bMin <= bMax))
+          return false;
+        if (!(aMin + tolerance < bMax) || !(bMin + tolerance < aMax))
+          return false;
+      }
+      return true;
+    }
+
+    ORTHOTREE_FORCEINLINE static constexpr bool AreBoxesOverlappingByMinPoint(
+      Vector const& minLhs, Vector const& sizeLhs, Vector const& minRhs, Vector const& sizeRhs, FloatScalar tolerance) noexcept
+    {
+      for (dim_t dimensionID = 0; dimensionID < DIMENSION_NO; ++dimensionID)
+      {
+        auto const lMin = static_cast<FloatScalar>(Base::GetPointC(minLhs, dimensionID));
+        auto const rMin = static_cast<FloatScalar>(Base::GetPointC(minRhs, dimensionID));
+        auto const maxLhs = lMin + static_cast<FloatScalar>(Base::GetPointC(sizeLhs, dimensionID));
+        auto const maxRhs = rMin + static_cast<FloatScalar>(Base::GetPointC(sizeRhs, dimensionID));
+
+        if (!(rMin - tolerance < maxLhs) || !(lMin - tolerance < maxRhs))
+          return false;
+      }
+      return true;
+    }
+
+    static constexpr bool AreBoxesWithinDistance(Box const& a, Box const& b, FloatScalar maxDistance) noexcept
+    {
+      if (detail::isnan(maxDistance))
+        return false;
+
+      auto const tol = maxDistance > FloatScalar(0) ? maxDistance : FloatScalar(0);
+      auto const tol2 = tol * tol;
+      FloatScalar dist2 = {};
+      for (dim_t dimensionID = 0; dimensionID < DIMENSION_NO; ++dimensionID)
+      {
+        auto const aMin = static_cast<FloatScalar>(Base::GetBoxMinC(a, dimensionID));
+        auto const aMax = static_cast<FloatScalar>(Base::GetBoxMaxC(a, dimensionID));
+        auto const bMin = static_cast<FloatScalar>(Base::GetBoxMinC(b, dimensionID));
+        auto const bMax = static_cast<FloatScalar>(Base::GetBoxMaxC(b, dimensionID));
+        if (!(aMin <= aMax) || !(bMin <= bMax))
+          return false;
+
+        auto const gap = std::max(aMin - bMax, bMin - aMax);
+        if (gap > FloatScalar(0))
+        {
+          if (gap > tol)
+            return false;
+          dist2 += gap * gap;
+        }
+      }
+      return dist2 <= tol2;
+    }
+
+    static constexpr bool IsPointWithinBoxDistance(Vector const& point, Box const& box, FloatScalar maxDistance) noexcept
+    {
+      if (detail::isnan(maxDistance))
+        return false;
+
+      auto const tol = maxDistance > FloatScalar(0) ? maxDistance : FloatScalar(0);
+      auto const tol2 = tol * tol;
+      FloatScalar dist2 = {};
+      for (dim_t dimensionID = 0; dimensionID < DIMENSION_NO; ++dimensionID)
+      {
+        auto const bMin = static_cast<FloatScalar>(Base::GetBoxMinC(box, dimensionID));
+        auto const bMax = static_cast<FloatScalar>(Base::GetBoxMaxC(box, dimensionID));
+        if (!(bMin <= bMax))
+          return false;
+
+        auto const p = static_cast<FloatScalar>(Base::GetPointC(point, dimensionID));
+        if (detail::isnan(p))
+          return false;
+
+        auto const gap = std::max(bMin - p, p - bMax);
+        if (gap > FloatScalar(0))
+        {
+          if (gap > tol)
+            return false;
+          dist2 += gap * gap;
+        }
+      }
+      return dist2 <= tol2;
+    }
+
+    // Conservative rounding slack for boxes reconstructed from {minPoint, size} or nominal grid boundaries
+    static constexpr Box InflateBoxForRounding(Box box) noexcept
+    {
+      constexpr auto relSlack = std::numeric_limits<FloatScalar>::epsilon() * FloatScalar(4);
+      constexpr auto absSlack = static_cast<FloatScalar>(Base::BASE_TOLERANCE);
+      constexpr auto maxVal = std::numeric_limits<FloatScalar>::max();
+      auto const absC = [](FloatScalar v) noexcept {
+        return v < FloatScalar(0) ? -v : v;
+      };
+
+      for (dim_t dimensionID = 0; dimensionID < DIMENSION_NO; ++dimensionID)
+      {
+        auto const bMin = static_cast<FloatScalar>(Base::GetBoxMinC(box, dimensionID));
+        auto const bMax = static_cast<FloatScalar>(Base::GetBoxMaxC(box, dimensionID));
+        if (!(bMin <= bMax) || bMin == maxVal)
+          return box;
+
+        auto const mag = std::max(absC(bMin), absC(bMax));
+        auto const slack = std::max(absSlack, mag * relSlack);
+        if (detail::isfinite(slack))
+        {
+          Base::SetBoxMinC(box, dimensionID, static_cast<Scalar>(bMin - slack));
+          Base::SetBoxMaxC(box, dimensionID, static_cast<Scalar>(bMax + slack));
+        }
+      }
+      return box;
+    }
+
+    static constexpr bool IsAlmostEqual(FloatScalar lhs, FloatScalar rhs, FloatScalar tolerance) noexcept { return std::abs(lhs - rhs) <= tolerance; }
+    static constexpr bool IsLess(FloatScalar lhs, FloatScalar rhs, FloatScalar tolerance) noexcept { return lhs + tolerance < rhs; }
+    static constexpr bool IsAlmostEqualS(Scalar lhs, Scalar rhs, FloatScalar tolerance) noexcept
+    {
+      return Self::IsAlmostEqual(FloatScalar(lhs), FloatScalar(rhs), tolerance);
+    }
+    static constexpr bool IsLessS(Scalar lhs, Scalar rhs, FloatScalar tolerance) noexcept
+    {
+      return Self::IsLess(FloatScalar(lhs), FloatScalar(rhs), tolerance);
+    }
+
+    enum class EBoxRelation
+    {
+      Overlapped = -1,
+      Adjecent = 0,
+      Separated = 1
+    };
+    static constexpr EBoxRelation GetBoxRelation(Box const& e1, Box const& e2, FloatScalar tolerance) noexcept
+    {
+      enum EBoxRelationCandidate : uint8_t
+      {
+        OverlappedC = 0x1,
+        AdjecentC = 0x2,
+        SeparatedC = 0x4
+      };
+      uint8_t rel = 0;
+
+      for (dim_t dimensionID = 0; dimensionID < DIMENSION_NO; ++dimensionID)
+      {
+        if (
+          Self::IsLessS(Base::GetBoxMinC(e1, dimensionID), Base::GetBoxMaxC(e2, dimensionID), tolerance) &&
+          Self::IsLessS(Base::GetBoxMinC(e2, dimensionID), Base::GetBoxMaxC(e1, dimensionID), tolerance))
+          rel |= EBoxRelationCandidate::OverlappedC;
+        else if (
+          Self::IsAlmostEqualS(Base::GetBoxMinC(e1, dimensionID), Base::GetBoxMaxC(e2, dimensionID), tolerance) ||
+          Self::IsAlmostEqualS(Base::GetBoxMaxC(e1, dimensionID), Base::GetBoxMinC(e2, dimensionID), tolerance))
+          rel |= EBoxRelationCandidate::AdjecentC;
+        else
+          return EBoxRelation::Separated;
+      }
+
+      return (rel & EBoxRelationCandidate::AdjecentC) ? EBoxRelation::Adjecent : EBoxRelation::Overlapped;
+    }
+
+    ORTHOTREE_FORCEINLINE static constexpr bool AreBoxesOverlappedStrict(Box const& e1, Box const& e2, FloatScalar tolerance) noexcept
+    {
+      for (dim_t dimensionID = 0; dimensionID < DIMENSION_NO; ++dimensionID)
+      {
+        if (
+          !Self::IsLessS(Base::GetBoxMinC(e1, dimensionID), Base::GetBoxMaxC(e2, dimensionID), tolerance) ||
+          !Self::IsLessS(Base::GetBoxMinC(e2, dimensionID), Base::GetBoxMaxC(e1, dimensionID), tolerance))
+          return false;
+      }
+
+      return true;
+    }
+
+    ORTHOTREE_FORCEINLINE static constexpr bool AreBoxesOverlapped(
+      Box const& e1, Box const& e2, bool e1_must_contain_e2 = true, bool fOverlapPtTouchAllowed = false, FloatScalar tolerance = Base::BASE_TOLERANCE) noexcept
+    {
+      if (e1_must_contain_e2)
+      {
+        return Self::DoesBoxContainBox(e1, e2, tolerance);
+      }
+      else
+      {
+        if (!fOverlapPtTouchAllowed)
+          return Self::AreBoxesOverlappedStrict(e1, e2, tolerance);
+
+        auto const rel = Self::GetBoxRelation(e1, e2, tolerance);
+        return rel == EBoxRelation::Adjecent || rel == EBoxRelation::Overlapped;
+      }
+    }
+
+    // Get point-Hyperplane relation (Plane equation: dotProduct(planeNormal, point) = distanceOfOrigo)
+    ORTHOTREE_FORCEINLINE static constexpr PlaneRelation GetPointPlaneRelation(
+      Vector const& point, Scalar distanceOfOrigo, Vector const& planeNormal, FloatScalar tolerance) noexcept
+    {
+      assert(Self::IsNormalizedVector(planeNormal));
+
+      auto const pointProjected = Self::Dot(planeNormal, point);
+      if (detail::isnan(pointProjected) || detail::isnan(distanceOfOrigo) || detail::isnan(tolerance))
+        return PlaneRelation::Negative;
+
+      if (pointProjected < distanceOfOrigo - tolerance)
+        return PlaneRelation::Negative;
+
+      if (pointProjected > distanceOfOrigo + tolerance)
+        return PlaneRelation::Positive;
+
+      return PlaneRelation::Hit;
+    }
+
+    ORTHOTREE_FORCEINLINE static constexpr PlaneRelation GetBoxPlaneRelation(
+      Vector const& minPoint, Vector const& size, FloatScalar distanceOfOrigo, Vector const& planeNormal, FloatScalar tolerance) noexcept
+    {
+      assert(Self::IsNormalizedVector(planeNormal));
+
+      auto radiusProjected = FloatScalar(tolerance);
+      auto centerDot = FloatScalar(0);
+      for (dim_t dimensionID = 0; dimensionID < DIMENSION_NO; ++dimensionID)
+      {
+        auto const halfSize = static_cast<FloatScalar>(Base::GetPointC(size, dimensionID)) * FloatScalar(0.5);
+        auto const center = static_cast<FloatScalar>(Base::GetPointC(minPoint, dimensionID)) + halfSize;
+        auto const n = static_cast<FloatScalar>(Base::GetPointC(planeNormal, dimensionID));
+        radiusProjected += halfSize * std::abs(n);
+        centerDot += center * n;
+      }
+      auto const centerProjected = centerDot - distanceOfOrigo;
+      if (detail::isnan(centerProjected) || detail::isnan(radiusProjected))
+        return PlaneRelation::Negative;
+
+      if (centerProjected + radiusProjected < FloatScalar(0))
+        return PlaneRelation::Negative;
+
+      if (centerProjected - radiusProjected > FloatScalar(0))
+        return PlaneRelation::Positive;
+
+      return PlaneRelation::Hit;
+    }
+
+    ORTHOTREE_FORCEINLINE static constexpr PlaneRelation GetBoxPlaneRelation(
+      Box const& box, FloatScalar distanceOfOrigo, Vector const& planeNormal, FloatScalar tolerance) noexcept
+    {
+      assert(Self::IsNormalizedVector(planeNormal));
+
+      auto radiusProjected = FloatScalar(tolerance);
+      auto centerDot = FloatScalar(0);
+      for (dim_t dimensionID = 0; dimensionID < DIMENSION_NO; ++dimensionID)
+      {
+        auto const minC = static_cast<FloatScalar>(Base::GetBoxMinC(box, dimensionID));
+        auto const maxC = static_cast<FloatScalar>(Base::GetBoxMaxC(box, dimensionID));
+        auto const halfSize = (maxC - minC) * FloatScalar(0.5);
+        auto const center = minC + halfSize;
+        auto const n = static_cast<FloatScalar>(Base::GetPointC(planeNormal, dimensionID));
+        radiusProjected += halfSize * std::abs(n);
+        centerDot += center * n;
+      }
+      auto const centerProjected = centerDot - distanceOfOrigo;
+      if (detail::isnan(centerProjected) || detail::isnan(radiusProjected))
+        return PlaneRelation::Negative;
+
+      if (centerProjected + radiusProjected < FloatScalar(0))
+        return PlaneRelation::Negative;
+
+      if (centerProjected - radiusProjected > FloatScalar(0))
+        return PlaneRelation::Positive;
+
+      return PlaneRelation::Hit;
+    }
+
+    ORTHOTREE_FORCEINLINE static FloatScalar GetBoxWallDistance(
+      Vector const& searchPoint, Vector const& minPoint, Vector const& size, bool isInsideConsideredAsZero) noexcept
+    {
+      std::array<FloatScalar, DIMENSION_NO> centerDistance{};
+      std::array<FloatScalar, DIMENSION_NO> halfSize{};
+      bool isInside = true;
+      for (dim_t dimensionID = 0; dimensionID < DIMENSION_NO; ++dimensionID)
+      {
+        halfSize[dimensionID] = static_cast<FloatScalar>(Base::GetPointC(size, dimensionID)) * FloatScalar(0.5);
+        centerDistance[dimensionID] = std::abs(
+          static_cast<FloatScalar>(Base::GetPointC(minPoint, dimensionID)) + halfSize[dimensionID] -
+          static_cast<FloatScalar>(Base::GetPointC(searchPoint, dimensionID)));
+        isInside &= centerDistance[dimensionID] <= halfSize[dimensionID];
+      }
+
+      if (isInside)
+      {
+        if (isInsideConsideredAsZero)
+          return FloatScalar{};
+
+        auto minWallDistance = halfSize[0];
+        for (dim_t dimensionID = 0; dimensionID < DIMENSION_NO; ++dimensionID)
+          minWallDistance = std::min(minWallDistance, halfSize[dimensionID] - centerDistance[dimensionID]);
+        return minWallDistance;
+      }
+      else
+      {
+        FloatScalar d2 = {};
+        for (dim_t dimensionID = 0; dimensionID < DIMENSION_NO; ++dimensionID)
+        {
+          auto const d = std::max(FloatScalar{}, centerDistance[dimensionID] - halfSize[dimensionID]);
+          d2 += d * d;
+        }
+        return std::sqrt(d2);
+      }
+    }
+
+    static constexpr FloatScalar GetBoxExtentSum(Box const& box) noexcept
+    {
+      FloatScalar sum = {};
+      for (dim_t dimensionID = 0; dimensionID < DIMENSION_NO; ++dimensionID)
+        sum += static_cast<FloatScalar>(Base::GetBoxMaxC(box, dimensionID) - Base::GetBoxMinC(box, dimensionID));
+      return sum;
+    }
+
+    static constexpr FloatScalar GetBoxVolume(Box const& range) noexcept
+    {
+      FloatScalar volume = FloatScalar(1);
+      for (dim_t dimensionID = 0; dimensionID < DIMENSION_NO; ++dimensionID)
+        volume *= static_cast<FloatScalar>(Base::GetBoxMaxC(range, dimensionID) - Base::GetBoxMinC(range, dimensionID));
+      return volume;
+    }
+
+    static constexpr FloatScalar GetBoxSurfaceArea(Box const& range) noexcept
+    {
+      if constexpr (DIMENSION_NO == 2)
+      {
+        return (static_cast<FloatScalar>(Base::GetBoxMaxC(range, 0) - Base::GetBoxMinC(range, 0)) +
+                static_cast<FloatScalar>(Base::GetBoxMaxC(range, 1) - Base::GetBoxMinC(range, 1))) *
+               FloatScalar(2);
+      }
+      else if constexpr (DIMENSION_NO == 3)
+      {
+        auto const dx = static_cast<FloatScalar>(Base::GetBoxMaxC(range, 0) - Base::GetBoxMinC(range, 0));
+        auto const dy = static_cast<FloatScalar>(Base::GetBoxMaxC(range, 1) - Base::GetBoxMinC(range, 1));
+        auto const dz = static_cast<FloatScalar>(Base::GetBoxMaxC(range, 2) - Base::GetBoxMinC(range, 2));
+        return (dx * dy + dy * dz + dz * dx) * FloatScalar(2);
+      }
+      else
+      {
+        FloatScalar surfaceArea = FloatScalar(0);
+        detail::static_for<DIMENSION_NO>([&](auto dimensionID) {
+          FloatScalar faceArea = FloatScalar(1);
+          detail::static_for<DIMENSION_NO>([&](auto otherDimID) {
+            if (otherDimID != dimensionID)
+              faceArea *= static_cast<FloatScalar>(Base::GetBoxMaxC(range, otherDimID) - Base::GetBoxMinC(range, otherDimID));
+          });
+          surfaceArea += faceArea;
+        });
+        return surfaceArea * FloatScalar(2);
+      }
+    }
+
+    class RayHitTester
+    {
+      using FloatVector = std::array<FloatScalar, DIMENSION_NO>;
+
+    public:
+      constexpr static std::optional<RayHitTester> Make(
+        Vector const& origin, Vector const& normalizedDirection, FloatScalar minTolerance, FloatScalar toleranceIncrement) noexcept
+      {
+        if (detail::isnan(minTolerance) || detail::isnan(toleranceIncrement))
+          return std::nullopt;
+
+        if (!Self::IsNormalizedVector(normalizedDirection))
+        {
+          assert(false && "Normalized vector is required for Ray direction!");
+          return std::nullopt;
+        }
+
+        auto boxPickTester = std::optional<RayHitTester>(std::in_place, RayHitTester{});
+        for (dim_t dimensionID = 0; dimensionID < DIMENSION_NO; ++dimensionID)
+          boxPickTester->m_origin[dimensionID] = static_cast<FloatScalar>(Base::GetPointC(origin, dimensionID));
+
+        boxPickTester->m_minTolerance = minTolerance;
+        boxPickTester->m_toleranceIncrement = toleranceIncrement;
+        boxPickTester->m_hasTolerance = (minTolerance > FloatScalar(0)) || (toleranceIncrement > FloatScalar(0));
+
+        detail::static_for<DIMENSION_NO>([&](dim_t dimensionID) noexcept {
+          boxPickTester->m_normalizedDirection[dimensionID] = static_cast<FloatScalar>(Base::GetPointC(normalizedDirection, dimensionID));
+        });
+
+        for (dim_t dimensionID = 0; dimensionID < DIMENSION_NO; ++dimensionID)
+        {
+          auto const nd = static_cast<FloatScalar>(Base::GetPointC(normalizedDirection, dimensionID));
+          auto const isNanCompnent = std::fabs(nd) < FloatScalar(2) * std::numeric_limits<FloatScalar>::epsilon();
+          boxPickTester->m_inverseDirection[dimensionID] = isNanCompnent ? std::numeric_limits<FloatScalar>::quiet_NaN() : (FloatScalar(1) / nd);
+          boxPickTester->m_signInfo.set(dimensionID, nd < 0);
+          boxPickTester->m_isZeroDirection.set(dimensionID, isNanCompnent);
+          boxPickTester->m_hasNaNComponent |= isNanCompnent;
+        }
+
+        return boxPickTester;
+      }
+
+      struct PickResult
+      {
+        FloatScalar enterDistance, exitDistance;
+      };
+
+      template<bool isConeToleranceConsidered = true>
+      ORTHOTREE_FORCEINLINE constexpr std::optional<PickResult> Hit(Vector const& minPoint, Vector const& size) const noexcept
+      {
+        FloatVector minDifference, maxDifference;
+        detail::static_for<DIMENSION_NO>([&](dim_t dimensionID) noexcept {
+          auto const minC = static_cast<FloatScalar>(Base::GetPointC(minPoint, dimensionID));
+          minDifference[dimensionID] = minC - m_origin[dimensionID];
+          maxDifference[dimensionID] = minC + static_cast<FloatScalar>(Base::GetPointC(size, dimensionID)) - m_origin[dimensionID];
+        });
+
+        return BoxHitTest<isConeToleranceConsidered>(minDifference, maxDifference);
+      }
+
+      template<bool isConeToleranceConsidered = true>
+      ORTHOTREE_FORCEINLINE constexpr std::optional<PickResult> Hit(Box const& box) const noexcept
+      {
+        FloatVector minDifference, maxDifference;
+        detail::static_for<DIMENSION_NO>([&](dim_t dimensionID) noexcept {
+          minDifference[dimensionID] = static_cast<FloatScalar>(Base::GetBoxMinC(box, dimensionID)) - m_origin[dimensionID];
+          maxDifference[dimensionID] = static_cast<FloatScalar>(Base::GetBoxMaxC(box, dimensionID)) - m_origin[dimensionID];
+        });
+
+        return BoxHitTest<isConeToleranceConsidered>(minDifference, maxDifference);
+      }
+
+      template<bool isConeToleranceConsidered = true>
+      constexpr std::optional<PickResult> Hit(Vector const& point) const noexcept
+      {
+        FloatVector v;
+        detail::static_for<DIMENSION_NO>([&](dim_t d) noexcept { v[d] = static_cast<FloatScalar>(Base::GetPointC(point, d)) - m_origin[d]; });
+
+        auto t = FloatScalar{};
+        detail::static_for<DIMENSION_NO>([&](dim_t d) noexcept { t += v[d] * m_normalizedDirection[d]; });
+
+        auto length2 = FloatScalar{};
+        detail::static_for<DIMENSION_NO>([&](dim_t d) noexcept { length2 += v[d] * v[d]; });
+        auto const dist2 = std::max(FloatScalar(0), length2 - t * t);
+
+        FloatScalar currentTolerance;
+        if constexpr (isConeToleranceConsidered)
+        {
+          currentTolerance = std::max(FloatScalar(0), t) * m_toleranceIncrement + m_minTolerance;
+        }
+        else
+        {
+          currentTolerance = m_minTolerance;
+        }
+
+        if (dist2 <= (currentTolerance * currentTolerance) && t >= -currentTolerance)
+          return PickResult{ .enterDistance = std::max(FloatScalar(0), t - currentTolerance), .exitDistance = t + currentTolerance };
+
+        return std::nullopt;
+      }
+
+    private:
+      constexpr RayHitTester() = default;
+
+      template<bool isConeToleranceConsidered = true>
+      ORTHOTREE_FORCEINLINE constexpr std::optional<PickResult> BoxHitTest(FloatVector const& minDifference, FloatVector const& maxDifference) const noexcept
+      {
+        if constexpr (!isConeToleranceConsidered)
+        {
+          return BoxHitTestNoTolerance(minDifference, maxDifference);
+        }
+        else
+        {
+          if (!m_hasTolerance)
+            return BoxHitTestNoTolerance(minDifference, maxDifference);
+
+          // plane distances
+          std::array<FloatVector, 2> pd;
+          auto rawEnter = -std::numeric_limits<FloatScalar>::max();
+          auto rawExit = std::numeric_limits<FloatScalar>::max();
+
+          if (!m_hasNaNComponent)
+          {
+            detail::static_for<DIMENSION_NO>([&](dim_t dimensionID) noexcept {
+              auto const invDir = m_inverseDirection[dimensionID];
+              pd[0][dimensionID] = minDifference[dimensionID] * invDir;
+              pd[1][dimensionID] = maxDifference[dimensionID] * invDir;
+              rawEnter = std::max(rawEnter, pd[m_signInfo[dimensionID]][dimensionID]);
+              rawExit = std::min(rawExit, pd[1 - m_signInfo[dimensionID]][dimensionID]);
+            });
+          }
+          else
+          {
+            detail::static_for<DIMENSION_NO>([&](dim_t dimensionID) noexcept {
+              if (m_isZeroDirection.test(dimensionID))
+                return;
+
+              auto const invDir = m_inverseDirection[dimensionID];
+              pd[0][dimensionID] = minDifference[dimensionID] * invDir;
+              pd[1][dimensionID] = maxDifference[dimensionID] * invDir;
+              rawEnter = std::max(rawEnter, pd[m_signInfo[dimensionID]][dimensionID]);
+              rawExit = std::min(rawExit, pd[1 - m_signInfo[dimensionID]][dimensionID]);
+            });
+          }
+
+          auto tCenter = FloatScalar{};
+          auto tHalfExtent = FloatScalar{};
+          detail::static_for<DIMENSION_NO>([&](dim_t dimensionID) noexcept {
+            auto const n = m_normalizedDirection[dimensionID];
+            tCenter += FloatScalar(0.5) * (minDifference[dimensionID] + maxDifference[dimensionID]) * n;
+            tHalfExtent += FloatScalar(0.5) * (maxDifference[dimensionID] - minDifference[dimensionID]) * std::abs(n);
+          });
+          auto const tRef = std::max(FloatScalar(0), std::max(rawExit, tCenter));
+          auto const exitTolerance = tRef * m_toleranceIncrement + m_minTolerance;
+
+          auto const tMaxAlongRay = tCenter + tHalfExtent;
+          if (!(tMaxAlongRay + FloatScalar(0.5) * exitTolerance > FloatScalar(0)))
+            return std::nullopt;
+
+          auto const epsSlack = FloatScalar(0.5) * std::max(FloatScalar(1), rawExit) * std::numeric_limits<FloatScalar>::epsilon();
+          auto const lateralTol = std::max(exitTolerance, epsSlack);
+
+          auto enterDistance = -std::numeric_limits<FloatScalar>::max();
+          auto exitDistance = std::numeric_limits<FloatScalar>::max();
+          if (!m_hasNaNComponent)
+          {
+            detail::static_for<DIMENSION_NO>([&](dim_t dimensionID) noexcept {
+              auto const slabTol = lateralTol * std::abs(m_inverseDirection[dimensionID]);
+              enterDistance = std::max(enterDistance, pd[m_signInfo[dimensionID]][dimensionID] - slabTol);
+              exitDistance = std::min(exitDistance, pd[1 - m_signInfo[dimensionID]][dimensionID] + slabTol);
+            });
+          }
+          else
+          {
+            detail::static_for<DIMENSION_NO>([&](dim_t dimensionID) noexcept {
+              if (m_isZeroDirection.test(dimensionID))
+                return;
+
+              auto const slabTol = lateralTol * std::abs(m_inverseDirection[dimensionID]);
+              enterDistance = std::max(enterDistance, pd[m_signInfo[dimensionID]][dimensionID] - slabTol);
+              exitDistance = std::min(exitDistance, pd[1 - m_signInfo[dimensionID]][dimensionID] + slabTol);
+            });
+          }
+
+          // Only real, ray-direction hit is allowed
+          if (!(enterDistance < exitDistance) || !(exitDistance > FloatScalar(0)))
+            return std::nullopt;
+
+          // Ray origin inside the box case
+          enterDistance = std::max(FloatScalar(0), enterDistance);
+
+          // Handle zero direction components
+          if (m_hasNaNComponent)
+          {
+            for (dim_t dimensionID = 0; dimensionID < DIMENSION_NO; ++dimensionID)
+            {
+              if (!m_isZeroDirection.test(dimensionID))
+                continue;
+
+              if (!(minDifference[dimensionID] <= exitTolerance) || !(maxDifference[dimensionID] >= -exitTolerance))
+                return std::nullopt;
+            }
+          }
+
+          return PickResult{ .enterDistance = enterDistance, .exitDistance = exitDistance };
+        }
+      }
+
+      ORTHOTREE_FORCEINLINE constexpr std::optional<PickResult> BoxHitTestNoTolerance(
+        FloatVector const& minDifference, FloatVector const& maxDifference) const noexcept
+      {
+        auto rawEnter = -std::numeric_limits<FloatScalar>::max();
+        auto rawExit = std::numeric_limits<FloatScalar>::max();
+
+        if (!m_hasNaNComponent)
+        {
+          detail::static_for<DIMENSION_NO>([&](dim_t dimensionID) noexcept {
+            auto const invDir = m_inverseDirection[dimensionID];
+            auto const t0 = minDifference[dimensionID] * invDir;
+            auto const t1 = maxDifference[dimensionID] * invDir;
+            auto const lo = (t0 < t1) ? t0 : t1;
+            auto const hi = !(t0 < t1) ? t0 : t1;
+            rawEnter = !(lo <= rawEnter) ? lo : rawEnter;
+            rawExit = !(hi >= rawExit) ? hi : rawExit;
+          });
+        }
+        else
+        {
+          detail::static_for<DIMENSION_NO>([&](dim_t dimensionID) noexcept {
+            if (m_isZeroDirection.test(dimensionID))
+              return;
+
+            auto const invDir = m_inverseDirection[dimensionID];
+            auto const t0 = minDifference[dimensionID] * invDir;
+            auto const t1 = maxDifference[dimensionID] * invDir;
+            auto const lo = (t0 < t1) ? t0 : t1;
+            auto const hi = !(t0 < t1) ? t0 : t1;
+            rawEnter = !(lo <= rawEnter) ? lo : rawEnter;
+            rawExit = !(hi >= rawExit) ? hi : rawExit;
+          });
+        }
+
+        // Numerical inaccuracies could cause false-miss (also handles flat zero-thickness AABBs)
+        auto const exitTolerance = FloatScalar(0.5) * std::max(FloatScalar(1), rawExit) * std::numeric_limits<FloatScalar>::epsilon();
+        auto const enterDistance = rawEnter - exitTolerance;
+        auto const exitDistance = rawExit + exitTolerance;
+
+        if (!(enterDistance < exitDistance) || !(exitDistance > FloatScalar(0)))
+          return std::nullopt;
+
+        if (m_hasNaNComponent)
+        {
+          for (dim_t dimensionID = 0; dimensionID < DIMENSION_NO; ++dimensionID)
+          {
+            if (!m_isZeroDirection.test(dimensionID))
+              continue;
+
+            if (!(minDifference[dimensionID] <= exitTolerance) || !(maxDifference[dimensionID] >= -exitTolerance))
+              return std::nullopt;
+          }
+        }
+
+        return PickResult{ .enterDistance = std::max(FloatScalar(0), enterDistance), .exitDistance = exitDistance };
+      }
+
+    private:
+      FloatVector m_origin;
+      FloatVector m_inverseDirection;
+      FloatVector m_normalizedDirection;
+      FloatScalar m_minTolerance;
+      FloatScalar m_toleranceIncrement;
+      std::bitset<DIMENSION_NO> m_signInfo = {};
+      std::bitset<DIMENSION_NO> m_isZeroDirection = {};
+      bool m_hasNaNComponent = false;
+      bool m_hasTolerance = false;
+    };
+  };
+
+
+  template<dim_t DIMENSION_NO, typename TVector, typename TBox, typename TRay, typename TPlane, typename TScalar = double>
+  using GeneralGeometryAdapterTemplate = GeneralGeometryAdapter<
+    GeneralBaseGeometryAdapter<DIMENSION_NO, TVector, TBox, TRay, TPlane, TScalar, std::conditional_t<std::is_integral_v<TScalar>, float, TScalar>>>;
+
+  template<dim_t DIMENSION_NO, typename TScalar = double>
+  using VectorND = std::array<TScalar, DIMENSION_NO>;
+
+  template<dim_t DIMENSION_NO, typename TScalar = double>
+  using PointND = VectorND<DIMENSION_NO, TScalar>;
+
+  template<dim_t DIMENSION_NO, typename TScalar = double>
+  struct BoundingBoxND
+  {
+    VectorND<DIMENSION_NO, TScalar> Min;
+    VectorND<DIMENSION_NO, TScalar> Max;
+  };
+
+  template<dim_t DIMENSION_NO, typename TScalar = double>
+  struct RayND
+  {
+    VectorND<DIMENSION_NO, TScalar> Origin;
+    VectorND<DIMENSION_NO, TScalar> Direction;
+  };
+
+  template<dim_t DIMENSION_NO, typename TScalar = double>
+  struct PlaneND
+  {
+    TScalar OrigoDistance;
+    VectorND<DIMENSION_NO, TScalar> Normal;
+  };
+
+
+  // Geometry aliases
+  using BaseGeometryType = double;
+  using Vector1D = OrthoTree::VectorND<1, BaseGeometryType>;
+  using Vector2D = OrthoTree::VectorND<2, BaseGeometryType>;
+  using Vector3D = OrthoTree::VectorND<3, BaseGeometryType>;
+  using Point1D = OrthoTree::PointND<1, BaseGeometryType>;
+  using Point2D = OrthoTree::PointND<2, BaseGeometryType>;
+  using Point3D = OrthoTree::PointND<3, BaseGeometryType>;
+  using BoundingBox1D = OrthoTree::BoundingBoxND<1, BaseGeometryType>;
+  using BoundingBox2D = OrthoTree::BoundingBoxND<2, BaseGeometryType>;
+  using BoundingBox3D = OrthoTree::BoundingBoxND<3, BaseGeometryType>;
+  using Ray2D = OrthoTree::RayND<2, BaseGeometryType>;
+  using Ray3D = OrthoTree::RayND<3, BaseGeometryType>;
+  using Plane2D = OrthoTree::PlaneND<2, BaseGeometryType>;
+  using Plane3D = OrthoTree::PlaneND<3, BaseGeometryType>;
+
+  template<dim_t DIMENSION_NO, typename TScalar = BaseGeometryType>
+  using GeneralGeometryAdapterND = GeneralGeometryAdapterTemplate<
+    DIMENSION_NO,
+    OrthoTree::VectorND<DIMENSION_NO, TScalar>,
+    OrthoTree::BoundingBoxND<DIMENSION_NO, TScalar>,
+    OrthoTree::RayND<DIMENSION_NO, TScalar>,
+    OrthoTree::PlaneND<DIMENSION_NO, TScalar>,
+    TScalar>;
+
+  namespace detail
+  {
+    template<typename TAdapter>
+    concept HasFloatGeometryAdapterOps = requires(
+      typename TAdapter::Vector& v,
+      typename TAdapter::Vector const& cv,
+      typename TAdapter::Box& b,
+      typename TAdapter::Box const& cb,
+      typename TAdapter::FloatScalar s,
+      bool flag) {
+      typename TAdapter::RayHitTester;
+      { TAdapter::MakePoint() } -> std::same_as<typename TAdapter::Vector>;
+      { TAdapter::MakePointFilled(s) } -> std::same_as<typename TAdapter::Vector>;
+      { TAdapter::MakeBox() } -> std::same_as<typename TAdapter::Box>;
+      { TAdapter::MakeBox(cv, cv) } -> std::same_as<typename TAdapter::Box>;
+      { TAdapter::MakeBoxInverted() } -> std::same_as<typename TAdapter::Box>;
+      { TAdapter::Add(cv, cv) } -> std::same_as<typename TAdapter::Vector>;
+      { TAdapter::Subtract(cv, cv) } -> std::same_as<typename TAdapter::Vector>;
+      { TAdapter::Multiply(cv, s) } -> std::same_as<typename TAdapter::Vector>;
+      { TAdapter::MovePoint(v, cv) } -> std::same_as<void>;
+      { TAdapter::MoveBox(b, cv) } -> std::same_as<void>;
+      { TAdapter::UniteBoxes(b, cb) } -> std::same_as<void>;
+      { TAdapter::UniteBoxWithPoint(b, cv) } -> std::same_as<void>;
+      { TAdapter::AreBoxesEqualExact(cb, cb) } -> std::convertible_to<bool>;
+      { TAdapter::AreBoxesEqual(cb, cb, s) } -> std::convertible_to<bool>;
+      { TAdapter::GetBoxMinPoint(cb) } -> std::convertible_to<typename TAdapter::Vector>;
+      { TAdapter::GetBoxCenter(cb) } -> std::same_as<typename TAdapter::Vector>;
+      { TAdapter::GetBoxSize(cb) } -> std::same_as<typename TAdapter::Vector>;
+      { TAdapter::GetBoxExtentSum(cb) } -> std::convertible_to<typename TAdapter::FloatScalar>;
+      { TAdapter::GetBoxVolume(cb) } -> std::convertible_to<typename TAdapter::FloatScalar>;
+      { TAdapter::GetBoxSurfaceArea(cb) } -> std::convertible_to<typename TAdapter::FloatScalar>;
+      { TAdapter::DoesBoxContainPoint(cv, cv, cv, s) } -> std::convertible_to<bool>;
+      { TAdapter::DoesBoxContainBox(s, s, s, s, s) } -> std::convertible_to<bool>;
+      { TAdapter::DoesBoxContainBox(cb, cb, s) } -> std::convertible_to<bool>;
+      { TAdapter::DoesBoxContainBox(cb, cv, cv, s) } -> std::convertible_to<bool>;
+      { TAdapter::AreBoxesOverlappingByMinPoint(cv, cv, cv, cv, s) } -> std::convertible_to<bool>;
+      { TAdapter::AreBoxesOverlappingWithTolerance(cb, cb, s) } -> std::convertible_to<bool>;
+      { TAdapter::AreBoxesWithinDistance(cb, cb, s) } -> std::convertible_to<bool>;
+      { TAdapter::IsPointWithinBoxDistance(cv, cb, s) } -> std::convertible_to<bool>;
+      { TAdapter::InflateBoxForRounding(cb) } -> std::same_as<typename TAdapter::Box>;
+      { TAdapter::GetBoxPlaneRelation(cv, cv, s, cv, s) } -> std::convertible_to<PlaneRelation>;
+      { TAdapter::GetBoxPlaneRelation(cb, s, cv, s) } -> std::convertible_to<PlaneRelation>;
+      { TAdapter::GetBoxWallDistance(cv, cv, cv, flag) } -> std::convertible_to<typename TAdapter::FloatScalar>;
+      { TAdapter::RayHitTester::Make(cv, cv, s, s) };
+    };
+
+    template<typename TGeometryAdapter>
+    inline constexpr bool CanUseAsFloatGeometryAdapterV =
+      std::is_floating_point_v<typename TGeometryAdapter::Scalar> &&
+      std::is_same_v<typename TGeometryAdapter::Scalar, typename TGeometryAdapter::FloatScalar> &&
+      std::is_default_constructible_v<typename TGeometryAdapter::Vector> && std::is_default_constructible_v<typename TGeometryAdapter::Box> &&
+      std::is_copy_constructible_v<typename TGeometryAdapter::Vector> && std::is_copy_assignable_v<typename TGeometryAdapter::Vector> &&
+      std::is_copy_constructible_v<typename TGeometryAdapter::Box> && std::is_copy_assignable_v<typename TGeometryAdapter::Box> &&
+      std::is_trivially_copyable_v<typename TGeometryAdapter::Vector> && std::is_trivially_copyable_v<typename TGeometryAdapter::Box> &&
+      HasFloatGeometryAdapterOps<TGeometryAdapter>;
+
+    template<typename TGeometryAdapter>
+    struct FloatGeometryAdapterResolver
+    {
+      using Type = std::conditional_t<
+        CanUseAsFloatGeometryAdapterV<TGeometryAdapter>,
+        TGeometryAdapter,
+        GeneralGeometryAdapterND<TGeometryAdapter::DIMENSION_NO, typename TGeometryAdapter::FloatScalar>>;
+    };
+
+    template<typename TGeometryAdapter>
+      requires requires { typename TGeometryAdapter::FloatGeometryAdapter; }
+    struct FloatGeometryAdapterResolver<TGeometryAdapter>
+    {
+      using Type = typename TGeometryAdapter::FloatGeometryAdapter;
+    };
+  } // namespace detail
+
+  template<typename TGeometryAdapter>
+  using FloatGeometryAdapterOf = typename detail::FloatGeometryAdapterResolver<TGeometryAdapter>::Type;
+
+  namespace detail
+  {
+    template<typename ToGA, typename FromGA>
+    constexpr decltype(auto) ConvertPoint(typename FromGA::Vector const& point) noexcept
+    {
+      if constexpr (std::is_same_v<ToGA, FromGA>)
+      {
+        return (point);
+      }
+      else
+      {
+        using ToScalar = typename ToGA::Scalar;
+        auto out = ToGA::MakePoint();
+        detail::static_for<ToGA::DIMENSION_NO>([&](dim_t d) noexcept { ToGA::SetPointC(out, d, static_cast<ToScalar>(FromGA::GetPointC(point, d))); });
+        return out;
+      }
+    }
+
+    template<typename ToGA, typename FromGA>
+    constexpr decltype(auto) ConvertBox(typename FromGA::Box const& box) noexcept
+    {
+      if constexpr (std::is_same_v<ToGA, FromGA>)
+      {
+        return (box);
+      }
+      else
+      {
+        using ToScalar = typename ToGA::Scalar;
+        auto out = ToGA::MakeBox();
+        detail::static_for<ToGA::DIMENSION_NO>([&](dim_t d) noexcept {
+          ToGA::SetBoxMinC(out, d, static_cast<ToScalar>(FromGA::GetBoxMinC(box, d)));
+          ToGA::SetBoxMaxC(out, d, static_cast<ToScalar>(FromGA::GetBoxMaxC(box, d)));
+        });
+        return out;
+      }
+    }
+
+    template<typename ToGA, typename FromGA>
+    constexpr typename ToGA::Box ConvertPointToBox(typename FromGA::Vector const& point) noexcept
+    {
+      using ToScalar = typename ToGA::Scalar;
+      auto out = ToGA::MakeBox();
+      detail::static_for<ToGA::DIMENSION_NO>([&](dim_t d) noexcept {
+        auto const v = static_cast<ToScalar>(FromGA::GetPointC(point, d));
+        ToGA::SetBoxMinC(out, d, v);
+        ToGA::SetBoxMaxC(out, d, v);
+      });
+      return out;
+    }
+
+    template<typename ToGA, typename FromGA, typename TEntityGeometry>
+    constexpr typename ToGA::Box ConvertEntityToBox(TEntityGeometry const& entityGeometry) noexcept
+    {
+      using EntityGeometry = std::remove_cvref_t<TEntityGeometry>;
+      if constexpr (std::is_same_v<EntityGeometry, typename FromGA::Vector>)
+        return ConvertPointToBox<ToGA, FromGA>(entityGeometry);
+      else if constexpr (std::is_same_v<EntityGeometry, typename FromGA::Box>)
+        return ConvertBox<ToGA, FromGA>(entityGeometry);
+      else
+        static_assert(sizeof(EntityGeometry) == 0, "Unsupported entity geometry type!");
+    }
+
+    template<typename ToGA, typename FromGA, typename TGeom>
+    constexpr void UniteInBox(typename ToGA::Box& box, TGeom const& geom) noexcept
+    {
+      using Geom = std::remove_cvref_t<TGeom>;
+      using ToScalar = typename ToGA::Scalar;
+      if constexpr (std::is_same_v<Geom, typename ToGA::Box>)
+      {
+        ToGA::UniteBoxes(box, geom);
+      }
+      else if constexpr (std::is_same_v<Geom, typename ToGA::Vector>)
+      {
+        ToGA::UniteBoxWithPoint(box, geom);
+      }
+      else if constexpr (std::is_same_v<Geom, typename FromGA::Box>)
+      {
+        detail::static_for<ToGA::DIMENSION_NO>([&](dim_t d) noexcept {
+          ToGA::SetBoxMinC(box, d, std::min(ToGA::GetBoxMinC(box, d), static_cast<ToScalar>(FromGA::GetBoxMinC(geom, d))));
+          ToGA::SetBoxMaxC(box, d, std::max(ToGA::GetBoxMaxC(box, d), static_cast<ToScalar>(FromGA::GetBoxMaxC(geom, d))));
+        });
+      }
+      else if constexpr (std::is_same_v<Geom, typename FromGA::Vector>)
+      {
+        detail::static_for<ToGA::DIMENSION_NO>([&](dim_t d) noexcept {
+          auto const v = static_cast<ToScalar>(FromGA::GetPointC(geom, d));
+          ToGA::SetBoxMinC(box, d, std::min(ToGA::GetBoxMinC(box, d), v));
+          ToGA::SetBoxMaxC(box, d, std::max(ToGA::GetBoxMaxC(box, d), v));
+        });
+      }
+      else
+      {
+        static_assert(sizeof(Geom) == 0, "Unsupported geometry type for UniteInBox!");
+      }
+    }
+  } // namespace detail
 } // namespace OrthoTree
 
 
@@ -1014,2715 +4639,6 @@ namespace OrthoTree
 } // namespace OrthoTree
 
 
-#ifdef __clang__
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wreturn-type"
-#endif
-
-#ifdef __GNUC__
-#pragma GCC diagnostic push
-#pragma GCC diagnostic ignored "-Wreturn-type"
-#endif
-
-#ifdef _MSC_VER
-#pragma warning(disable : 4715)
-#endif
-
-namespace OrthoTree::detail
-{
-  template<typename T>
-  struct IsStdOptional : std::false_type
-  {
-    using BaseType = T;
-  };
-
-  template<typename U>
-  struct IsStdOptional<std::optional<U>> : std::true_type
-  {
-    using BaseType = U;
-  };
-
-  template<typename T>
-  constexpr bool IsStdOptionalV = IsStdOptional<T>::value;
-
-  template<typename T>
-  struct IsStdFunction : std::false_type
-  {};
-
-  template<typename R, typename... Args>
-  struct IsStdFunction<std::function<R(Args...)>> : std::true_type
-  {};
-
-  template<typename T>
-  constexpr bool IsStdFunctionV = IsStdFunction<std::remove_cvref_t<T>>::value;
-
-  template<typename T>
-  constexpr bool isnan(T value) noexcept
-  {
-    if constexpr (std::is_integral_v<T>)
-    {
-      return false;
-    }
-    else
-    {
-      if (std::is_constant_evaluated())
-        return value != value;
-
-      return std::isnan(value);
-    }
-  }
-
-  template<typename T>
-  constexpr bool isfinite(T value) noexcept
-  {
-    if constexpr (std::is_integral_v<T>)
-    {
-      return true;
-    }
-    else
-    {
-      if (std::is_constant_evaluated())
-      {
-        if (value != value)
-          return false;
-        if constexpr (std::numeric_limits<T>::has_infinity)
-        {
-          auto const inf = std::numeric_limits<T>::infinity();
-          return value != inf && value != -inf;
-        }
-        return true;
-      }
-
-      return std::isfinite(value);
-    }
-  }
-
-
-  template<size_t... Is, class F>
-  constexpr void static_for_impl(std::index_sequence<Is...>, F&& f) noexcept
-  {
-    (f(static_cast<uint32_t>(std::integral_constant<size_t, Is>{})), ...);
-  }
-
-  template<size_t N, class F>
-  constexpr void static_for(F&& f) noexcept
-  {
-    if constexpr (N < 16)
-    {
-      static_for_impl(std::make_index_sequence<N>{}, std::forward<F>(f));
-    }
-    else
-    {
-      constexpr uint32_t uintN = static_cast<uint32_t>(N);
-      ORTHOTREE_LOOPIVDEP
-      for (uint32_t i = 0; i < uintN; ++i)
-        f(i);
-    }
-  }
-
-  template<typename T>
-  struct is_reference_stable : std::false_type
-  {};
-
-  // Standard pointer-stable containers
-  template<typename T, std::size_t N>
-  struct is_reference_stable<std::array<T, N>> : std::true_type
-  {};
-  template<typename... T>
-  struct is_reference_stable<std::list<T...>> : std::true_type
-  {};
-  template<typename... T>
-  struct is_reference_stable<std::forward_list<T...>> : std::true_type
-  {};
-  template<typename... T>
-  struct is_reference_stable<std::map<T...>> : std::true_type
-  {};
-  template<typename... T>
-  struct is_reference_stable<std::set<T...>> : std::true_type
-  {};
-  template<typename... T>
-  struct is_reference_stable<std::multimap<T...>> : std::true_type
-  {};
-  template<typename... T>
-  struct is_reference_stable<std::multiset<T...>> : std::true_type
-  {};
-  template<typename... T>
-  struct is_reference_stable<std::unordered_map<T...>> : std::true_type
-  {};
-  template<typename... T>
-  struct is_reference_stable<std::unordered_set<T...>> : std::true_type
-  {};
-  template<typename... T>
-  struct is_reference_stable<std::unordered_multimap<T...>> : std::true_type
-  {};
-  template<typename... T>
-  struct is_reference_stable<std::unordered_multiset<T...>> : std::true_type
-  {};
-
-  template<typename T>
-  constexpr bool is_reference_stable_v = is_reference_stable<T>::value;
-
-  template<typename... Handlers>
-  struct Overloaded : Handlers...
-  {
-    using Handlers::operator()...;
-  };
-
-  template<typename... Handlers>
-  Overloaded(Handlers...) -> Overloaded<Handlers...>;
-
-  template<typename VariantT, typename... Handlers>
-  decltype(auto) VisitVariant(VariantT&& variant, Handlers&&... handlers)
-  {
-    static_assert(std::variant_size_v<std::remove_reference_t<VariantT>> > 0, "VisitVariant requires a std::variant");
-
-    auto overloaded = Overloaded<std::decay_t<Handlers>...>{ std::forward<Handlers>(handlers)... };
-
-    return std::visit(overloaded, std::forward<VariantT>(variant));
-  }
-
-  template<typename VariantT, typename... Handlers>
-  decltype(auto) VisitVariant(VariantT const& variant, Handlers&&... handlers)
-  {
-    static_assert(std::variant_size_v<std::remove_reference_t<VariantT>> > 0, "VisitVariant requires a std::variant");
-
-    auto overloaded = Overloaded<std::decay_t<Handlers>...>{ std::forward<Handlers>(handlers)... };
-
-    return std::visit(overloaded, variant);
-  }
-
-
-  // Trait to check if TOrthoTreeCore::Create() has maxDepthID and boxSpace parameters
-  template<typename TCore>
-  concept HasCreateWithBoxSpace = requires(
-    TCore& tree,
-    typename TCore::EA::EntityContainerView entities,
-    std::optional<depth_t> maxDepthID,
-    std::optional<typename TCore::GA::Box> boxSpace,
-    std::size_t maxElementNoInNode,
-    SeqExec execMode) { TCore::Create(tree, entities, maxDepthID, boxSpace, maxElementNoInNode, execMode); };
-
-  template<typename TCore>
-  inline constexpr bool HasCreateWithBoxSpaceV = HasCreateWithBoxSpace<TCore>;
-
-
-  // Trait to check if TOrthoTreeCore::Create() has NO maxDepthID and boxSpace parameters (typical for BVH)
-  template<typename TCore>
-  concept HasCreateSimple = requires(TCore& tree, typename TCore::EA::EntityContainerView entities, std::size_t maxElementNoInNode, SeqExec execMode) {
-    TCore::Create(tree, entities, maxElementNoInNode, execMode);
-  };
-
-  template<typename TCore>
-  inline constexpr bool HasCreateSimpleV = HasCreateSimple<TCore>;
-
-
-  template<typename TContainer, typename TKey>
-  concept HasAt = requires(TContainer container, TKey key) { container.at(key); };
-
-  template<typename T>
-  concept HasFirst = requires(T value) { value.first; };
-  template<typename T>
-  concept HasSecond = requires(T value) { value.second; };
-
-  template<typename, typename key_type = std::void_t<>>
-  struct container_key_type
-  {
-    using type = index_t;
-  };
-
-  template<typename TContainer>
-  struct container_key_type<TContainer, std::void_t<typename TContainer::key_type>>
-  {
-    using type = TContainer::key_type;
-  };
-
-
-  template<typename T, std::size_t N>
-  constexpr index_t getID(std::array<T, N> const& container, T const& value) noexcept
-  {
-    return index_t(std::distance(container.data(), &value));
-  }
-
-  template<typename T>
-  constexpr index_t getID(std::vector<T> const& container, T const& value) noexcept
-  {
-    return index_t(std::distance(container.data(), &value));
-  }
-
-
-  template<typename T>
-  constexpr index_t getID(std::span<T const> const& container, T const& value) noexcept
-  {
-    return index_t(std::distance(container.data(), &value));
-  }
-
-  template<typename TContainer>
-  constexpr typename TContainer::key_type getKeyPart(TContainer const&, typename TContainer::value_type const& value) noexcept
-    requires(HasFirst<typename TContainer::value_type>)
-  {
-    return value.first;
-  }
-
-  template<typename TValue>
-  constexpr auto getKeyPart(TValue const& value) noexcept
-  {
-    return value.first;
-  }
-
-  template<typename TContainer>
-  constexpr index_t getKeyPart(TContainer const& container, typename TContainer::value_type const& value) noexcept
-    requires(std::contiguous_iterator<typename TContainer::iterator>)
-  {
-    return index_t(std::distance(&container[0], &value));
-  }
-
-  template<typename T>
-  constexpr const auto& getValuePart(T const& value) noexcept
-    requires(HasSecond<T>)
-  {
-    return value.second;
-  }
-
-  template<typename value_type>
-  constexpr const auto& getValuePart(value_type const& value) noexcept
-  {
-    return value;
-  }
-
-  template<typename value_type, typename entity_type>
-  constexpr void setValuePart(value_type& value, entity_type const& entity) noexcept
-    requires(HasSecond<value_type>)
-  {
-    value.second = entity;
-  }
-
-  template<typename value_type, typename entity_type>
-  constexpr void setValuePart(value_type& value, entity_type const& entity) noexcept
-  {
-    value = entity;
-  }
-
-
-  template<typename TContainer, typename TKey>
-  constexpr const auto& at(TContainer const& container, TKey const& key) noexcept
-    requires(HasAt<TContainer, TKey>)
-  {
-    return container.at(key);
-  }
-
-  template<typename TContainer, typename TKey>
-  constexpr auto& at(TContainer& container, TKey const& key) noexcept
-    requires(HasAt<TContainer, TKey>)
-  {
-    return container.at(key);
-  }
-
-  template<typename TContainer, typename TKey>
-  constexpr const auto& at(TContainer const& continer, TKey const& key) noexcept
-  {
-    return continer[key];
-  }
-
-  template<typename TContainer, typename TKey>
-  constexpr auto& at(TContainer& continer, TKey const& key) noexcept
-  {
-    return continer[key];
-  }
-
-  template<typename TContainer, typename TKey, typename TValue>
-  constexpr void set(TContainer& continer, TKey key, TValue&& value) noexcept
-  {
-    continer[key] = std::forward<TValue>(value);
-  }
-
-  template<typename TContainer, typename TValue>
-  constexpr void insert(TContainer& container, TValue&& value)
-  {
-    if constexpr (requires { container.push_back(std::forward<TValue>(value)); })
-    {
-      container.push_back(std::forward<TValue>(value));
-    }
-    else if constexpr (requires { container.insert(std::forward<TValue>(value)); })
-    {
-      container.insert(std::forward<TValue>(value));
-    }
-    else
-    {
-      static_assert(sizeof(TContainer) == 0, "Insert: unsupported container type");
-    }
-  }
-
-  template<typename TReturn = std::size_t>
-  constexpr TReturn size(auto const& container) noexcept
-  {
-    return static_cast<TReturn>(container.size());
-  }
-
-
-  template<typename TReturn = std::size_t>
-  constexpr TReturn size(auto beginIt, auto endIt) noexcept
-  {
-    return static_cast<TReturn>(std::distance(beginIt, endIt));
-  }
-
-  struct pair_hash
-  {
-    template<typename T>
-    static constexpr void hash_combine(std::size_t& seed, T value) noexcept
-    {
-      seed ^= value + std::size_t{ 0x9e3779b9 } + (seed << std::size_t{ 6 }) + (seed >> std::size_t{ 2 });
-    }
-
-    template<typename T1, typename T2>
-    constexpr std::size_t operator()(std::pair<T1, T2> const& pair) const noexcept
-    {
-      std::size_t seed = 0;
-      hash_combine(seed, pair.first);
-      hash_combine(seed, pair.second);
-      return seed;
-    }
-  };
-
-  template<typename TContainer, typename... TElement>
-  concept HasEmplaceBack = requires(TContainer container, TElement&&... elements) { container.emplace_back(std::forward<TElement>(elements)...); };
-
-  template<HasEmplaceBack TContainer, typename... TElement>
-  constexpr void emplace(TContainer& container, TElement&&... element) noexcept
-  {
-    container.emplace_back(std::forward<TElement>(element)...);
-  }
-
-  template<typename TContainer, typename... TElement>
-  concept HasEmplace = requires(TContainer container, TElement&&... elements) { container.emplace(std::forward<TElement>(elements)...); };
-
-  template<HasEmplace TContainer, typename... TElement>
-  constexpr void emplace(TContainer& container, TElement&&... element) noexcept
-  {
-    container.emplace(std::forward<TElement>(element)...);
-  }
-
-
-  template<HasEmplaceBack TContainer, typename TKey, typename TMappedType>
-  constexpr void add(TContainer& container, TKey&& key, TMappedType&& mappedType) noexcept
-  {
-    container.resize(key + 1);
-    container[key] = std::forward<TMappedType>(mappedType);
-  }
-
-  template<HasEmplace TContainer, typename TKey, typename TMappedType>
-  constexpr void add(TContainer& container, TKey&& key, TMappedType&& mappedType) noexcept
-  {
-    container[std::forward<TKey>(key)] = std::forward<TMappedType>(mappedType);
-  }
-
-
-  constexpr bool contains(auto const& container, auto const& element) noexcept
-  {
-    return container.contains(element);
-  }
-
-  constexpr void clear(auto& container) noexcept
-  {
-    container.clear();
-  }
-
-  template<typename T, std::integral TIndex>
-  constexpr auto erase(std::vector<T>& container, TIndex index) noexcept
-  {
-    return container.erase(container.begin() + static_cast<std::size_t>(index));
-  }
-
-  template<typename TContainer, typename TKey>
-    requires(requires(TContainer& c, TKey const& k) { c.erase(k); })
-  constexpr auto erase(TContainer& container, TKey const& element) noexcept
-  {
-    return container.erase(element);
-  }
-
-  template<typename TContainer, typename TValue>
-    requires(!requires(TContainer& c, TValue const& v) { c.extract(v); })
-  constexpr void decrementKeys(TContainer& container, TValue const& element) noexcept
-  {
-    detail::erase(container, element);
-  }
-
-  template<typename TContainer, typename TValue>
-    requires(requires(TContainer& c, TValue const& v) { c.extract(v); })
-  constexpr void decrementKeys(TContainer& container, TValue const& element) noexcept
-  {
-    auto reverseMap = std::move(container);
-    for (auto it = reverseMap.begin(); it != reverseMap.end();)
-    {
-      auto node = reverseMap.extract(it++);
-      node.key() -= (element <= node.key());
-      container.insert(std::move(node));
-    }
-  }
-
-  // Indexable containers (std::array, std::vector, std::span)
-  template<typename Container, typename Key>
-    requires(
-      requires(Container& c, Key k) { c[k]; } && !requires(Container& c, Key k) { c.find(k); })
-  constexpr decltype(auto) get(Container& container, Key id) noexcept
-  {
-    return container[id];
-  }
-
-  template<typename Container, typename Key>
-    requires(
-      requires(const Container& c, Key k) { c[k]; } && !requires(const Container& c, Key k) { c.find(k); })
-  constexpr decltype(auto) get(const Container& container, Key id) noexcept
-  {
-    return container[id];
-  }
-
-  template<typename Container, typename Key>
-    requires requires(Container& c, Key k) { c.find(k); }
-  constexpr decltype(auto) get(Container& container, const Key& id) noexcept
-  {
-    return *container.find(id);
-  }
-
-  template<typename Container, typename Key>
-    requires requires(const Container& c, Key k) { c.find(k); }
-  constexpr decltype(auto) get(const Container& container, const Key& id) noexcept
-  {
-    return *container.find(id);
-  }
-
-
-  template<typename Container, typename Key>
-    requires(
-      requires(Container& c, Key k) { c[k]; } && !requires(Container& c, Key k) { c.find(k); })
-  constexpr decltype(auto) get_if(Container& container, Key id) noexcept
-  {
-    return std::size_t(id) < container.size() ? &container[id] : nullptr;
-  }
-
-  template<typename Container, typename Key>
-    requires(
-      requires(const Container& c, Key k) { c[k]; } && !requires(const Container& c, Key k) { c.find(k); })
-  constexpr decltype(auto) get_if(const Container& container, Key id) noexcept
-  {
-    return std::size_t(id) < container.size() ? &container[id] : nullptr;
-  }
-
-  template<typename Container, typename Key>
-    requires requires(Container& c, Key k) { c.find(k); }
-  constexpr decltype(auto) get_if(Container& container, const Key& id) noexcept
-  {
-    auto it = container.find(id);
-    return it != container.end() ? &it->second : nullptr;
-  }
-
-  template<typename Container, typename Key>
-    requires requires(const Container& c, Key k) { c.find(k); }
-  constexpr decltype(auto) get_if(const Container& container, const Key& id) noexcept
-  {
-    auto it = container.find(id);
-    return it != container.end() ? &it->second : nullptr;
-  }
-
-
-  template<typename T, bool DOES_ORDER_MATTER>
-  static std::pair<T, T> makePair(T a, T b) noexcept
-  {
-    if constexpr (DOES_ORDER_MATTER)
-      return a < b ? std::pair<T, T>{ a, b } : std::pair<T, T>{ b, a };
-    else
-      return std::pair<T, T>{ a, b };
-  }
-
-  template<typename TContainer>
-  void sortAndUnique(TContainer& c) noexcept
-  {
-    std::sort(c.begin(), c.end());
-    c.erase(std::unique(c.begin(), c.end()), c.end());
-  }
-
-  template<typename TContainer>
-  concept HasReserve = requires(TContainer container) { container.reserve(0); };
-
-  template<HasReserve TContainer>
-  constexpr void reserve(TContainer& c, std::size_t n) noexcept
-  {
-    c.reserve(n);
-  };
-
-  template<typename TContainer>
-  constexpr void reserve(TContainer&, std::size_t) noexcept {};
-
-  template<typename TContainer>
-  concept HasResize = requires(TContainer container) { container.resize(0); };
-
-  template<HasResize TContainer>
-  constexpr void resize(TContainer& c, std::size_t n) noexcept
-  {
-    c.resize(n);
-  };
-
-  template<typename TContainer>
-  constexpr void resize(TContainer&, std::size_t) noexcept {};
-
-  template<uint8_t e, typename TOut = std::size_t>
-  consteval TOut pow2_ce()
-  {
-    constexpr auto bitSize = sizeof(TOut) * CHAR_BIT;
-    static_assert(e >= 0 && e < bitSize);
-    return TOut{ 1 } << e;
-  }
-
-  template<typename TIn, typename TOut = std::size_t>
-  constexpr TOut pow2(TIn e) noexcept
-  {
-    assert(e >= 0 && e < (sizeof(TOut) * CHAR_BIT));
-    return TOut{ 1 } << e;
-  }
-
-  constexpr void inplaceMerge(auto const& comparator, auto& entityIDs, std::size_t middleIndex) noexcept
-  {
-    auto const beginIt = entityIDs.begin();
-    auto const middleIt = beginIt + middleIndex;
-    auto const endIt = entityIDs.end();
-    std::sort(middleIt, endIt, comparator);
-    std::inplace_merge(beginIt, middleIt, endIt, comparator);
-  }
-
-  template<dim_t DIMENSION_NO, depth_t MAX_THEORETICAL_DEPTH_ID>
-  static constexpr std::size_t EstimateNodeNumber(std::size_t elementNo, depth_t maxDepthID, std::size_t maxElementNo) noexcept
-  {
-    assert(maxElementNo > 0);
-    assert(maxDepthID > 0);
-
-    if (elementNo < 10)
-      return 10;
-
-    auto constexpr rMult = 1.5;
-    constexpr depth_t bitSize = sizeof(std::size_t) * CHAR_BIT;
-    if ((maxDepthID + 1) * DIMENSION_NO < bitSize)
-    {
-      auto const nMaxChild = detail::pow2(maxDepthID * DIMENSION_NO);
-      auto const nElementInNode = elementNo / nMaxChild;
-      if (nElementInNode > maxElementNo / 2)
-        return nMaxChild;
-    }
-
-    auto const nElementInNodeAvg = static_cast<float>(elementNo) / static_cast<float>(maxElementNo);
-    auto const nDepthEstimated = std::min(maxDepthID, static_cast<depth_t>(ceil((log2f(nElementInNodeAvg) + 1.0) / static_cast<float>(DIMENSION_NO))));
-    if (nDepthEstimated * DIMENSION_NO < 64)
-      return static_cast<std::size_t>(1.05 * detail::pow2(nDepthEstimated * std::min<depth_t>(6, DIMENSION_NO)));
-
-    return static_cast<std::size_t>(rMult * nElementInNodeAvg);
-  }
-
-  template<dim_t DIMENSION_NO, depth_t MAX_THEORETICAL_DEPTH_ID>
-  static depth_t EstimateMaxDepth(std::size_t elementNo, std::size_t maxElementNo) noexcept
-  {
-    if (elementNo <= maxElementNo)
-      return 2;
-
-    auto const nLeaf = elementNo / maxElementNo;
-    // nLeaf = (2^nDepth)^DIMENSION_NO
-    return std::clamp(static_cast<depth_t>(std::log2(nLeaf) / static_cast<double>(DIMENSION_NO)), depth_t(2), MAX_THEORETICAL_DEPTH_ID);
-  }
-
-} // namespace OrthoTree::detail
-
-
-#ifdef _MSC_VER
-#pragma warning(default : 4715)
-#endif
-
-#ifdef __clang__
-#pragma clang diagnostic pop
-#endif
-
-#ifdef __GNUC__
-#pragma GCC diagnostic pop
-#endif
-
-
-namespace OrthoTree::detail
-{
-
-  // Internal geometry system which
-  //  - can be instantiated
-  //  - is float-based (and not suffer from integer arithmetic issues)
-  template<typename TGeometryAdapter>
-  struct InternalGeometryModule
-  {
-    using GA = TGeometryAdapter;
-
-    using TScalar = typename GA::Scalar;
-    using TFloatScalar = typename GA::FloatScalar;
-    using TVector = typename GA::Vector;
-    using TBox = typename GA::Box;
-    using TRay = typename GA::Ray;
-    using TPlane = typename GA::Plane;
-
-    static constexpr dim_t DIMENSION_NO = GA::DIMENSION_NO;
-
-    using Geometry = GA::FloatScalar;
-    using Vector = std::array<Geometry, DIMENSION_NO>;
-
-    struct Box
-    {
-      Vector Min, Max;
-
-      template<typename TArchive>
-      void serialize(TArchive& ar)
-      {
-        ar& ORTHOTREE_NVP_INT(Min);
-        ar& ORTHOTREE_NVP_INT(Max);
-      }
-    };
-
-    static constexpr Geometry Size2(Vector const& vector) noexcept
-    {
-      auto d2 = Geometry{ 0 };
-      ORTHOTREE_LOOPIVDEP
-      for (dim_t dimensionID = 0; dimensionID < DIMENSION_NO; ++dimensionID)
-        d2 += vector[dimensionID] * vector[dimensionID];
-
-      return d2;
-    }
-
-    static Geometry Size(Vector const& vector) noexcept { return std::sqrt(Size2(vector)); }
-
-    static constexpr Vector GetBoxCenter(Box const& box) noexcept
-    {
-      Vector center;
-      static_for<DIMENSION_NO>([&](auto dimensionID) { center[dimensionID] = (box.Min[dimensionID] + box.Max[dimensionID]) * Geometry(0.5); });
-      return center;
-    }
-
-    static constexpr Vector Multiply(Vector const& v, Geometry scalar) noexcept
-    {
-      Vector result;
-      static_for<DIMENSION_NO>([&](auto dimensionID) { result[dimensionID] = v[dimensionID] * scalar; });
-      return result;
-    }
-
-    static constexpr Vector Sub(Vector const& v1, Vector const& v2) noexcept
-    {
-      Vector v;
-      static_for<DIMENSION_NO>([&](auto dimensionID) { v[dimensionID] = v1[dimensionID] - v2[dimensionID]; });
-      return v;
-    }
-
-    static constexpr Vector Add(Vector const& v1, Vector const& v2) noexcept
-    {
-      Vector v;
-      static_for<DIMENSION_NO>([&](auto dimensionID) { v[dimensionID] = v1[dimensionID] + v2[dimensionID]; });
-      return v;
-    }
-
-    static constexpr Vector GetBoxMinPointAD(TBox const& box) noexcept
-    {
-      Vector minPoint;
-      static_for<DIMENSION_NO>([&](auto dimensionID) { minPoint[dimensionID] = Geometry(GA::GetBoxMinC(box, dimensionID)); });
-      return minPoint;
-    }
-
-    static constexpr Vector GetBoxCenterAD(TBox const& box) noexcept
-    {
-      Vector center;
-      static_for<DIMENSION_NO>(
-        [&](auto dimensionID) { center[dimensionID] = (GA::GetBoxMinC(box, dimensionID) + GA::GetBoxMaxC(box, dimensionID)) * Geometry(0.5); });
-      return center;
-    }
-
-    static constexpr Vector GetBoxSizeAD(TBox const& box) noexcept
-    {
-      Vector sizes;
-      static_for<DIMENSION_NO>(
-        [&](auto dimensionID) { sizes[dimensionID] = Geometry((GA::GetBoxMaxC(box, dimensionID) - GA::GetBoxMinC(box, dimensionID))); });
-      return sizes;
-    }
-
-    static constexpr bool AreBoxesOverlappingStrict(Box const& a, Box const& b) noexcept
-    {
-      for (dim_t dimensionID = 0; dimensionID < DIMENSION_NO; ++dimensionID)
-      {
-        if (!(a.Min[dimensionID] < b.Max[dimensionID]) || !(b.Min[dimensionID] < a.Max[dimensionID]))
-          return false;
-      }
-
-      return true;
-    }
-
-    static constexpr bool AreBoxesOverlappingStrictAD(TBox const& a, Box const& b) noexcept
-    {
-      for (dim_t dimensionID = 0; dimensionID < DIMENSION_NO; ++dimensionID)
-      {
-        if (!(Geometry(GA::GetBoxMinC(a, dimensionID)) < b.Max[dimensionID]) || !(b.Min[dimensionID] < Geometry(GA::GetBoxMaxC(a, dimensionID))))
-          return false;
-      }
-
-      return true;
-    }
-
-    static constexpr bool AreBoxesOverlappingWithTolerance(Box const& a, Box const& b, Geometry tolerance) noexcept
-    {
-      if (tolerance >= Geometry(0))
-        return AreBoxesOverlappingStrict(a, b);
-      if (detail::isnan(tolerance))
-        return false;
-
-      for (dim_t dimensionID = 0; dimensionID < DIMENSION_NO; ++dimensionID)
-      {
-        if (!(a.Min[dimensionID] <= a.Max[dimensionID]) || !(b.Min[dimensionID] <= b.Max[dimensionID]))
-          return false;
-        if (!(a.Min[dimensionID] + tolerance < b.Max[dimensionID]) || !(b.Min[dimensionID] + tolerance < a.Max[dimensionID]))
-          return false;
-      }
-
-      return true;
-    }
-
-    static constexpr bool AreBoxesOverlappingWithToleranceAD(TBox const& a, Box const& b, Geometry tolerance) noexcept
-    {
-      if (tolerance >= Geometry(0))
-        return AreBoxesOverlappingStrictAD(a, b);
-      if (detail::isnan(tolerance))
-        return false;
-
-      for (dim_t dimensionID = 0; dimensionID < DIMENSION_NO; ++dimensionID)
-      {
-        auto const aMin = Geometry(GA::GetBoxMinC(a, dimensionID));
-        auto const aMax = Geometry(GA::GetBoxMaxC(a, dimensionID));
-        if (!(aMin <= aMax) || !(b.Min[dimensionID] <= b.Max[dimensionID]))
-          return false;
-        if (!(aMin + tolerance < b.Max[dimensionID]) || !(b.Min[dimensionID] + tolerance < aMax))
-          return false;
-      }
-
-      return true;
-    }
-
-    static constexpr bool AreBoxesWithinDistance(Box const& a, Box const& b, Geometry maxDistance) noexcept
-    {
-      if (detail::isnan(maxDistance))
-        return false;
-
-      auto const tol = maxDistance > Geometry(0) ? maxDistance : Geometry(0);
-      auto const tol2 = tol * tol;
-      Geometry dist2 = {};
-      for (dim_t dimensionID = 0; dimensionID < DIMENSION_NO; ++dimensionID)
-      {
-        if (!(a.Min[dimensionID] <= a.Max[dimensionID]) || !(b.Min[dimensionID] <= b.Max[dimensionID]))
-          return false;
-
-        auto const gap = std::max(a.Min[dimensionID] - b.Max[dimensionID], b.Min[dimensionID] - a.Max[dimensionID]);
-        if (gap > Geometry(0))
-        {
-          if (gap > tol)
-            return false;
-          dist2 += gap * gap;
-        }
-      }
-
-      return dist2 <= tol2;
-    }
-
-    static constexpr bool IsPointWithinBoxDistanceAD(TVector const& point, Box const& box, Geometry maxDistance) noexcept
-    {
-      if (detail::isnan(maxDistance))
-        return false;
-
-      auto const tol = maxDistance > Geometry(0) ? maxDistance : Geometry(0);
-      auto const tol2 = tol * tol;
-      Geometry dist2 = {};
-      for (dim_t dimensionID = 0; dimensionID < DIMENSION_NO; ++dimensionID)
-      {
-        if (!(box.Min[dimensionID] <= box.Max[dimensionID]))
-          return false;
-
-        auto const p = Geometry(GA::GetPointC(point, dimensionID));
-        if (detail::isnan(p))
-          return false;
-
-        auto const gap = std::max(box.Min[dimensionID] - p, p - box.Max[dimensionID]);
-        if (gap > Geometry(0))
-        {
-          if (gap > tol)
-            return false;
-          dist2 += gap * gap;
-        }
-      }
-
-      return dist2 <= tol2;
-    }
-
-    // Conservative rounding slack for boxes reconstructed from {minPoint, size} or nominal grid boundaries
-    static constexpr Box InflateBoxForRounding(Box box) noexcept
-    {
-      constexpr auto relSlack = std::numeric_limits<Geometry>::epsilon() * Geometry(4);
-      constexpr auto absSlack = static_cast<Geometry>(GA::BASE_TOLERANCE);
-      constexpr auto maxVal = std::numeric_limits<Geometry>::max();
-      auto const absC = [](Geometry v) noexcept {
-        return v < Geometry(0) ? -v : v;
-      };
-
-      for (dim_t dimensionID = 0; dimensionID < DIMENSION_NO; ++dimensionID)
-      {
-        if (!(box.Min[dimensionID] <= box.Max[dimensionID]) || box.Min[dimensionID] == maxVal)
-          return box;
-
-        auto const mag = std::max(absC(box.Min[dimensionID]), absC(box.Max[dimensionID]));
-        auto const slack = std::max(absSlack, mag * relSlack);
-        if (detail::isfinite(slack))
-        {
-          box.Min[dimensionID] -= slack;
-          box.Max[dimensionID] += slack;
-        }
-      }
-
-      return box;
-    }
-
-    template<GeometryType GEOMETRY_TYPE>
-    static constexpr bool AreNodeBoxesOverlappingForCollision(Box const& a, Box const& b, Geometry tolerance) noexcept
-    {
-      if constexpr (GEOMETRY_TYPE == GeometryType::Point)
-        return AreBoxesWithinDistance(a, b, tolerance);
-      else if constexpr (GEOMETRY_TYPE == GeometryType::Box)
-        return AreBoxesOverlappingWithTolerance(a, b, tolerance);
-      else
-        static_assert(false, "Unsupported geometry type!");
-    }
-
-    template<typename TEntityGeometry>
-    static constexpr bool DoesEntityOverlapBoxForCollisionAD(TEntityGeometry const& geom, Box const& box, Geometry tolerance) noexcept
-    {
-      using EntityGeometry = std::remove_cvref_t<TEntityGeometry>;
-      if constexpr (std::is_same_v<TVector, EntityGeometry>)
-        return IsPointWithinBoxDistanceAD(geom, box, tolerance);
-      else if constexpr (std::is_same_v<TBox, EntityGeometry>)
-        return AreBoxesOverlappingWithToleranceAD(geom, box, tolerance);
-      else
-        static_assert(false, "Unsupported geometry type!");
-    }
-
-    template<typename TEntityGeometry>
-    static constexpr bool AreEntitiesCollidingAD(TEntityGeometry const& a, TEntityGeometry const& b, Geometry tolerance) noexcept
-    {
-      using EntityGeometry = std::remove_cvref_t<TEntityGeometry>;
-      if constexpr (std::is_same_v<TVector, EntityGeometry>)
-      {
-        if (detail::isnan(tolerance))
-          return false;
-        return GA::ArePointsEqual(a, b, tolerance > Geometry(0) ? tolerance : Geometry(0));
-      }
-      else if constexpr (std::is_same_v<TBox, EntityGeometry>)
-      {
-        return GA::AreBoxesOverlappedStrict(a, b, tolerance);
-      }
-      else
-      {
-        static_assert(false, "Unsupported geometry type!");
-      }
-    }
-
-    template<typename TEntityGeometry>
-    static constexpr Geometry GetEntityCenterCAD(TEntityGeometry const& entityGeometry, dim_t dimensionID) noexcept
-    {
-      using EntityGeometry = std::remove_cvref_t<TEntityGeometry>;
-      if constexpr (std::is_same_v<TVector, EntityGeometry>)
-        return Geometry(GA::GetPointC(entityGeometry, dimensionID));
-      else if constexpr (std::is_same_v<TBox, EntityGeometry>)
-        return Geometry(GA::GetBoxMinC(entityGeometry, dimensionID)) * Geometry(0.5) +
-               Geometry(GA::GetBoxMaxC(entityGeometry, dimensionID)) * Geometry(0.5);
-      else
-        static_assert(false, "Unsupported geometry type!");
-    }
-
-    static bool AreBoxesOverlappingByMinPoint(
-      Vector const& minPointLhs, Vector const& sizeLhs, Vector const& minPointRhs, Vector const& sizeRhs, Geometry tolerance) noexcept
-    {
-      for (dim_t dimensionID = 0; dimensionID < DIMENSION_NO; ++dimensionID)
-      {
-        auto const maxLhs = minPointLhs[dimensionID] + sizeLhs[dimensionID];
-        auto const maxRhs = minPointRhs[dimensionID] + sizeRhs[dimensionID];
-
-        if (maxLhs <= minPointRhs[dimensionID] - tolerance || maxRhs <= minPointLhs[dimensionID] - tolerance)
-          return false;
-      }
-
-      return true;
-    }
-
-    static constexpr void MoveAD(Vector& v, TVector const& moveVector) noexcept
-    {
-      ORTHOTREE_LOOPIVDEP
-      for (dim_t dimensionID = 0; dimensionID < DIMENSION_NO; ++dimensionID)
-        v[dimensionID] += GA::GetPointC(moveVector, dimensionID);
-    }
-
-    static constexpr void MoveAD(Box& box, TVector const& moveVector) noexcept
-    {
-      ORTHOTREE_LOOPIVDEP
-      for (dim_t dimensionID = 0; dimensionID < DIMENSION_NO; ++dimensionID)
-      {
-        box.Min[dimensionID] += GA::GetPointC(moveVector, dimensionID);
-        box.Max[dimensionID] += GA::GetPointC(moveVector, dimensionID);
-      }
-    }
-
-    static constexpr TScalar DotAD(TVector const& ptL, Vector const& ptR) noexcept
-    {
-      auto value = TScalar{};
-      ORTHOTREE_LOOPIVDEP
-      for (dim_t dimensionID = 0; dimensionID < DIMENSION_NO; ++dimensionID)
-        value += GA::GetPointC(ptL, dimensionID) * ptR[dimensionID];
-
-      return value;
-    }
-
-    static constexpr bool DoesRangeContainBox(Geometry rangeMin, Geometry rangeMax, Geometry boxMin, Geometry boxMax, Geometry tolerance) noexcept
-    {
-      if (rangeMin - tolerance > boxMin || boxMin > rangeMax + tolerance)
-        return false;
-
-      if (rangeMin - tolerance > boxMax || boxMax > rangeMax + tolerance)
-        return false;
-
-      return true;
-    }
-
-    static constexpr bool DoesRangeContainBoxAD(TBox const& range, Box const& box, GA::FloatScalar tolerance) noexcept
-    {
-      for (dim_t dimensionID = 0; dimensionID < DIMENSION_NO; ++dimensionID)
-      {
-        if (!DoesRangeContainBox(
-              Geometry(GA::GetBoxMinC(range, dimensionID)), Geometry(GA::GetBoxMaxC(range, dimensionID)), box.Min[dimensionID], box.Max[dimensionID], tolerance))
-        {
-          return false;
-        }
-      }
-      return true;
-    }
-
-    static constexpr bool DoesRangeContainBoxAD(Box const& range, TBox const& box, GA::FloatScalar tolerance) noexcept
-    {
-      for (dim_t dimensionID = 0; dimensionID < DIMENSION_NO; ++dimensionID)
-      {
-        if (!DoesRangeContainBox(
-              range.Min[dimensionID], range.Max[dimensionID], Geometry(GA::GetBoxMinC(box, dimensionID)), Geometry(GA::GetBoxMaxC(box, dimensionID)), tolerance))
-        {
-          return false;
-        }
-      }
-      return true;
-    }
-
-    static constexpr bool DoesRangeContainBoxAD(Box const& range, Box const& box, GA::FloatScalar tolerance) noexcept
-    {
-      for (dim_t dimensionID = 0; dimensionID < DIMENSION_NO; ++dimensionID)
-      {
-        if (!DoesRangeContainBox(range.Min[dimensionID], range.Max[dimensionID], box.Min[dimensionID], box.Max[dimensionID], tolerance))
-        {
-          return false;
-        }
-      }
-      return true;
-    }
-
-    static constexpr bool DoesRangeContainBoxAD(TBox const& range, Vector const& minPoint, Vector const& size, GA::FloatScalar tolerance) noexcept
-    {
-      for (dim_t dimensionID = 0; dimensionID < DIMENSION_NO; ++dimensionID)
-      {
-        const auto boxMax = minPoint[dimensionID] + size[dimensionID];
-
-        if (!DoesRangeContainBox(
-              Geometry(GA::GetBoxMinC(range, dimensionID)), Geometry(GA::GetBoxMaxC(range, dimensionID)), minPoint[dimensionID], boxMax, tolerance))
-        {
-          return false;
-        }
-      }
-      return true;
-    }
-
-    static constexpr PlaneRelation GetBoxPlaneRelationAD(
-      Vector const& minPoint, Vector const& size, TScalar distanceOfOrigo, TVector const& planeNormal, TFloatScalar tolerance) noexcept
-    {
-      assert(GA::IsNormalizedVector(planeNormal));
-
-      Vector center;
-      Vector halfSize;
-      for (dim_t dimensionID = 0; dimensionID < DIMENSION_NO; ++dimensionID)
-      {
-        halfSize[dimensionID] = size[dimensionID] * Geometry(0.5);
-        center[dimensionID] = minPoint[dimensionID] + halfSize[dimensionID];
-      }
-
-      auto radiusProjected = double(tolerance);
-      for (dim_t dimensionID = 0; dimensionID < DIMENSION_NO; ++dimensionID)
-        radiusProjected += halfSize[dimensionID] * std::abs(GA::GetPointC(planeNormal, dimensionID));
-
-      auto const centerProjected = DotAD(planeNormal, center) - distanceOfOrigo;
-
-      if (centerProjected + radiusProjected < 0.0)
-        return PlaneRelation::Negative;
-
-      if (centerProjected - radiusProjected > 0.0)
-        return PlaneRelation::Positive;
-
-      return PlaneRelation::Hit;
-    }
-
-    static consteval Box BoxInvertedInit() noexcept
-    {
-      Box ext;
-      ext.Min.fill(+std::numeric_limits<Geometry>::max());
-      ext.Max.fill(-std::numeric_limits<Geometry>::max());
-      return ext;
-    }
-
-    static constexpr Box GetBoxAD(TBox const& box) noexcept
-    {
-      Box boxIGM;
-      detail::static_for<DIMENSION_NO>([&](auto dimensionID) {
-        boxIGM.Min[dimensionID] = Geometry(GA::GetBoxMinC(box, dimensionID));
-        boxIGM.Max[dimensionID] = Geometry(GA::GetBoxMaxC(box, dimensionID));
-      });
-
-      return boxIGM;
-    }
-
-    static constexpr Box GetBoxAD(TVector const& point) noexcept
-    {
-      Box boxIGM;
-      detail::static_for<DIMENSION_NO>([&](auto dimensionID) {
-        auto const pointValue = Geometry(GA::GetPointC(point, dimensionID));
-        boxIGM.Min[dimensionID] = pointValue;
-        boxIGM.Max[dimensionID] = pointValue;
-      });
-
-      return boxIGM;
-    }
-
-    template<typename TEntityGeometry>
-    static constexpr void UniteInBoxAD(Box& box, TEntityGeometry const& entityGeometry) noexcept
-    {
-      using EntityGeometry = std::remove_cv_t<TEntityGeometry>;
-
-      detail::static_for<DIMENSION_NO>([&](auto dimensionID) {
-        if constexpr (std::is_same_v<TVector, EntityGeometry>)
-        {
-          auto const point = Geometry(GA::GetPointC(entityGeometry, dimensionID));
-          box.Min[dimensionID] = std::min(box.Min[dimensionID], point);
-          box.Max[dimensionID] = std::max(box.Max[dimensionID], point);
-        }
-        else if constexpr (std::is_same_v<TBox, EntityGeometry>)
-        {
-          box.Min[dimensionID] = std::min(box.Min[dimensionID], Geometry(GA::GetBoxMinC(entityGeometry, dimensionID)));
-          box.Max[dimensionID] = std::max(box.Max[dimensionID], Geometry(GA::GetBoxMaxC(entityGeometry, dimensionID)));
-        }
-        else if constexpr (std::is_same_v<Box, EntityGeometry>)
-        {
-          box.Min[dimensionID] = std::min(box.Min[dimensionID], entityGeometry.Min[dimensionID]);
-          box.Max[dimensionID] = std::max(box.Max[dimensionID], entityGeometry.Max[dimensionID]);
-        }
-        else
-        {
-          static_assert(false);
-        }
-      });
-    }
-
-    template<typename EA>
-    static constexpr Box GetBoundingBoxAD(typename EA::EntityContainerView entities) noexcept
-    {
-      auto ext = BoxInvertedInit();
-      for (auto const& entity : entities)
-      {
-        auto const& entityGeometry = EA::GetGeometry(entity);
-        if constexpr (EA::GEOMETRY_TYPE == GeometryType::Point)
-        {
-          detail::static_for<GA::DIMENSION_NO>([&](auto dimensionID) {
-            auto const pointValue = Geometry(GA::GetPointC(entityGeometry, dimensionID));
-            ext.Min[dimensionID] = std::min(ext.Min[dimensionID], pointValue);
-            ext.Max[dimensionID] = std::max(ext.Max[dimensionID], pointValue);
-          });
-        }
-        else if constexpr (EA::GEOMETRY_TYPE == GeometryType::Box)
-        {
-          detail::static_for<GA::DIMENSION_NO>([&](auto dimensionID) {
-            ext.Min[dimensionID] = std::min(ext.Min[dimensionID], Geometry(GA::GetBoxMinC(entityGeometry, dimensionID)));
-            ext.Max[dimensionID] = std::max(ext.Max[dimensionID], Geometry(GA::GetBoxMaxC(entityGeometry, dimensionID)));
-          });
-        }
-        else
-        {
-          static_assert(false);
-        }
-      }
-      return ext;
-    }
-
-    static constexpr bool DoesBoxContainPointAD(Box const& box, TVector const& point, TFloatScalar tolerance = GA::Tolerance) noexcept
-    {
-      if (tolerance != 0.0)
-      {
-        assert(tolerance > 0);
-        for (dim_t dimensionID = 0; dimensionID < DIMENSION_NO; ++dimensionID)
-        {
-          auto const pointValue = Geometry(GA::GetPointC(point, dimensionID));
-
-          if (!(box.Min[dimensionID] - tolerance < pointValue && pointValue < box.Max[dimensionID] + tolerance))
-            return false;
-        }
-      }
-      else
-      {
-        for (dim_t dimensionID = 0; dimensionID < DIMENSION_NO; ++dimensionID)
-        {
-          auto const pointValue = Geometry(GA::GetPointC(point, dimensionID));
-
-          if (!(box.Min[dimensionID] <= pointValue && pointValue <= box.Max[dimensionID]))
-            return false;
-        }
-      }
-      return true;
-    }
-
-    static constexpr bool DoesBoxContainPointAD(Vector const& minPoint, Vector const& size, TVector const& point, TFloatScalar tolerance = GA::Tolerance) noexcept
-    {
-      if (tolerance != 0.0)
-      {
-        assert(tolerance > 0);
-        for (dim_t dimensionID = 0; dimensionID < DIMENSION_NO; ++dimensionID)
-        {
-          auto const halfSize = size[dimensionID] * Geometry(0.5);
-          auto const pointDistance = std::abs(Geometry(GA::GetPointC(point, dimensionID)) - minPoint[dimensionID] - halfSize);
-          if (pointDistance >= halfSize + tolerance)
-            return false;
-        }
-      }
-      else
-      {
-        for (dim_t dimensionID = 0; dimensionID < DIMENSION_NO; ++dimensionID)
-        {
-          auto const halfSize = size[dimensionID] * Geometry(0.5);
-          auto const pointDistance = std::abs(Geometry(GA::GetPointC(point, dimensionID)) - minPoint[dimensionID] - halfSize);
-          if (pointDistance > halfSize)
-            return false;
-        }
-      }
-      return true;
-    }
-
-    static Geometry GetBoxWallDistanceAD(TVector const& searchPoint, Vector const& minPoint, Vector const& size, bool isInsideConsideredAsZero) noexcept
-    {
-      Vector centerDistance;
-      Vector halfSize;
-      bool isInside = true;
-      for (dim_t dimensionID = 0; dimensionID < DIMENSION_NO; ++dimensionID)
-      {
-        halfSize[dimensionID] = size[dimensionID] * Geometry(0.5);
-        centerDistance[dimensionID] = std::abs(minPoint[dimensionID] + halfSize[dimensionID] - Geometry(GA::GetPointC(searchPoint, dimensionID)));
-        isInside &= centerDistance[dimensionID] <= halfSize[dimensionID];
-      }
-
-      if (isInside)
-      {
-        if (isInsideConsideredAsZero)
-          return Geometry{};
-
-        auto minWallDistance = halfSize[0];
-        for (dim_t dimensionID = 0; dimensionID < DIMENSION_NO; ++dimensionID)
-        {
-          auto const wallDistance = halfSize[dimensionID] - centerDistance[dimensionID];
-          minWallDistance = std::min(minWallDistance, wallDistance);
-        }
-        return minWallDistance;
-      }
-      else
-      {
-        Vector distance;
-        for (dim_t dimensionID = 0; dimensionID < DIMENSION_NO; ++dimensionID)
-        {
-          distance[dimensionID] = std::max(Geometry{}, centerDistance[dimensionID] - halfSize[dimensionID]);
-        }
-        return Size(distance);
-      }
-    }
-
-    static constexpr Geometry GetBoxExtentSum(Box const& box) noexcept
-    {
-      Geometry sum = {};
-      for (dim_t dimensionID = 0; dimensionID < DIMENSION_NO; ++dimensionID)
-        sum += box.Max[dimensionID] - box.Min[dimensionID];
-      return sum;
-    }
-
-    static constexpr Geometry GetBoxSplitCostMetric(Box const& box, [[maybe_unused]] bool useLinearMetric = false) noexcept
-    {
-      if constexpr (DIMENSION_NO == 1)
-      {
-        return box.Max[0] - box.Min[0];
-      }
-      else if constexpr (DIMENSION_NO == 2)
-      {
-        return (box.Max[0] - box.Min[0]) + (box.Max[1] - box.Min[1]);
-      }
-      else if constexpr (DIMENSION_NO == 3)
-      {
-        auto const dx = box.Max[0] - box.Min[0];
-        auto const dy = box.Max[1] - box.Min[1];
-        auto const dz = box.Max[2] - box.Min[2];
-        if (useLinearMetric)
-          return dx + dy + dz;
-        return dx * dy + dy * dz + dz * dx;
-      }
-      else
-      {
-        return GetBoxExtentSum(box);
-      }
-    }
-
-    static constexpr Geometry GetVolumeAD(Box const& range) noexcept
-    {
-      Geometry volume = 1.0;
-      for (dim_t dimensionID = 0; dimensionID < DIMENSION_NO; ++dimensionID)
-      {
-        volume *= range.Max[dimensionID] - range.Min[dimensionID];
-      }
-      return volume;
-    }
-
-    static constexpr Geometry GetVolumeAD(TBox const& range) noexcept
-    {
-      Geometry volume = 1.0;
-      for (dim_t dimensionID = 0; dimensionID < DIMENSION_NO; ++dimensionID)
-      {
-        volume *= Geometry(GA::GetBoxMaxC(range, dimensionID) - GA::GetBoxMinC(range, dimensionID));
-      }
-      return volume;
-    }
-
-    static constexpr Geometry GetSurfaceAreaAD(Box const& range) noexcept
-    {
-      if constexpr (DIMENSION_NO == 2)
-      {
-        return ((range.Max[0] - range.Min[0]) + (range.Max[1] - range.Min[1])) * 2.0;
-      }
-      else if constexpr (DIMENSION_NO == 3)
-      {
-        auto const dx = range.Max[0] - range.Min[0];
-        auto const dy = range.Max[1] - range.Min[1];
-        auto const dz = range.Max[2] - range.Min[2];
-        return (dx * dy + dy * dz + dz * dx) * 2.0;
-      }
-      else
-      {
-        Geometry surfaceArea = 0.0;
-        static_for<DIMENSION_NO>([&](auto dimensionID) {
-          Geometry faceArea = 1.0;
-          static_for<DIMENSION_NO>([&](auto otherDimID) {
-            if (otherDimID != dimensionID)
-              faceArea *= (range.Max[otherDimID] - range.Min[otherDimID]);
-          });
-          surfaceArea += faceArea;
-        });
-        return surfaceArea * 2.0;
-      }
-    }
-
-    static constexpr Geometry GetSurfaceAreaAD(TBox const& range) noexcept
-    {
-      if constexpr (DIMENSION_NO == 2)
-      {
-        return (Geometry(GA::GetBoxMaxC(range, 0) - GA::GetBoxMinC(range, 0)) + Geometry(GA::GetBoxMaxC(range, 1) - GA::GetBoxMinC(range, 1))) * 2.0;
-      }
-      else if constexpr (DIMENSION_NO == 3)
-      {
-        auto const dx = Geometry(GA::GetBoxMaxC(range, 0) - GA::GetBoxMinC(range, 0));
-        auto const dy = Geometry(GA::GetBoxMaxC(range, 1) - GA::GetBoxMinC(range, 1));
-        auto const dz = Geometry(GA::GetBoxMaxC(range, 2) - GA::GetBoxMinC(range, 2));
-        return (dx * dy + dy * dz + dz * dx) * 2.0;
-      }
-      else
-      {
-        Geometry surfaceArea = 0.0;
-        static_for<DIMENSION_NO>([&](auto dimensionID) {
-          Geometry faceArea = 1.0;
-          static_for<DIMENSION_NO>([&](auto otherDimID) {
-            if (otherDimID != dimensionID)
-              faceArea *= Geometry(GA::GetBoxMaxC(range, otherDimID) - GA::GetBoxMinC(range, otherDimID));
-          });
-          surfaceArea += faceArea;
-        });
-        return surfaceArea * 2.0;
-      }
-    }
-
-    class RayHitTester
-    {
-    public:
-      constexpr static std::optional<RayHitTester> Make(const TVector& origin, const TVector& normalizedDirection, Geometry minTolerance, Geometry toleranceIncrement)
-      {
-        if (!GA::IsNormalizedVector(normalizedDirection))
-        {
-          assert(false && "Normalized vector is required for Ray direction!");
-          return std::nullopt;
-        }
-
-        auto boxPickTester = std::optional<RayHitTester>(std::in_place, RayHitTester{});
-        for (dim_t dimensionID = 0; dimensionID < DIMENSION_NO; ++dimensionID)
-          boxPickTester->m_origin[dimensionID] = GA::GetPointC(origin, dimensionID);
-
-        boxPickTester->m_minTolerance = minTolerance;
-        boxPickTester->m_toleranceIncrement = toleranceIncrement;
-
-        detail::static_for<DIMENSION_NO>(
-          [&](dim_t dimensionID) noexcept { boxPickTester->m_normalizedDirection[dimensionID] = GA::GetPointC(normalizedDirection, dimensionID); });
-
-        for (dim_t dimensionID = 0; dimensionID < DIMENSION_NO; ++dimensionID)
-        {
-          auto const nd = Geometry(GA::GetPointC(normalizedDirection, dimensionID));
-          auto const isNanCompnent = std::fabs(nd) < 2.0 * std::numeric_limits<Geometry>::epsilon();
-          boxPickTester->m_inverseDirection[dimensionID] = isNanCompnent ? std::numeric_limits<Geometry>::quiet_NaN() : (Geometry(1) / nd);
-          boxPickTester->m_signInfo.set(dimensionID, nd < 0);
-          boxPickTester->m_isZeroDirection.set(dimensionID, isNanCompnent);
-          boxPickTester->m_hasNaNComponent |= isNanCompnent;
-        }
-
-        return boxPickTester;
-      }
-
-      struct PickResult
-      {
-        Geometry enterDistance, exitDistance;
-      };
-
-      template<bool isConeToleranceConsidered = true>
-      constexpr std::optional<PickResult> Hit(const Vector& minPoint, const Vector& size) const noexcept
-      {
-        Vector minDifference, maxDifference;
-        detail::static_for<DIMENSION_NO>(
-          [&](dim_t dimensionID) noexcept { minDifference[dimensionID] = minPoint[dimensionID] - m_origin[dimensionID]; });
-        detail::static_for<DIMENSION_NO>(
-          [&](dim_t dimensionID) noexcept { maxDifference[dimensionID] = minPoint[dimensionID] + size[dimensionID] - m_origin[dimensionID]; });
-
-        return BoxHitTest<isConeToleranceConsidered>(minDifference, maxDifference);
-      }
-
-      template<bool isConeToleranceConsidered = true>
-      constexpr std::optional<PickResult> Hit(const TBox& box) const noexcept
-      {
-        Vector minDifference, maxDifference;
-        detail::static_for<DIMENSION_NO>(
-          [&](dim_t dimensionID) noexcept { minDifference[dimensionID] = GA::GetBoxMinC(box, dimensionID) - m_origin[dimensionID]; });
-        detail::static_for<DIMENSION_NO>(
-          [&](dim_t dimensionID) noexcept { maxDifference[dimensionID] = GA::GetBoxMaxC(box, dimensionID) - m_origin[dimensionID]; });
-
-        return BoxHitTest<isConeToleranceConsidered>(minDifference, maxDifference);
-      }
-
-      template<bool isConeToleranceConsidered = true>
-      constexpr std::optional<PickResult> Hit(const TVector& point) const noexcept
-      {
-        Vector v;
-        detail::static_for<DIMENSION_NO>([&](dim_t d) noexcept { v[d] = GA::GetPointC(point, d) - m_origin[d]; });
-
-        auto t = Geometry{};
-        detail::static_for<DIMENSION_NO>([&](dim_t d) noexcept { t += v[d] * m_normalizedDirection[d]; });
-
-        auto length2 = Geometry{};
-        detail::static_for<DIMENSION_NO>([&](dim_t d) noexcept { length2 += v[d] * v[d]; });
-        auto const dist2 = std::max(Geometry(0), length2 - t * t);
-
-        Geometry currentTolerance;
-        if constexpr (isConeToleranceConsidered)
-        {
-          currentTolerance = std::max(Geometry(0), t) * m_toleranceIncrement + m_minTolerance;
-        }
-        else
-        {
-          currentTolerance = m_minTolerance;
-        }
-
-        if (dist2 <= (currentTolerance * currentTolerance) && t >= -currentTolerance)
-          return PickResult{ .enterDistance = std::max(Geometry(0), t - currentTolerance), .exitDistance = t + currentTolerance };
-
-        return std::nullopt;
-      }
-
-    private:
-      constexpr RayHitTester() = default;
-
-      template<bool isConeToleranceConsidered = true>
-      constexpr std::optional<PickResult> BoxHitTest(const Vector& minDifference, const Vector& maxDifference) const noexcept
-      {
-        std::optional pickResult =
-          PickResult{ .enterDistance = -std::numeric_limits<Geometry>::max(), .exitDistance = std::numeric_limits<Geometry>::max() };
-
-        // plane distances
-        std::array<Vector, 2> pd;
-        detail::static_for<DIMENSION_NO>(
-          [&](dim_t dimensionID) noexcept { pd[0][dimensionID] = minDifference[dimensionID] * m_inverseDirection[dimensionID]; });
-        detail::static_for<DIMENSION_NO>(
-          [&](dim_t dimensionID) noexcept { pd[1][dimensionID] = maxDifference[dimensionID] * m_inverseDirection[dimensionID]; });
-
-        // Find the largest entering distance and the smallest exiting distance. fmax/fmin handles NaN correctly.
-        if (m_hasNaNComponent)
-        {
-          detail::static_for<DIMENSION_NO>([&](dim_t dimensionID) noexcept {
-            if (!m_isZeroDirection.test(dimensionID))
-              pickResult->enterDistance = std::fmax(pickResult->enterDistance, pd[m_signInfo[dimensionID]][dimensionID]);
-          });
-          detail::static_for<DIMENSION_NO>([&](dim_t dimensionID) noexcept {
-            if (!m_isZeroDirection.test(dimensionID))
-              pickResult->exitDistance = std::fmin(pickResult->exitDistance, pd[1 - m_signInfo[dimensionID]][dimensionID]);
-          });
-        }
-        else
-        {
-          detail::static_for<DIMENSION_NO>([&](dim_t dimensionID) noexcept {
-            pickResult->enterDistance = std::max(pickResult->enterDistance, pd[m_signInfo[dimensionID]][dimensionID]);
-          });
-          detail::static_for<DIMENSION_NO>([&](dim_t dimensionID) noexcept {
-            pickResult->exitDistance = std::min(pickResult->exitDistance, pd[1 - m_signInfo[dimensionID]][dimensionID]);
-          });
-        }
-
-        // enterDistance/exitDistance is not Nan from here
-
-        // Apply tolerance
-        auto exitTolerance = Geometry{};
-        if constexpr (isConeToleranceConsidered)
-        {
-          exitTolerance = std::max(Geometry(0), pickResult->exitDistance) * m_toleranceIncrement + m_minTolerance;
-
-          pickResult->enterDistance -= Geometry(0.5) * (std::max(Geometry(0), pickResult->enterDistance) * m_toleranceIncrement + m_minTolerance);
-          pickResult->exitDistance += Geometry(0.5) * (std::max(Geometry(0), pickResult->exitDistance) * m_toleranceIncrement + m_minTolerance);
-        }
-        else
-        { // Numerical inaccuracies could cause false-miss
-          exitTolerance = Geometry(0.5) * std::max(Geometry(1), pickResult->exitDistance) * std::numeric_limits<Geometry>::epsilon();
-
-          pickResult->enterDistance -= exitTolerance;
-          pickResult->exitDistance += exitTolerance;
-        }
-
-        // Only real, ray-direction hit is allowed
-        if (pickResult->enterDistance >= pickResult->exitDistance || pickResult->exitDistance <= Geometry(0))
-        {
-          pickResult = std::nullopt;
-          return pickResult;
-        }
-
-        // Ray origin inside the box case
-        pickResult->enterDistance = std::max(Geometry(0), pickResult->enterDistance);
-
-        // Handle zero direction components
-        if (m_hasNaNComponent)
-        {
-          for (dim_t dimensionID = 0; dimensionID < DIMENSION_NO; ++dimensionID)
-          {
-            if (!m_isZeroDirection.test(dimensionID))
-              continue;
-
-            if (minDifference[dimensionID] > exitTolerance || maxDifference[dimensionID] < -exitTolerance)
-            {
-              pickResult.reset();
-              return pickResult;
-            }
-          }
-        }
-
-        return pickResult;
-      }
-
-    private:
-      Vector m_origin;
-      Vector m_inverseDirection;
-      Vector m_normalizedDirection;
-      Geometry m_minTolerance;
-      Geometry m_toleranceIncrement;
-      std::bitset<DIMENSION_NO> m_signInfo = {};
-      std::bitset<DIMENSION_NO> m_isZeroDirection = {};
-      bool m_hasNaNComponent = false;
-    };
-  };
-} // namespace OrthoTree::detail
-
-
-namespace OrthoTree::detail
-{
-  using PageID = std::uint32_t;
-  static constexpr PageID PRIMARY_PAGEID = 0;
-  static constexpr PageID MAIN_PAGEID = PRIMARY_PAGEID; // legacy alias for serialization
-  static constexpr PageID INVALID_PAGEID = std::numeric_limits<PageID>::max();
-
-  template<typename T>
-  using MemoryBlock = std::span<T>;
-
-  template<typename T>
-  struct MemorySegment
-  {
-    PageID pageID = PRIMARY_PAGEID;
-    MemoryBlock<T> segment;
-  };
-
-  // RawPage: std::vector<T> like container without initialization
-  template<typename T, typename Allocator = std::allocator<T>>
-  class RawPage
-  {
-  public:
-    constexpr RawPage() noexcept = default;
-    constexpr RawPage(RawPage const&) = delete;
-    constexpr RawPage& operator=(RawPage const&) = delete;
-
-    constexpr RawPage(RawPage&& o) noexcept
-    : m_data(o.m_data)
-    , m_size(o.m_size)
-    , m_capacity(o.m_capacity)
-    {
-      o.m_data = nullptr;
-      o.m_size = o.m_capacity = 0;
-    }
-
-    constexpr RawPage& operator=(RawPage&& o) noexcept
-    {
-      if (this != &o)
-      {
-        Free();
-        m_data = o.m_data;
-        m_size = o.m_size;
-        m_capacity = o.m_capacity;
-        o.m_data = nullptr;
-        o.m_size = o.m_capacity = 0;
-      }
-      return *this;
-    }
-
-    constexpr ~RawPage() noexcept { Free(); }
-
-    constexpr void Allocate(std::size_t size, std::size_t capacity = -1) noexcept
-    {
-      Free();
-      if (size == 0)
-        return;
-
-      m_capacity = capacity == -1 ? CalcCapacity(size) : capacity;
-      m_data = Allocator{}.allocate(m_capacity);
-      m_size = size;
-      if constexpr (!std::is_trivially_copyable_v<T> && std::is_default_constructible_v<T>)
-        std::uninitialized_default_construct_n(m_data, size);
-    }
-
-    constexpr void Free() noexcept
-    {
-      if (!m_data)
-        return;
-
-      if constexpr (!std::is_trivially_copyable_v<T> && std::is_default_constructible_v<T> && !std::is_trivially_destructible_v<T>)
-        std::destroy_n(m_data, m_size);
-
-      Allocator{}.deallocate(m_data, m_capacity);
-      m_data = nullptr;
-      m_size = m_capacity = 0;
-    }
-
-    // Resize: allocates more if needed (doubling capacity), default-constructs new elements.
-    constexpr void Resize(std::size_t newSize) noexcept
-    {
-      if (newSize > m_capacity)
-      {
-        std::size_t newCapacity = CalcCapacity(newSize);
-        T* nd = Allocator{}.allocate(newCapacity);
-        if (m_data && m_size > 0)
-        {
-          if constexpr (std::is_trivially_copyable_v<T>)
-            std::memcpy(nd, m_data, m_size * sizeof(T));
-          else
-            std::uninitialized_move_n(m_data, m_size, nd);
-        }
-        if constexpr (!std::is_trivially_copyable_v<T> && std::is_default_constructible_v<T>)
-          std::uninitialized_default_construct_n(nd + m_size, newSize - m_size);
-        Free();
-        m_data = nd;
-        m_capacity = newCapacity;
-      }
-      else
-      {
-        if (newSize > m_size)
-        {
-          if constexpr (!std::is_trivially_copyable_v<T> && std::is_default_constructible_v<T>)
-            std::uninitialized_default_construct_n(m_data + m_size, newSize - m_size);
-        }
-        else if (newSize < m_size)
-        {
-          if constexpr (!std::is_trivially_destructible_v<T>)
-            std::destroy_n(m_data + newSize, m_size - newSize);
-        }
-      }
-      m_size = newSize;
-    }
-
-    constexpr T* Data() const noexcept { return m_data; }
-    constexpr std::size_t Size() const noexcept { return m_size; }
-    constexpr std::size_t Capacity() const noexcept { return m_capacity; }
-
-  private:
-    static constexpr std::size_t CalcCapacity(std::size_t size) noexcept
-    {
-      return std::clamp(std::bit_ceil(size), static_cast<std::size_t>(1.10 * size), static_cast<std::size_t>(1.30 * size));
-    }
-
-  private:
-    T* m_data = nullptr;
-    std::size_t m_size = 0;     // logical used size
-    std::size_t m_capacity = 0; // physical allocation size
-  };
-
-
-  template<typename T>
-  class AllocatorInterface
-  {
-  public:
-    virtual ~AllocatorInterface() = default;
-    virtual MemorySegment<T> Allocate(std::size_t capacity) noexcept = 0;
-    virtual void Deallocate(MemorySegment<T>& segment) noexcept = 0;
-    virtual bool TryToExtend(PageID pageID, MemoryBlock<T>& segment, std::size_t sizeIncrease) noexcept = 0;
-    virtual bool TryToShrink(PageID pageID, MemoryBlock<T>& segment, std::size_t sizeDecrease) noexcept = 0;
-    virtual void Reset() noexcept = 0;
-  };
-
-
-  template<typename T, std::size_t BUCKET_SIZE>
-  class BucketAllocator : public AllocatorInterface<T>
-  {
-  public:
-    static constexpr std::size_t POOL_SIZE = std::max<std::size_t>(64, 16 * 1024 / sizeof(T) / BUCKET_SIZE);
-    struct Page
-    {
-    private:
-      alignas(T) std::byte m_data[POOL_SIZE * BUCKET_SIZE * sizeof(T)];
-
-    public:
-      std::uint16_t pageOccupancy = 0;
-      constexpr T* data() noexcept { return reinterpret_cast<T*>(m_data); }
-    };
-
-  public:
-    constexpr explicit BucketAllocator() noexcept = default;
-    constexpr explicit BucketAllocator(BucketAllocator&&) noexcept = default;
-    constexpr BucketAllocator& operator=(BucketAllocator&&) noexcept = default;
-
-    constexpr MemorySegment<T> Allocate(std::size_t size) noexcept override
-    {
-      assert(size <= BUCKET_SIZE);
-
-      T* bucketPtr = nullptr;
-      PageID pageID = 0;
-
-      if (m_freeList.empty())
-      {
-        if (m_pages.empty() || m_cursor == POOL_SIZE * BUCKET_SIZE)
-        {
-          m_pages.emplace_back(new Page);
-          m_cursor = 0;
-        }
-
-        pageID = PageID(m_pages.size() - 1);
-        bucketPtr = m_pages.back()->data() + m_cursor;
-        m_cursor += BUCKET_SIZE;
-      }
-      else
-      {
-        auto item = m_freeList.back();
-        m_freeList.pop_back();
-        pageID = item.first;
-        bucketPtr = m_pages[pageID]->data() + item.second;
-      }
-
-      ++m_pages[pageID]->pageOccupancy;
-
-      if constexpr (!std::is_trivially_copyable_v<T> && std::is_default_constructible_v<T>)
-        std::uninitialized_default_construct_n(bucketPtr, size);
-
-      return { pageID, std::span<T>(bucketPtr, size) };
-    }
-
-    constexpr void Deallocate(MemorySegment<T>& segment) noexcept override
-    {
-      assert(segment.pageID < m_pages.size());
-      if (segment.pageID >= m_pages.size())
-        return;
-
-      if constexpr (!std::is_trivially_copyable_v<T> && std::is_default_constructible_v<T> && !std::is_trivially_destructible_v<T>)
-        std::destroy_n(segment.segment.data(), segment.segment.size());
-
-      assert(m_pages[segment.pageID]);
-      assert(m_pages[segment.pageID]->pageOccupancy > 0);
-      --m_pages[segment.pageID]->pageOccupancy;
-
-      // If it matches the current cursor, just move cursor back
-      if (segment.pageID == m_pages.size() - 1 && segment.segment.data() == (m_pages.back()->data() + (m_cursor - BUCKET_SIZE)))
-      {
-        m_cursor -= BUCKET_SIZE;
-      }
-      else
-      {
-        m_freeList.push_back({ segment.pageID, static_cast<std::uint16_t>(segment.segment.data() - m_pages[segment.pageID]->data()) });
-      }
-
-      // Recursive reclamation of terminal empty pages
-      while (!m_pages.empty() && m_pages.back()->pageOccupancy == 0)
-      {
-        PageID const lastPageID = PageID(m_pages.size() - 1);
-        std::erase_if(m_freeList, [lastPageID](auto const& p) { return p.first == lastPageID; });
-        m_pages.pop_back();
-        m_cursor = POOL_SIZE * BUCKET_SIZE;
-      }
-    }
-
-    constexpr bool TryToExtend(PageID pageID, MemoryBlock<T>& segment, std::size_t sizeIncrease) noexcept override
-    {
-      assert(pageID < m_pages.size());
-      if (pageID >= m_pages.size())
-        return false;
-
-      assert(m_pages[pageID]);
-      auto const requestedSize = segment.size() + sizeIncrease;
-      if (requestedSize > BUCKET_SIZE)
-        return false;
-
-      if constexpr (!std::is_trivially_copyable_v<T> && std::is_default_constructible_v<T>)
-        std::uninitialized_default_construct_n(segment.data() + segment.size(), sizeIncrease);
-
-      segment = std::span<T>(segment.data(), requestedSize);
-      return true;
-    }
-
-    constexpr bool TryToShrink(PageID pageID, MemoryBlock<T>& segment, std::size_t sizeDecrease) noexcept override
-    {
-      assert(pageID < m_pages.size());
-      if (pageID >= m_pages.size())
-        return false;
-
-      assert(m_pages[pageID]);
-      auto const requestedSize = segment.size() - sizeDecrease;
-      if (requestedSize < 1)
-        return false;
-
-      if constexpr (!std::is_trivially_destructible_v<T>)
-        std::destroy_n(segment.data() + requestedSize, sizeDecrease);
-
-      segment = std::span<T>(segment.data(), requestedSize);
-      return true;
-    }
-
-    constexpr void Reset() noexcept override
-    {
-      m_pages.clear();
-      m_freeList.clear();
-      m_cursor = 0;
-    }
-
-  private:
-    std::vector<std::unique_ptr<Page>> m_pages;
-    std::vector<std::pair<PageID, std::uint16_t>> m_freeList;
-    std::uint16_t m_cursor = 0;
-
-    static_assert(std::numeric_limits<decltype(m_cursor)>::max() > POOL_SIZE * BUCKET_SIZE);
-  };
-
-
-  template<typename T>
-  class PagedHeapAllocator : public AllocatorInterface<T>
-  {
-  public:
-    constexpr explicit PagedHeapAllocator() noexcept = default;
-
-    constexpr MemorySegment<T> Allocate(std::size_t capacity) noexcept override
-    {
-      if (capacity == 0)
-        return { INVALID_PAGEID, {} };
-
-      PageID id = 0;
-      if (!m_freeList.empty())
-      {
-        id = m_freeList.back();
-        m_freeList.pop_back();
-      }
-      else
-      {
-        id = static_cast<PageID>(m_pages.size());
-        m_pages.emplace_back();
-      }
-
-      m_pages[id].Allocate(capacity);
-      return { id, std::span<T>(m_pages[id].Data(), capacity) };
-    }
-
-    constexpr void Deallocate(MemorySegment<T>& segment) noexcept override
-    {
-      if (segment.segment.empty() || segment.pageID == INVALID_PAGEID)
-        return;
-
-      PageID id = segment.pageID;
-      assert(id < m_pages.size());
-      m_pages[id].Free();
-
-      if (id < m_pages.size() - 1)
-      {
-        m_freeList.push_back(id);
-      }
-      else
-      {
-        m_pages.pop_back();
-        /*
-        // Fully reclaim any trailing free pages
-        while (!m_pages.empty())
-        {
-          auto lastId = static_cast<PageID>(m_pages.size() - 1);
-          auto it = std::find(m_freeList.begin(), m_freeList.end(), lastId);
-          if (it == m_freeList.end())
-            break;
-
-          m_freeList.erase(it);
-          m_pages.pop_back();
-        }
-        */
-      }
-    }
-
-    constexpr bool TryToExtend(PageID pageID, MemoryBlock<T>& segment, std::size_t sizeIncrease) noexcept override
-    {
-      assert(pageID < m_pages.size());
-      auto const requestedSize = segment.size() + sizeIncrease;
-
-      m_pages[pageID].Resize(requestedSize);
-      segment = std::span<T>(m_pages[pageID].Data(), requestedSize);
-      return true;
-    }
-
-    constexpr bool TryToShrink(PageID pageID, MemoryBlock<T>& segment, std::size_t sizeDecrease) noexcept override
-    {
-      assert(pageID < m_pages.size());
-      auto const requestedSize = segment.size() - sizeDecrease;
-      if (requestedSize < 1)
-        return false;
-
-      m_pages[pageID].Resize(requestedSize);
-      segment = std::span<T>(m_pages[pageID].Data(), requestedSize);
-      return true;
-    }
-
-    constexpr void Reset() noexcept override
-    {
-      m_pages.clear();
-      m_freeList.clear();
-    }
-
-  private:
-    std::vector<RawPage<T>> m_pages;
-    std::vector<PageID> m_freeList;
-  };
-
-  // ============================================================================
-  // FixedBufferAllocator
-  // Single pre-allocated buffer + address-sorted free list.
-  //   • TryAllocate  : O(k) first-fit linear scan (k = free-segment count, typically < 32)
-  //   • TryExtend    : O(log k) binary search
-  //   • DeallocateRange : O(log k) binary search + O(k) insert/erase (rare)
-  // Free list is kept sorted by begin address, enabling O(log k) neighbour
-  // lookup during coalescing (vs. the old capacity-sorted scheme which needed
-  // O(k) linear scans for FindConnecting/PrecedingFreeSegment).
-  // ============================================================================
-  template<typename T>
-  class FixedBufferAllocator : public AllocatorInterface<T>
-  {
-  public:
-#ifdef ORTHOTREE__LARGE_DATASET
-    using Index = std::uint64_t;
-#else
-    using Index = std::uint32_t;
-#endif
-
-    static constexpr std::size_t MIN_SEGMENT_SIZE = 4;
-
-  private:
-    struct FreeSegment
-    {
-      Index begin = 0;
-      Index capacity = 0;
-    };
-
-  public:
-    constexpr void Init(std::size_t pageSize) noexcept
-    {
-      m_page.Allocate(pageSize + MIN_SEGMENT_SIZE, pageSize + MIN_SEGMENT_SIZE);
-      m_free.clear();
-      m_free.reserve(16);
-      m_free.push_back({ 0, Index(m_page.Size()) });
-    }
-
-    // First-fit allocation: O(k) scan. Small leftover fragments (< MIN_SEGMENT_SIZE)
-    // are consumed whole to avoid unusable slivers.
-    constexpr MemorySegment<T> Allocate(std::size_t n) noexcept override
-    {
-      auto const requiredSize = Index(n);
-      for (auto freeIt = m_free.begin(); freeIt != m_free.end(); ++freeIt)
-      {
-        if (freeIt->capacity < requiredSize)
-          continue;
-
-        T* ptr = m_page.Data() + freeIt->begin;
-        auto const remaining = freeIt->capacity - requiredSize;
-
-        if (remaining < MIN_SEGMENT_SIZE)
-        {
-          m_free.erase(freeIt);
-        }
-        else
-        {
-          freeIt->begin += requiredSize;
-          freeIt->capacity = remaining;
-        }
-        return {
-          PRIMARY_PAGEID, { ptr, n }
-        };
-      }
-      return { PRIMARY_PAGEID, {} };
-    }
-
-    // O(log k): extend seg into the immediately following free segment.
-    constexpr bool TryToExtend(PageID /*pageID*/, MemoryBlock<T>& seg, std::size_t increase) noexcept override
-    {
-      if (seg.empty())
-        return false;
-      auto const endIdx = IndexOf(seg.data()) + Index(seg.size());
-      auto const increase_ = Index(increase);
-
-      auto it = LowerBoundBegin(endIdx);
-      if (it == m_free.end() || it->begin != endIdx || it->capacity < increase_)
-        return false;
-
-      it->begin += increase_;
-      it->capacity -= increase_;
-      if (it->capacity == 0)
-        m_free.erase(it);
-      seg = std::span<T>(seg.data(), seg.size() + increase);
-      return true;
-    }
-
-    // Return the tail `sizeDecrease` elements back to the free list and shrink seg.
-    constexpr bool TryToShrink(PageID /*pageID*/, MemoryBlock<T>& seg, std::size_t sizeDecrease) noexcept override
-    {
-      if (seg.size() <= sizeDecrease)
-        return false;
-      DeallocateRange(std::span<T>(seg.data() + seg.size() - sizeDecrease, sizeDecrease));
-      seg = seg.first(seg.size() - sizeDecrease);
-      return true;
-    }
-
-    constexpr void Deallocate(MemorySegment<T>& seg) noexcept override
-    {
-      if (!seg.segment.empty())
-        DeallocateRange(seg.segment);
-    }
-
-    constexpr void Reset() noexcept override
-    {
-      m_page.Free();
-      m_free.clear();
-    }
-
-    // Copy-compact all non-empty spans into a single contiguous block at the
-    // start of this page. Updates each span pointer in-place.
-    // Precondition: this allocator is fresh / reset.
-    constexpr void CompactInto(std::vector<std::span<T>*>& spans, std::size_t totalSize)
-    {
-      m_page.Resize(totalSize);
-      T* dest = m_page.Data();
-      for (auto* s : spans)
-      {
-        if (s->empty())
-          continue;
-        auto const n = s->size();
-        if constexpr (std::is_trivially_copyable_v<T>)
-          std::memcpy(dest, s->data(), n * sizeof(T));
-        else
-          std::uninitialized_copy_n(s->data(), n, dest);
-        *s = std::span<T>(dest, n);
-        dest += n;
-      }
-      m_free.clear();
-      std::size_t remaining = m_page.Size() - totalSize;
-      if (remaining > MIN_SEGMENT_SIZE)
-        m_free.push_back({ Index(totalSize), Index(remaining) });
-    }
-
-  private:
-    constexpr Index IndexOf(T const* ptr) const noexcept { return Index(ptr - m_page.Data()); }
-
-    // First free segment with begin >= val.
-    constexpr auto LowerBoundBegin(Index val) noexcept
-    {
-      return std::lower_bound(m_free.begin(), m_free.end(), val, [](FreeSegment const& f, Index v) { return f.begin < v; });
-    }
-
-    // O(log k): return freed region to the free list, coalescing with neighbours.
-    constexpr void DeallocateRange(std::span<T> seg) noexcept
-    {
-      auto const beginIdx = IndexOf(seg.data());
-      auto const segSize = Index(seg.size());
-      auto const endIdx = beginIdx + segSize;
-
-      // First free segment that starts at or after the freed block's end.
-      auto nextIt = LowerBoundBegin(endIdx);
-      bool hasNext = (nextIt != m_free.end()) && (nextIt->begin == endIdx);
-
-      // The potential predecessor is the entry immediately before nextIt.
-      auto prevIt = nextIt;
-      bool hasPrev = false;
-      if (nextIt != m_free.begin())
-      {
-        --prevIt;
-        hasPrev = (prevIt->begin + prevIt->capacity == beginIdx);
-      }
-
-      if (hasPrev && hasNext)
-      {
-        prevIt->capacity += segSize + nextIt->capacity; // merge all three
-        m_free.erase(nextIt);
-      }
-      else if (hasPrev)
-      {
-        prevIt->capacity += segSize;
-      }
-      else if (hasNext)
-      {
-        nextIt->begin = beginIdx; // extend backwards
-        nextIt->capacity += segSize;
-      }
-      else
-      {
-        m_free.insert(nextIt, FreeSegment{ beginIdx, segSize }); // new isolated block
-      }
-
-#ifdef _DEBUG
-      if constexpr (std::is_integral_v<T>)
-        std::fill(seg.begin(), seg.end(), std::numeric_limits<T>::max());
-      assert(CheckFreeList());
-#endif
-    }
-
-    [[maybe_unused]] constexpr bool CheckFreeList() const noexcept
-    {
-      for (std::size_t i = 1; i < m_free.size(); ++i)
-        if (m_free[i - 1].begin + m_free[i - 1].capacity > m_free[i].begin)
-          return false;
-      return true;
-    }
-
-    template<typename T2>
-    friend class MemoryResource;
-
-  private:
-    RawPage<T> m_page;
-    std::vector<FreeSegment> m_free; // sorted ascending by begin address
-  };
-
-  template<typename T>
-  class MemoryResource
-  {
-  public:
-#ifdef ORTHOTREE__LARGE_DATASET
-    using Index = std::uint64_t;
-#else
-    using Index = std::uint32_t;
-#endif
-
-    using MemorySegment = detail::MemorySegment<T>;
-
-    static constexpr std::size_t MIN_SEGMENT_SIZE = FixedBufferAllocator<T>::MIN_SEGMENT_SIZE;
-    static constexpr std::size_t DEFAULT_PAGE_SIZE = 4096 / sizeof(T);
-
-  public:
-    MemoryResource() = default;
-    MemoryResource(MemoryResource const&) = delete;
-    MemoryResource(MemoryResource&&) = default;
-    MemoryResource& operator=(MemoryResource&&) = default;
-
-    void Init(std::size_t firstPageSize = DEFAULT_PAGE_SIZE) noexcept { m_primary.Init(firstPageSize); }
-
-    void Reset() noexcept
-    {
-      m_primary.Reset();
-      m_fallback.Reset();
-    }
-
-
-    MemorySegment Allocate(std::size_t capacity) noexcept
-    {
-      ORTHOTREE_CRASH_IF(capacity > std::numeric_limits<Index>::max(), "Too many elements. Use ORTHOTREE__LARGE_DATASET!");
-      assert(capacity > 0);
-
-      // Hot path: fixed primary buffer (cache-friendly, no heap round-trip)
-      if (capacity > 32)
-      {
-        if (auto ms = m_primary.Allocate(capacity); !ms.segment.empty())
-          return ms;
-      }
-
-      // Bucket allocators for small, frequent allocations
-      auto bucketIndex = (capacity - 1) / 4;
-      switch (bucketIndex)
-      {
-      case 0: {
-        auto ms = m_bucket4.Allocate(capacity);
-        ms.pageID = GetGlobalPageID(ms.pageID, 0);
-        return ms;
-      }
-      case 1: {
-        auto ms = m_bucket8.Allocate(capacity);
-        ms.pageID = GetGlobalPageID(ms.pageID, 1);
-        return ms;
-      }
-      case 2:
-      case 3: {
-        auto ms = m_bucket16.Allocate(capacity);
-        ms.pageID = GetGlobalPageID(ms.pageID, 2);
-        return ms;
-      }
-      case 4:
-      case 5: {
-        auto ms = m_bucket24.Allocate(capacity);
-        ms.pageID = GetGlobalPageID(ms.pageID, 3);
-        return ms;
-      }
-      case 6:
-      case 7: {
-        auto ms = m_bucket32.Allocate(capacity);
-        ms.pageID = GetGlobalPageID(ms.pageID, 4);
-        return ms;
-      }
-      default: {
-        auto ms = m_fallback.Allocate(capacity);
-        ++ms.pageID;
-        return ms;
-      }
-      }
-    }
-
-    void Deallocate(MemorySegment const& ms) noexcept
-    {
-      if (ms.segment.empty())
-        return;
-
-      auto localMs = ms;
-
-      if (ms.pageID == PRIMARY_PAGEID)
-      {
-        m_primary.Deallocate(localMs);
-      }
-      else if (IsBucketPageID(ms.pageID))
-      {
-        localMs.pageID = GetLocalPageID(ms.pageID);
-        switch (GetBucketIndex(ms.pageID))
-        {
-        case 0: m_bucket4.Deallocate(localMs); break;
-        case 1: m_bucket8.Deallocate(localMs); break;
-        case 2: m_bucket16.Deallocate(localMs); break;
-        case 3: m_bucket24.Deallocate(localMs); break;
-        case 4: m_bucket32.Deallocate(localMs); break;
-        default: break;
-        }
-      }
-      else
-      {
-        localMs.pageID = GetLocalPageID(ms.pageID);
-        m_fallback.Deallocate(localMs);
-      }
-    }
-
-    AllocatorInterface<T>& GetAllocator(PageID pageID) noexcept
-    {
-      if (pageID == PRIMARY_PAGEID)
-      {
-        return m_primary;
-      }
-      else if (IsBucketPageID(pageID))
-      {
-        switch (GetBucketIndex(pageID))
-        {
-        case 0: return m_bucket4;
-        case 1: return m_bucket8;
-        case 2: return m_bucket16;
-        case 3: return m_bucket24;
-        case 4: return m_bucket32;
-        default: return m_fallback;
-        }
-      }
-      else
-      {
-        return m_fallback;
-      }
-    }
-
-    void IncreaseSegment(MemorySegment& ms, std::size_t sizeIncrease) noexcept
-    {
-      if (ms.segment.empty())
-      {
-        ms = Allocate(sizeIncrease);
-        return;
-      }
-
-      auto& allocator = GetAllocator(ms.pageID);
-      if (allocator.TryToExtend(GetLocalPageID(ms.pageID), ms.segment, sizeIncrease))
-        return;
-
-      auto newMs = Allocate(ms.segment.size() + sizeIncrease);
-      CopyOrMove(ms.segment, newMs.segment);
-      Deallocate(ms);
-      ms = newMs;
-    }
-
-    void DecreaseSegment(MemorySegment& ms, std::size_t sizeDecrease)
-    {
-      if (ms.segment.empty())
-        return;
-      assert(ms.segment.size() >= sizeDecrease);
-
-      auto& allocator = GetAllocator(ms.pageID);
-      if (allocator.TryToShrink(GetLocalPageID(ms.pageID), ms.segment, sizeDecrease))
-        return;
-
-      if (sizeDecrease < ms.segment.size())
-      {
-        auto newMs = Allocate(ms.segment.size() - sizeDecrease);
-        CopyOrMove(ms.segment.first(ms.segment.size() - sizeDecrease), newMs.segment);
-        Deallocate(ms);
-        ms = newMs;
-      }
-      else
-      {
-        Deallocate(ms);
-        ms = {};
-      }
-    }
-
-    // Copy-compact all segments into a single contiguous block in dst.
-    // Updates each MemorySegment pointer to refer to the new location.
-    // After this call every segment has pageID == PRIMARY_PAGEID.
-    void Clone(MemoryResource& dst, std::vector<MemorySegment*> memorySegments) const noexcept
-    {
-      std::size_t totalSize = 0;
-      for (auto* pms : memorySegments)
-        totalSize += pms->segment.size();
-
-      std::vector<std::span<T>*> spans;
-      spans.reserve(memorySegments.size());
-      for (auto* pms : memorySegments)
-        spans.push_back(&pms->segment);
-
-      dst.m_primary.CompactInto(spans, totalSize);
-      dst.m_bucket4.Reset();
-      dst.m_bucket8.Reset();
-      dst.m_bucket16.Reset();
-      dst.m_bucket24.Reset();
-      dst.m_bucket32.Reset();
-      dst.m_fallback.Reset();
-
-      for (auto* pms : memorySegments)
-        pms->pageID = PRIMARY_PAGEID;
-    }
-
-  private:
-    static constexpr bool IsBucketPageID(PageID pageID) noexcept { return pageID >= (1u << 31); }
-    static constexpr int GetBucketIndex(PageID pageID) noexcept { return static_cast<int>((pageID >> 28) & 0x7); }
-
-    static constexpr PageID GetLocalPageID(PageID pageID) noexcept
-    {
-      if (IsBucketPageID(pageID))
-        return pageID & 0x0FFFFFFF;
-
-      if (pageID == PRIMARY_PAGEID)
-        return PRIMARY_PAGEID;
-
-      return pageID - 1;
-    }
-
-    static constexpr PageID GetGlobalPageID(PageID localPageID, int bucketIndex) noexcept
-    {
-      return (1u << 31) | (static_cast<uint32_t>(bucketIndex) << 28) | localPageID;
-    }
-
-    static void CopyOrMove(MemoryBlock<T> const& src, MemoryBlock<T>& dst) noexcept
-    {
-      if constexpr (std::is_trivially_copyable_v<T>)
-        std::memcpy(dst.data(), src.data(), src.size() * sizeof(T));
-      else
-        std::uninitialized_move_n(src.data(), src.size(), dst.data());
-    }
-
-  private:
-    /*
-      Version 0 -> 1: m_memorySize from std::size_t to serialized_size_t
-    */
-    static constexpr uint32_t SERIALIZED_VERSION_ID = 1;
-
-    template<typename TData, typename TNodeMap>
-    friend class MemoryResourceSerializerProxy;
-
-    template<typename TArchive, typename TData, typename TNodes>
-    friend void serialize(TArchive& ar, MemoryResource<TData>& memoryResource, TNodes& nodes);
-
-  private:
-    FixedBufferAllocator<T> m_primary;
-    BucketAllocator<T, 4> m_bucket4;
-    BucketAllocator<T, 8> m_bucket8;
-    BucketAllocator<T, 16> m_bucket16;
-    BucketAllocator<T, 24> m_bucket24;
-    BucketAllocator<T, 32> m_bucket32;
-    PagedHeapAllocator<T> m_fallback;
-  };
-} // namespace OrthoTree::detail
-
-
-namespace OrthoTree::Partitioning
-{
-  template<uint32_t kChunkBitSize>
-  class flagset
-  {
-  private:
-    using BucketIndexType = uint64_t;
-    static constexpr std::size_t kBucketIndexBitSize = sizeof(BucketIndexType) * 8;
-    static constexpr std::size_t kChunkNum = std::max<std::size_t>(1, kChunkBitSize / kBucketIndexBitSize);
-    using Container = std::array<BucketIndexType, kChunkNum>;
-
-    static_assert(kChunkBitSize > 0);
-
-  public:
-    class Iterator
-    {
-    public:
-      constexpr Iterator(BucketIndexType const* chunks, uint32_t currentChunkIndex, BucketIndexType currentChunkState) noexcept
-      : m_chunks(chunks)
-      , m_currentChunkIndex(currentChunkIndex)
-      , m_currentChunkState(currentChunkState)
-      {
-        AdvanceToValid();
-      }
-
-      constexpr uint32_t operator*() const noexcept
-      {
-        return m_currentChunkIndex * kBucketIndexBitSize + static_cast<uint32_t>(std::countr_zero(m_currentChunkState));
-      }
-
-      constexpr Iterator& operator++() noexcept
-      {
-        m_currentChunkState &= m_currentChunkState - 1; // clear lowest bit
-        AdvanceToValid();
-        return *this;
-      }
-
-      constexpr bool operator==(std::default_sentinel_t) const noexcept { return m_currentChunkIndex >= kChunkNum; }
-
-    private:
-      constexpr void AdvanceToValid() noexcept
-      {
-        while (!m_currentChunkState && ++m_currentChunkIndex < kChunkNum)
-          m_currentChunkState = m_chunks[m_currentChunkIndex];
-      }
-
-      BucketIndexType const* m_chunks;
-      uint32_t m_currentChunkIndex;
-      BucketIndexType m_currentChunkState;
-    };
-
-    constexpr flagset() = default;
-
-    constexpr Iterator begin() const noexcept { return Iterator(m_chunks.data(), 0, m_chunks[0]); }
-
-    constexpr std::default_sentinel_t end() const noexcept { return {}; }
-
-    constexpr void set(uint32_t bucketID) noexcept
-    {
-      auto const indexID = bucketID / kBucketIndexBitSize;
-      auto const indexBit = bucketID - indexID * kBucketIndexBitSize;
-      m_chunks[indexID] |= BucketIndexType(1) << indexBit;
-    }
-
-    constexpr std::size_t size() const noexcept
-    {
-      std::size_t bucketNum = 0;
-      for (const auto bucketIndexChunk : m_chunks)
-        bucketNum += std::popcount(bucketIndexChunk);
-
-      return bucketNum;
-    }
-
-    constexpr void for_each(auto&& fn) const noexcept
-    {
-      for (int bucketIndexID = 0; bucketIndexID < kChunkNum; ++bucketIndexID)
-      {
-        auto bucketIndexChunk = m_chunks[bucketIndexID];
-        while (bucketIndexChunk)
-        {
-          auto const bucketID = bucketIndexID * kBucketIndexBitSize + std::countr_zero(bucketIndexChunk);
-          bucketIndexChunk &= bucketIndexChunk - 1;
-          fn(bucketID);
-        }
-      }
-    }
-
-  private:
-    Container m_chunks = {};
-  };
-
-
-  constexpr auto Quicksort3WayPartitionImpl(auto beginIt, auto endIt, auto const& accessor) noexcept
-  {
-    assert(detail::size(beginIt, endIt) > 1);
-
-    auto lastIt = std::prev(endIt);
-    auto const v = accessor(*lastIt);
-
-    auto i = beginIt;
-    auto j = lastIt;
-
-    // equal elements cursors
-    auto p = beginIt; // elements equal to pivot from left
-    auto q = lastIt;  // elements equal to pivot from right
-
-    for (;;)
-    {
-      while (accessor(*i) < v)
-        ++i;
-
-      while (v < accessor(*(--j)))
-        if (j == beginIt)
-          break;
-
-      if (i >= j)
-        break;
-
-      std::iter_swap(i, j);
-
-      if (accessor(*i) == v)
-      {
-        std::iter_swap(p, i);
-        ++p;
-      }
-
-      if (accessor(*j) == v)
-      {
-        --q;
-        std::iter_swap(j, q);
-      }
-
-      ++i;
-    }
-
-    // Moving equal elements to center
-    std::iter_swap(i, lastIt);
-
-    auto left_ptr = i;
-    for (auto k = beginIt; k < p; ++k)
-    {
-      if (left_ptr != beginIt)
-      {
-        --left_ptr;
-        std::iter_swap(k, left_ptr);
-      }
-    }
-
-    auto right_ptr = i;
-    for (auto k = std::prev(lastIt); k >= q; --k)
-    {
-      ++right_ptr;
-      std::iter_swap(k, right_ptr);
-    }
-
-    return std::pair{ left_ptr, std::next(right_ptr) };
-  }
-
-  // Bentley-McIlroy 3-way quicksort-based partitioning
-  void Quicksort3WayPartition(auto beginIt, auto endIt, auto const& accessor, std::size_t maxClusterSize, auto& partititionEnds) noexcept
-  {
-    auto const elementNum = detail::size(beginIt, endIt);
-    if (elementNum <= maxClusterSize)
-    {
-      partititionEnds.push_back(endIt);
-      return;
-    }
-
-    auto const [midBeginIt, midEndIt] = Quicksort3WayPartitionImpl(beginIt, endIt, accessor);
-    Quicksort3WayPartition(beginIt, midBeginIt, accessor, maxClusterSize, partititionEnds);
-    Quicksort3WayPartition(midEndIt, endIt, accessor, maxClusterSize, partititionEnds);
-  }
-
-  constexpr auto partition(auto first, auto last, auto&& p, auto&& spectate) noexcept
-  {
-    while (true)
-    {
-      while (first != last && p(*first))
-      {
-        spectate(*first);
-        ++first;
-      }
-
-      if (first == last)
-        return first;
-
-      while (true)
-      {
-        if (first == --last)
-          return first;
-
-        if (p(*last))
-          break;
-      }
-
-      spectate(*last);
-      std::iter_swap(first, last);
-      ++first;
-    }
-  }
-
-
-  constexpr auto partition(auto first, auto last, auto&& p, auto&& spectateTrue, auto&& spectateFalse) noexcept
-  {
-    while (true)
-    {
-      while (first != last && p(*first))
-      {
-        spectateTrue(*first);
-        ++first;
-      }
-
-      if (first == last)
-        return first;
-
-      while (true)
-      {
-        if (first == --last)
-        {
-          spectateFalse(*first);
-          return first;
-        }
-
-        if (p(*last))
-          break;
-
-        spectateFalse(*last);
-      }
-
-      spectateTrue(*last);
-      spectateFalse(*first);
-      std::iter_swap(first, last);
-      ++first;
-    }
-  }
-} // namespace OrthoTree::Partitioning
-
-
-// Generates a contiguous sequence of integral values:
-// [beginValue, beginValue + length)
-template<typename TValue>
-class SequenceView
-{
-public:
-  using ValueType = TValue;
-  using SizeType = std::size_t;
-
-  class Iterator
-  {
-  public:
-    using iterator_category = std::random_access_iterator_tag;
-    using value_type = ValueType;
-    using difference_type = std::ptrdiff_t;
-    using pointer = void;
-    using reference = ValueType;
-
-    constexpr Iterator() = default;
-    constexpr explicit Iterator(ValueType value)
-    : m_value(value)
-    {}
-
-    constexpr ValueType operator*() const noexcept { return m_value; }
-
-    constexpr Iterator& operator++() noexcept
-    {
-      ++m_value;
-      return *this;
-    }
-
-    constexpr Iterator operator++(int) noexcept
-    {
-      Iterator tmp(*this);
-      ++(*this);
-      return tmp;
-    }
-
-    constexpr Iterator& operator--() noexcept
-    {
-      --m_value;
-      return *this;
-    }
-
-    constexpr Iterator operator--(int) noexcept
-    {
-      Iterator tmp(*this);
-      --(*this);
-      return tmp;
-    }
-
-    constexpr Iterator& operator+=(difference_type n) noexcept
-    {
-      m_value += static_cast<ValueType>(n);
-      return *this;
-    }
-
-    constexpr Iterator& operator-=(difference_type n) noexcept
-    {
-      m_value -= static_cast<ValueType>(n);
-      return *this;
-    }
-
-    constexpr Iterator operator+(difference_type n) const noexcept { return Iterator(m_value + static_cast<ValueType>(n)); }
-
-    constexpr Iterator operator-(difference_type n) const noexcept { return Iterator(m_value - static_cast<ValueType>(n)); }
-
-    constexpr difference_type operator-(Iterator const& other) const noexcept { return static_cast<difference_type>(m_value - other.m_value); }
-
-    constexpr ValueType operator[](difference_type n) const noexcept { return m_value + static_cast<ValueType>(n); }
-
-    constexpr bool operator==(Iterator const& other) const noexcept { return m_value == other.m_value; }
-    constexpr bool operator!=(Iterator const& other) const noexcept { return m_value != other.m_value; }
-    constexpr bool operator<(Iterator const& other) const noexcept { return m_value < other.m_value; }
-    constexpr bool operator>(Iterator const& other) const noexcept { return m_value > other.m_value; }
-    constexpr bool operator<=(Iterator const& other) const noexcept { return m_value <= other.m_value; }
-    constexpr bool operator>=(Iterator const& other) const noexcept { return m_value >= other.m_value; }
-
-  private:
-    ValueType m_value = {};
-  };
-
-  constexpr SequenceView(ValueType beginValue, ValueType endValue) noexcept
-  : m_beginValue(beginValue)
-  , m_endValue(endValue)
-  {}
-
-  constexpr Iterator begin() const noexcept { return Iterator(m_beginValue); }
-  constexpr Iterator end() const noexcept { return Iterator(m_endValue); }
-  constexpr SizeType size() const noexcept { return m_endValue - m_beginValue; }
-  constexpr bool empty() const noexcept { return size() == 0; }
-
-private:
-  ValueType m_beginValue = {};
-  ValueType m_endValue = {};
-};
-
-
 namespace OrthoTree::detail
 {
 
@@ -3731,8 +4647,10 @@ namespace OrthoTree::detail
   {
   public:
     using GA = TGeometryAdapter;
-    using IGM = InternalGeometryModule<GA>;
-    using IGM_Geometry = typename IGM::Geometry;
+    using FloatGA = FloatGeometryAdapterOf<GA>;
+    using FloatScalar = typename FloatGA::FloatScalar;
+    using FloatVector = typename FloatGA::Vector;
+    using FloatBox = typename FloatGA::Box;
 
     static constexpr dim_t DIMENSION_NO = GA::DIMENSION_NO;
 
@@ -3748,12 +4666,12 @@ namespace OrthoTree::detail
   public:
     constexpr GridSpaceIndexing() = default;
 
-    constexpr GridSpaceIndexing(depth_t maxDepthID, typename IGM::Box const& boxSpace) noexcept
+    constexpr GridSpaceIndexing(depth_t maxDepthID, FloatBox const& boxSpace) noexcept
     : m_maxRasterResolution(detail::pow2<depth_t, GridID>(maxDepthID))
     , m_maxRasterID(m_maxRasterResolution - 1)
     , m_boxSpace(boxSpace)
     {
-      if constexpr (std::is_same_v<IGM_Geometry, float>)
+      if constexpr (std::is_same_v<FloatScalar, float>)
       {
         if (maxDepthID >= 16)
           m_rasterization = ForcedDoubleRasterizationFactors{};
@@ -3775,8 +4693,9 @@ namespace OrthoTree::detail
           auto const subDivisionNoFactor = RasterizationFloat(m_maxRasterResolution);
           for (dim_t dimensionID = 0; dimensionID < DIMENSION_NO; ++dimensionID)
           {
-            m_sizeInDimensions[dimensionID] = m_boxSpace.Max[dimensionID] - m_boxSpace.Min[dimensionID];
-            sizeInDimensions[dimensionID] = RasterizationFloat(m_sizeInDimensions[dimensionID]);
+            auto const dimSize = FloatGA::GetBoxMaxC(m_boxSpace, dimensionID) - FloatGA::GetBoxMinC(m_boxSpace, dimensionID);
+            FloatGA::SetPointC(m_sizeInDimensions, dimensionID, dimSize);
+            sizeInDimensions[dimensionID] = RasterizationFloat(dimSize);
 
             derasterizerFactors[dimensionID] = sizeInDimensions[dimensionID] / subDivisionNoFactor;
             auto const isFlat = sizeInDimensions[dimensionID] == 0;
@@ -3785,8 +4704,13 @@ namespace OrthoTree::detail
         },
         m_rasterization);
 
-      m_volumeOfOverallSpace = IGM::GetVolumeAD(m_boxSpace);
+      m_volumeOfOverallSpace = FloatGA::GetBoxVolume(m_boxSpace);
     }
+
+    constexpr GridSpaceIndexing(depth_t maxDepthID, typename GA::Box const& boxSpace) noexcept
+      requires(!std::is_same_v<FloatGA, GA>)
+    : GridSpaceIndexing(maxDepthID, ConvertBox<FloatGA, GA>(boxSpace))
+    {}
 
   private:
     static constexpr uint32_t SERIALIZED_VERSION_ID = 0;
@@ -3795,19 +4719,19 @@ namespace OrthoTree::detail
     friend void serialize(TArchive& ar, GridSpaceIndexing<TGA>& grid);
 
   public:
-    constexpr IGM::Vector const& GetMinPoint() const noexcept { return m_boxSpace.Min; }
+    constexpr FloatVector GetMinPoint() const noexcept { return FloatGA::GetBoxMinPoint(m_boxSpace); }
 
-    constexpr IGM::Vector const& GetSize() const noexcept { return m_sizeInDimensions; }
+    constexpr FloatVector const& GetSize() const noexcept { return m_sizeInDimensions; }
 
-    constexpr IGM::Geometry GetVolume() const noexcept { return m_volumeOfOverallSpace; }
+    constexpr FloatScalar GetVolume() const noexcept { return m_volumeOfOverallSpace; }
 
-    constexpr IGM::Box const& GetBoxSpace() const noexcept { return m_boxSpace; }
+    constexpr FloatBox const& GetBoxSpace() const noexcept { return m_boxSpace; }
 
-    constexpr void Move(IGM::Vector const& moveVector) noexcept { IGM::MoveAD(m_boxSpace, moveVector); }
+    constexpr void Move(typename GA::Vector const& moveVector) noexcept { FloatGA::MoveBox(m_boxSpace, ConvertPoint<FloatGA, GA>(moveVector)); }
 
     constexpr GridID GetResolution() const noexcept { return m_maxRasterResolution; }
 
-    constexpr IGM::Vector CalculateGridCellCenter(DimArray<GridID>&& gridID, depth_t&& centerLevel) const noexcept
+    constexpr FloatVector CalculateGridCellCenter(DimArray<GridID>&& gridID, depth_t&& centerLevel) const noexcept
     {
       return std::visit(
         [&](auto& rasterization) {
@@ -3817,10 +4741,13 @@ namespace OrthoTree::detail
 
           auto const halfGrid = RasterizationFloat(detail::pow2(centerLevel)) * RasterizationFloat(0.5);
 
-          typename IGM::Vector center;
+          FloatVector center = FloatGA::MakePoint();
           detail::static_for<GA::DIMENSION_NO>([&](auto dimensionID) {
-            center[dimensionID] =
-              IGM_Geometry((RasterizationFloat(gridID[dimensionID]) + halfGrid) * derasterizerFactors[dimensionID]) + m_boxSpace.Min[dimensionID];
+            FloatGA::SetPointC(
+              center,
+              dimensionID,
+              FloatScalar((RasterizationFloat(gridID[dimensionID]) + halfGrid) * derasterizerFactors[dimensionID]) +
+                FloatGA::GetBoxMinC(m_boxSpace, dimensionID));
           });
 
           return center;
@@ -3840,8 +4767,8 @@ namespace OrthoTree::detail
           auto gridIDs = DimArray<GridID>{};
           for (dim_t dimensionID = 0; dimensionID < DIMENSION_NO; ++dimensionID)
           {
-            auto pointComponent = IGM_Geometry(GA::GetPointC(point, dimensionID)) - m_boxSpace.Min[dimensionID];
-            if (pointComponent < -GA::BASE_TOLERANCE || pointComponent > sizeInDimensions[dimensionID] + GA::BASE_TOLERANCE)
+            auto pointComponent = FloatScalar(GA::GetPointC(point, dimensionID)) - FloatGA::GetBoxMinC(m_boxSpace, dimensionID);
+            if (!(pointComponent >= -GA::BASE_TOLERANCE && pointComponent <= sizeInDimensions[dimensionID] + GA::BASE_TOLERANCE))
             {
               gridIDs[0] = INVALID_GRIDID;
               return gridIDs;
@@ -3868,17 +4795,18 @@ namespace OrthoTree::detail
           using RasterizationFloat = typename RasterizationType::Float;
 
           auto constexpr zero = RasterizationFloat{};
-          auto const maxRasterID = RasterizationFloat(m_maxRasterResolution);
+          auto const maxRasterResolutionF = RasterizationFloat(m_maxRasterResolution);
+          auto const maxRasterIDF = RasterizationFloat(m_maxRasterID);
 
           auto& [sizeInDimensions, rasterizerFactors, derasterizerFactors] = rasterization;
 
           std::array<DimArray<GridID>, 2> gridID;
           for (dim_t dimensionID = 0; dimensionID < DIMENSION_NO; ++dimensionID)
           {
-            auto const boxMin = IGM_Geometry(GA::GetBoxMinC(box, dimensionID)) - m_boxSpace.Min[dimensionID];
-            auto const boxMax = IGM_Geometry(GA::GetBoxMaxC(box, dimensionID)) - m_boxSpace.Min[dimensionID];
+            auto const boxMin = FloatScalar(GA::GetBoxMinC(box, dimensionID)) - FloatGA::GetBoxMinC(m_boxSpace, dimensionID);
+            auto const boxMax = FloatScalar(GA::GetBoxMaxC(box, dimensionID)) - FloatGA::GetBoxMinC(m_boxSpace, dimensionID);
 
-            if (boxMin < -GA::BASE_TOLERANCE || boxMax > m_sizeInDimensions[dimensionID] + GA::BASE_TOLERANCE)
+            if (!(boxMin >= -GA::BASE_TOLERANCE && boxMax <= FloatGA::GetPointC(m_sizeInDimensions, dimensionID) + GA::BASE_TOLERANCE))
             {
               gridID[0][0] = INVALID_GRIDID;
               return gridID;
@@ -3888,8 +4816,8 @@ namespace OrthoTree::detail
             auto const minComponentRasterID = RasterizationFloat(boxMin) * rasterizerFactors[dimensionID];
             auto const maxComponentRasterID = RasterizationFloat(boxMax) * rasterizerFactors[dimensionID];
 
-            gridID[0][dimensionID] = static_cast<GridID>(std::clamp(minComponentRasterID, zero, maxRasterID));
-            gridID[1][dimensionID] = static_cast<GridID>(std::clamp(maxComponentRasterID, zero, maxRasterID));
+            gridID[0][dimensionID] = static_cast<GridID>(std::clamp(minComponentRasterID, zero, maxRasterIDF));
+            gridID[1][dimensionID] = static_cast<GridID>(std::clamp(maxComponentRasterID, zero, maxRasterResolutionF));
 
             if ((gridID[0][dimensionID] != gridID[1][dimensionID] && std::floor(maxComponentRasterID) == maxComponentRasterID) || gridID[1][dimensionID] >= m_maxRasterResolution)
             {
@@ -3907,11 +4835,12 @@ namespace OrthoTree::detail
     template<double LOOSE_FACTOR>
     constexpr std::pair<GridPosition, depth_t> GetLooseBoxGridData(GA::Box const& box) const noexcept
     {
-      if (!IGM::DoesRangeContainBoxAD(m_boxSpace, box, GA::BASE_TOLERANCE))
+      auto const& boxF = ConvertBox<FloatGA, GA>(box);
+      if (!FloatGA::DoesBoxContainBox(m_boxSpace, boxF, GA::BASE_TOLERANCE))
         return { GridPosition{ INVALID_GRIDID }, 0 };
 
-      auto const boxCenter = IGM::GetBoxCenterAD(box);
-      auto const boxSize = IGM::GetBoxSizeAD(box);
+      auto const boxCenter = FloatGA::GetBoxCenter(boxF);
+      auto const boxSize = FloatGA::GetBoxSize(boxF);
       return std::visit(
         [&](auto& rasterization) -> std::pair<GridPosition, depth_t> {
           using RasterizationType = std::decay_t<decltype(rasterization)>;
@@ -3921,44 +4850,57 @@ namespace OrthoTree::detail
 
           GridPosition boxCenterGrid;
           static_for<DIMENSION_NO>([&](auto dimensionID) noexcept {
-            // box is withing the space, so center must be also within, no need to clamp
-            boxCenterGrid[dimensionID] =
-              GridID(RasterizationFloat(boxCenter[dimensionID] - m_boxSpace.Min[dimensionID]) * rasterizerFactors[dimensionID]);
+            auto const centerCoord = RasterizationFloat(FloatGA::GetPointC(boxCenter, dimensionID) - FloatGA::GetBoxMinC(m_boxSpace, dimensionID)) *
+                                     rasterizerFactors[dimensionID];
+            boxCenterGrid[dimensionID] = static_cast<GridID>(std::clamp(centerCoord, RasterizationFloat(0), RasterizationFloat(m_maxRasterID)));
           });
 
           auto maxRelativeSize = RasterizationFloat{};
           static_for<DIMENSION_NO>([&](auto dimensionID) noexcept {
-            maxRelativeSize = std::max(maxRelativeSize, RasterizationFloat(boxSize[dimensionID]) * rasterizerFactors[dimensionID]);
+            maxRelativeSize = std::max(maxRelativeSize, RasterizationFloat(FloatGA::GetPointC(boxSize, dimensionID)) * rasterizerFactors[dimensionID]);
           });
 
           GridID maxRelativeGridSize = GridID(std::ceil(maxRelativeSize));
           if (maxRelativeGridSize == 0)
             return { boxCenterGrid, 0 };
 
-          auto levelID = std::bit_width(maxRelativeGridSize - 1);
-          assert(levelID == std::ceil(std::log2(maxRelativeGridSize)));
+          depth_t const maxDepthID = static_cast<depth_t>(std::countr_zero(m_maxRasterResolution));
+          depth_t levelID = std::min<depth_t>(maxDepthID, static_cast<depth_t>(std::bit_width(maxRelativeGridSize - 1)));
+          assert(levelID <= maxDepthID);
 
           // depth calculation
           if constexpr (LOOSE_FACTOR != 2.0)
           {
-            while (true)
+            while (levelID < maxDepthID)
             {
-              typename IGM::Box looseCellBox;
-
               auto const cellGridSize = GridID(1) << levelID;
+              bool isContained = true;
               static_for<DIMENSION_NO>([&](auto dimensionID) noexcept {
+                if (!isContained)
+                  return;
+
                 auto const cellGridMin = (boxCenterGrid[dimensionID] / cellGridSize) * cellGridSize;
 
-                auto const cellGridCenter = cellGridMin + cellGridSize / GridID(2);
-                auto const cellCenterWorld = RasterizationFloat(cellGridCenter) / rasterizerFactors[dimensionID];
+                auto const cellGridCenter = RasterizationFloat(cellGridMin) + RasterizationFloat(cellGridSize) * RasterizationFloat(0.5);
+                auto const cellCenterWorld =
+                  RasterizationFloat(FloatGA::GetBoxMinC(m_boxSpace, dimensionID)) + cellGridCenter * derasterizerFactors[dimensionID];
                 auto const halfLooseCellSizeWorld =
-                  RasterizationFloat(cellGridSize) * RasterizationFloat(LOOSE_FACTOR * 0.5) / rasterizerFactors[dimensionID];
+                  RasterizationFloat(cellGridSize) * RasterizationFloat(LOOSE_FACTOR * 0.5) * derasterizerFactors[dimensionID];
 
-                looseCellBox.Min[dimensionID] = IGM_Geometry(cellCenterWorld - halfLooseCellSizeWorld);
-                looseCellBox.Max[dimensionID] = IGM_Geometry(cellCenterWorld + halfLooseCellSizeWorld);
+                auto const looseMin = FloatScalar(cellCenterWorld - halfLooseCellSizeWorld);
+                auto const looseMax = FloatScalar(cellCenterWorld + halfLooseCellSizeWorld);
+                if (!FloatGA::DoesBoxContainBox(
+                      looseMin,
+                      looseMax,
+                      static_cast<FloatScalar>(FloatGA::GetBoxMinC(boxF, dimensionID)),
+                      static_cast<FloatScalar>(FloatGA::GetBoxMaxC(boxF, dimensionID)),
+                      GA::BASE_TOLERANCE))
+                {
+                  isContained = false;
+                }
               });
 
-              if (IGM::DoesRangeContainBoxAD(looseCellBox, box))
+              if (isContained)
                 break;
 
               ++levelID;
@@ -3973,11 +4915,11 @@ namespace OrthoTree::detail
   private:
     struct NativeRasterizationFactors
     {
-      using Float = IGM::Geometry;
+      using Float = FloatScalar;
 
-      IGM::Vector sizeInDimensions = {};
-      IGM::Vector rasterizerFactors = {};
-      IGM::Vector derasterizerFactors = {};
+      std::array<FloatScalar, GA::DIMENSION_NO> sizeInDimensions = {};
+      std::array<FloatScalar, GA::DIMENSION_NO> rasterizerFactors = {};
+      std::array<FloatScalar, GA::DIMENSION_NO> derasterizerFactors = {};
 
       template<typename TArchive>
       void serialize(TArchive& ar)
@@ -4010,9 +4952,9 @@ namespace OrthoTree::detail
     GridID m_maxRasterResolution = {};
     GridID m_maxRasterID = {};
 
-    IGM::Geometry m_volumeOfOverallSpace = {};
-    IGM::Box m_boxSpace = {};
-    IGM::Vector m_sizeInDimensions = {};
+    FloatScalar m_volumeOfOverallSpace = {};
+    FloatBox m_boxSpace = FloatGA::MakeBox();
+    FloatVector m_sizeInDimensions = FloatGA::MakePoint();
 
     std::variant<NativeRasterizationFactors, ForcedDoubleRasterizationFactors> m_rasterization = {};
   };
@@ -4106,16 +5048,19 @@ namespace OrthoTree::detail
     public:
       constexpr CompactLocationData() noexcept = default;
       constexpr CompactLocationData(LocationID locationID, uint64_t depthID) noexcept
-      : locationAndDepthID((locationID << DEPTH_ID_BIT_COUNT) | depthID)
+      : locationAndDepthID((static_cast<uint64_t>(locationID) << DEPTH_ID_BIT_COUNT) | depthID)
       {}
 
-      constexpr depth_t GetDepthID() const noexcept { return (locationAndDepthID & DEPTH_ID_MASK); }
-      constexpr LocationID GetLocationID() const noexcept { return locationAndDepthID >> DEPTH_ID_BIT_COUNT; }
+      constexpr depth_t GetDepthID() const noexcept { return static_cast<depth_t>(locationAndDepthID & DEPTH_ID_MASK); }
+      constexpr LocationID GetLocationID() const noexcept { return static_cast<LocationID>(locationAndDepthID >> DEPTH_ID_BIT_COUNT); }
 
       template<bool IS_ELEMENT_DEPTH_SPECIFIC = true>
       static constexpr bool IsLess(CompactLocationData const& leftLocation, CompactLocationData const& rightLocation) noexcept
       {
-        return leftLocation.locationAndDepthID < rightLocation.locationAndDepthID;
+        if constexpr (IS_ELEMENT_DEPTH_SPECIFIC)
+          return leftLocation.locationAndDepthID < rightLocation.locationAndDepthID;
+        else
+          return (leftLocation.locationAndDepthID & ~DEPTH_ID_MASK) < (rightLocation.locationAndDepthID & ~DEPTH_ID_MASK);
       }
 
       constexpr bool operator==(CompactLocationData rhs) const noexcept { return locationAndDepthID == rhs.locationAndDepthID; }
@@ -4235,6 +5180,7 @@ namespace OrthoTree::detail
 
     static constexpr depth_t GetDepthID(NodeID key) noexcept
     {
+      assert(IsValidKey(key));
       if constexpr (IS_LINEAR_TREE)
       {
         depth_t const usedBitNo = std::bit_width(key) - 1;
@@ -4246,12 +5192,13 @@ namespace OrthoTree::detail
           if (key == 1) // If only sentinel bit remains, exit with node depth
             return d;
 
-        CRASH("Bad key! Internal error!"); // Bad key
+        ORTHOTREE_CRASH("Bad key! Internal error!"); // Bad key
       }
     }
 
     static constexpr NodeID RemoveSentinelBit(NodeIDCR key, std::optional<depth_t> depthIDOptional = std::nullopt) noexcept
     {
+      assert(IsValidKey(key));
       if constexpr (IS_LINEAR_TREE)
       {
         auto const sentinelBitPosition = std::bit_width(key) - 1;
@@ -4272,12 +5219,14 @@ namespace OrthoTree::detail
 
     static constexpr bool IsAllChildTouched(std::array<LocationID, 2> const& locationIDRange, depth_t examinationLevel) noexcept
     {
+      assert(examinationLevel > 0);
       return IsValidKey((locationIDRange[1] - locationIDRange[0]) >> (examinationLevel * DIMENSION_NO - 1));
     }
 
 
     static constexpr bool IsAllChildTouched(LocationIDCR locationDifference, depth_t examinationLevel) noexcept
     {
+      assert(examinationLevel > 0);
       return (CastMortonIDToChildID(locationDifference >> ((examinationLevel - 1) * DIMENSION_NO)) ^ CHILD_MASK) == 0;
     }
 
@@ -4636,7 +5585,7 @@ namespace OrthoTree::detail
       return GetChildID(childNodeID);
     }
 
-    static constexpr ChildID GetChildID(LocationIDCR childNodeKey, depth_t examinationLevelID)
+    static constexpr ChildID GetChildID(LocationIDCR childNodeKey, depth_t examinationLevelID) noexcept
     {
       return GetChildID(childNodeKey >> (DIMENSION_NO * (examinationLevelID - 1)));
     }
@@ -4653,7 +5602,7 @@ namespace OrthoTree::detail
         return childNodeID >> (DIMENSION_NO * (depthDiff - 1));
     }
 
-    static constexpr ChildID GetChildIDByDepth(depth_t parentDepth, depth_t childDepth, LocationIDCR childNodeKey)
+    static constexpr ChildID GetChildIDByDepth(depth_t parentDepth, depth_t childDepth, LocationIDCR childNodeKey) noexcept
     {
       auto const depthDifference = childDepth - parentDepth;
       assert(depthDifference > 0);
@@ -4713,7 +5662,9 @@ namespace OrthoTree::detail
   public:
     using TVector = typename TGeometryAdapter::Vector;
     using TBox = typename TGeometryAdapter::Box;
-    using IGM = InternalGeometryModule<TGeometryAdapter>;
+    using FloatGA = FloatGeometryAdapterOf<TGeometryAdapter>;
+    using FloatVector = typename FloatGA::Vector;
+    using FloatBox = typename FloatGA::Box;
 
   public:
     constexpr MortonGridSpaceIndexing() = default;
@@ -4721,7 +5672,13 @@ namespace OrthoTree::detail
     template<typename TArchive, typename TGA, bool ALLOW_OUT_SPACE, double LOOSE, depth_t MAX_DP>
     friend void serialize(TArchive& ar, MortonGridSpaceIndexing<TGA, ALLOW_OUT_SPACE, LOOSE, MAX_DP>& si);
 
-    constexpr MortonGridSpaceIndexing(depth_t maxDepthID, typename IGM::Box const& boxSpace) noexcept
+    constexpr MortonGridSpaceIndexing(depth_t maxDepthID, FloatBox const& boxSpace) noexcept
+    : m_grid(GridSpaceIndexing<TGeometryAdapter>(maxDepthID, boxSpace))
+    , m_maxDepthID(maxDepthID)
+    {}
+
+    constexpr MortonGridSpaceIndexing(depth_t maxDepthID, TBox const& boxSpace) noexcept
+      requires(!std::is_same_v<FloatGA, TGeometryAdapter>)
     : m_grid(GridSpaceIndexing<TGeometryAdapter>(maxDepthID, boxSpace))
     , m_maxDepthID(maxDepthID)
     {}
@@ -4773,7 +5730,12 @@ namespace OrthoTree::detail
     {
       auto gridID = m_grid.GetPointGridID(point);
       if (gridID[0] == INVALID_GRIDID) [[unlikely]]
-        return {};
+      {
+        if constexpr (ALLOW_OUT_OF_SPACE_INSERTION)
+          return SI::GetRootKey();
+        else
+          return SI::GetNoneKey();
+      }
 
       return SI::GetNodeID(SI::Encode(gridID), m_maxDepthID);
     }
@@ -4793,7 +5755,7 @@ namespace OrthoTree::detail
 
     constexpr decltype(auto) GetSize() const noexcept { return m_grid.GetSize(); }
 
-    constexpr IGM::Vector CalculateNodeCenter(SI::NodeIDCR nodeID) const noexcept
+    constexpr FloatVector CalculateNodeCenter(SI::NodeIDCR nodeID) const noexcept
     {
       return m_grid.CalculateGridCellCenter(SI::Decode(nodeID, m_maxDepthID), m_maxDepthID - SI::GetDepthID(nodeID));
     }
@@ -4802,289 +5764,8 @@ namespace OrthoTree::detail
 
   private:
     GridSpaceIndexing<TGeometryAdapter> m_grid;
-    depth_t m_maxDepthID;
+    depth_t m_maxDepthID = INVALID_DEPTH;
   };
-
-} // namespace OrthoTree::detail
-
-
-namespace OrthoTree::detail
-{
-  template<typename It1, typename It2>
-  class proxy_reference
-  {
-  private:
-    using T1 = typename std::iterator_traits<It1>::value_type;
-    using T2 = typename std::iterator_traits<It2>::value_type;
-    using R1 = typename std::iterator_traits<It1>::reference;
-    using R2 = typename std::iterator_traits<It2>::reference;
-    using value_type = std::pair<T1, T2>;
-    using reference = std::pair<R1, R2>;
-
-  private:
-    constexpr proxy_reference() = default;
-
-  public:
-    constexpr proxy_reference(It1 it1, It2 it2) noexcept
-    : m_it1(it1)
-    , m_it2(it2)
-    {}
-
-    constexpr proxy_reference(const proxy_reference&) noexcept = default;
-    constexpr proxy_reference(proxy_reference&&) noexcept = default;
-
-    constexpr proxy_reference& operator=(const proxy_reference& right) noexcept
-    {
-      *m_it1 = *right.m_it1;
-      *m_it2 = *right.m_it2;
-      return *this;
-    }
-
-    constexpr proxy_reference& operator=(proxy_reference&& right) noexcept
-    {
-      *m_it1 = std::move(*right.m_it1);
-      *m_it2 = std::move(*right.m_it2);
-      return *this;
-    }
-
-    constexpr proxy_reference& operator=(const value_type& val) noexcept
-    {
-      *m_it1 = val.first;
-      *m_it2 = val.second;
-      return *this;
-    }
-
-    constexpr proxy_reference& operator=(value_type&& val) noexcept
-    {
-      *m_it1 = std::move(val.first);
-      *m_it2 = std::move(val.second);
-      return *this;
-    }
-
-    constexpr operator value_type() const& noexcept { return { *m_it1, *m_it2 }; }
-    constexpr operator value_type() && noexcept { return { std::move(*m_it1), std::move(*m_it2) }; }
-
-    constexpr R1 const GetFirst() const noexcept { return *m_it1; }
-    constexpr R1 GetFirst() noexcept { return *m_it1; }
-    constexpr R2 const GetSecond() const noexcept { return *m_it2; }
-    constexpr R2 GetSecond() noexcept { return *m_it2; }
-
-    friend constexpr void swap(proxy_reference left, proxy_reference right) noexcept
-    {
-      auto val1 = std::move(*left.m_it1);
-      *left.m_it1 = std::move(*right.m_it1);
-      *right.m_it1 = std::move(val1);
-
-      auto val2 = std::move(*left.m_it2);
-      *left.m_it2 = std::move(*right.m_it2);
-      *right.m_it2 = std::move(val2);
-    }
-
-    // Tuple protocol for std::get compatibility
-    template<std::size_t I>
-    friend constexpr auto get(proxy_reference const& p) noexcept -> std::conditional_t<I == 0, R1, R2>
-    {
-      if constexpr (I == 0)
-        return p.GetFirst();
-      else
-        return p.GetSecond();
-    }
-    template<std::size_t I>
-    friend constexpr auto get(proxy_reference& p) noexcept -> std::conditional_t<I == 0, R1, R2>
-    {
-      if constexpr (I == 0)
-        return p.GetFirst();
-      else
-        return p.GetSecond();
-    }
-    template<std::size_t I>
-    friend constexpr auto get(proxy_reference&& p) noexcept -> std::conditional_t<I == 0, R1, R2>
-    {
-      if constexpr (I == 0)
-        return p.GetFirst();
-      else
-        return p.GetSecond();
-    }
-
-  private:
-    It1 m_it1;
-    It2 m_it2;
-  };
-
-  template<typename It1, typename It2>
-  class zip_iterator
-  {
-  public:
-    using iterator_concept = std::random_access_iterator_tag;
-    using iterator_category = std::random_access_iterator_tag;
-
-    using difference_type = std::common_type_t<typename std::iterator_traits<It1>::difference_type, typename std::iterator_traits<It2>::difference_type>;
-    using pointer = void;
-
-    using reference = proxy_reference<It1, It2>;
-    using value_type = std::pair<typename std::iterator_traits<It1>::value_type, typename std::iterator_traits<It2>::value_type>;
-
-    constexpr zip_iterator() noexcept = default;
-    constexpr zip_iterator(It1 it1, It2 it2) noexcept
-    : it1_(it1)
-    , it2_(it2)
-    {}
-
-    // constexpr reference operator*() noexcept { return reference(it1_, it2_); }
-    constexpr auto operator*() const noexcept { return proxy_reference<It1, It2>{ it1_, it2_ }; }
-    // constexpr reference operator*() const noexcept { return reference(it1_, it2_); }
-    constexpr It1 GetFirst() const noexcept { return it1_; }
-    constexpr It2 GetSecond() const noexcept { return it2_; }
-
-    constexpr zip_iterator& operator++() noexcept
-    {
-      ++it1_;
-      ++it2_;
-      return *this;
-    }
-
-    constexpr zip_iterator operator++(int) noexcept
-    {
-      auto tmp = *this;
-      ++(*this);
-      return tmp;
-    }
-
-    constexpr zip_iterator& operator--() noexcept
-    {
-      --it1_;
-      --it2_;
-      return *this;
-    }
-    constexpr zip_iterator operator--(int) noexcept
-    {
-      auto tmp = *this;
-      --(*this);
-      return tmp;
-    }
-
-    constexpr zip_iterator& operator+=(difference_type n) noexcept
-    {
-      it1_ += n;
-      it2_ += n;
-      return *this;
-    }
-    constexpr zip_iterator& operator-=(difference_type n) noexcept
-    {
-      it1_ -= n;
-      it2_ -= n;
-      return *this;
-    }
-
-    constexpr zip_iterator operator+(difference_type n) const noexcept { return zip_iterator(it1_ + n, it2_ + n); }
-    constexpr zip_iterator operator-(difference_type n) const noexcept { return zip_iterator(it1_ - n, it2_ - n); }
-    constexpr difference_type operator-(const zip_iterator& other) const noexcept { return it1_ - other.it1_; }
-    friend constexpr zip_iterator operator+(difference_type n, zip_iterator it) noexcept { return it + n; }
-
-    constexpr reference operator[](difference_type n) noexcept { return *(*this + n); }
-    constexpr reference operator[](difference_type n) const noexcept { return *(*this + n); }
-
-    constexpr bool operator==(const zip_iterator& other) const noexcept { return it1_ == other.it1_; }
-    constexpr bool operator!=(const zip_iterator& other) const noexcept { return !(*this == other); }
-    constexpr bool operator<(const zip_iterator& other) const noexcept { return it1_ < other.it1_; }
-    constexpr bool operator>(const zip_iterator& other) const noexcept { return it1_ > other.it1_; }
-    constexpr bool operator<=(const zip_iterator& other) const noexcept { return it1_ <= other.it1_; }
-    constexpr bool operator>=(const zip_iterator& other) const noexcept { return it1_ >= other.it1_; }
-    // Required for std::iter_swap to work correctly with proxy_reference Without this, algorithms using move-based swap corrupt data because
-    // proxy_reference is a reference type (points to data) not a value type.
-    friend constexpr void iter_swap(zip_iterator const& left, zip_iterator const& right) noexcept
-    {
-      using std::swap;
-      swap(*left.it1_, *right.it1_);
-      swap(*left.it2_, *right.it2_);
-    }
-    // Required for algorithms that use iter_move (C++20 ranges)
-    friend constexpr auto iter_move(zip_iterator const& it) noexcept
-    {
-      using T1 = typename std::iterator_traits<It1>::value_type;
-      using T2 = typename std::iterator_traits<It2>::value_type;
-      return std::pair<T1, T2>{ std::move(*it.it1_), std::move(*it.it2_) };
-    }
-
-  private:
-    It1 it1_;
-    It2 it2_;
-  };
-
-
-  template<typename T1, typename T2>
-  class zip_view : public std::ranges::view_interface<zip_view<T1, T2>>
-  {
-  public:
-    using It1 = typename T1::iterator;
-    using It2 = typename T2::iterator;
-
-    using iterator = zip_iterator<It1, It2>;
-    using const_iterator = iterator;
-
-    constexpr zip_view(T1& data1, T2& data2) noexcept
-      requires(std::ranges::contiguous_range<T1> && std::ranges::contiguous_range<T2>)
-    : m_data1(data1)
-    , m_data2(data2)
-    {
-      assert(m_data1.size() == m_data2.size());
-      assert((void*)m_data1.data() != (void*)m_data2.data());
-
-      // overlap is not allowed
-      assert((void*)(m_data1.data() + m_data1.size()) <= (void*)m_data2.data() || (void*)(m_data2.data() + m_data2.size()) <= (void*)m_data1.data());
-    }
-
-    zip_view(const zip_view& other) noexcept
-    : m_data1(other.m_data1)
-    , m_data2(other.m_data2)
-    {
-      assert(m_data1.size() == m_data2.size());
-    }
-
-    zip_view(zip_view&& other) noexcept
-    : m_data1(other.m_data1)
-    , m_data2(other.m_data2)
-    {
-      assert(m_data1.size() == m_data2.size());
-    }
-
-    zip_view& operator=(const zip_view& other) noexcept
-    {
-      if (this != &other)
-      {
-        m_data1 = other.m_data1;
-        m_data2 = other.m_data2;
-        assert(m_data1.size() == m_data2.size());
-      }
-      return *this;
-    }
-
-    zip_view& operator=(zip_view&& other) noexcept
-    {
-      if (this != &other)
-      {
-        m_data1 = other.m_data1;
-        m_data2 = other.m_data2;
-        assert(m_data1.size() == m_data2.size());
-      }
-      return *this;
-    }
-
-    constexpr iterator begin() noexcept { return iterator(m_data1.begin(), m_data2.begin()); }
-    constexpr iterator begin() const noexcept { return const_iterator(m_data1.begin(), m_data2.begin()); }
-
-    constexpr iterator end() noexcept { return iterator(m_data1.end(), m_data2.end()); }
-    constexpr iterator end() const noexcept { return const_iterator(m_data1.end(), m_data2.end()); }
-
-    constexpr std::size_t size() const noexcept { return m_data1.size(); }
-
-  private:
-    T1& m_data1;
-    T2& m_data2;
-  };
-
-  static_assert(std::ranges::random_access_range<zip_view<std::vector<int>, std::vector<int>>>);
-  static_assert(std::ranges::sized_range<zip_view<std::vector<int>, std::vector<int>>>);
 
 } // namespace OrthoTree::detail
 
@@ -5118,6 +5799,19 @@ ORTHOTREE_INDEX_T__INT / ORTHOTREE_INDEX_T__SIZE_T / ORTHOTREE_INDEX_T__UINT_FAS
 */
 
 
+#if (defined(ORTHOTREE__USE_PMR) || defined(_MSC_VER)) && !defined(ORTHOTREE__DISABLE_PMR)
+#ifndef ORTHOTREE_IS_PMR_USED
+#define ORTHOTREE_IS_PMR_USED
+#endif // !ORTHOTREE_IS_PMR_USED
+#endif
+
+#if defined(ORTHOTREE_IS_PMR_USED) || (!defined(ORTHOTREE__DISABLE_PMR) && __has_include(<memory_resource>))
+#define ORTHOTREE__HAS_PMR_HEADER 1
+
+
+#include <memory_resource>
+
+
 namespace OrthoTree::detail
 {
   template<typename PmrMap>
@@ -5139,10 +5833,8 @@ namespace OrthoTree::detail
 
     // Copy ctor: new resource, copy elements into it
     EmbeddedResourcePmrMap(const EmbeddedResourcePmrMap& other)
-    : m_data(&m_resource)
-    {
-      m_data.insert(other.m_data.begin(), other.m_data.end());
-    }
+    : m_data(other.m_data, &m_resource)
+    {}
 
     // Copy assignment: keep own resource, copy elements
     EmbeddedResourcePmrMap& operator=(const EmbeddedResourcePmrMap& other)
@@ -5150,8 +5842,7 @@ namespace OrthoTree::detail
       if (this == &other)
         return *this;
 
-      m_data.clear();
-      m_data.insert(other.m_data.begin(), other.m_data.end());
+      m_data = other.m_data;
       return *this;
     }
 
@@ -5187,6 +5878,11 @@ namespace OrthoTree::detail
     // Capacity
     bool empty() const noexcept { return m_data.empty(); }
     size_type size() const noexcept { return m_data.size(); }
+    void reserve(size_type count)
+      requires requires(MapType& m, size_type n) { m.reserve(n); }
+    {
+      m_data.reserve(count);
+    }
 
     // Lookup
     iterator find(const key_type& key) { return m_data.find(key); }
@@ -5258,7 +5954,13 @@ namespace OrthoTree::detail
     MapType m_data;
   };
 
+  template<typename PmrMap>
+  struct is_reference_stable<EmbeddedResourcePmrMap<PmrMap>> : is_reference_stable<PmrMap>
+  {};
+
 } // namespace OrthoTree::detail
+#include <memory_resource>
+#endif
 
 
 namespace OrthoTree::detail
@@ -5293,7 +5995,7 @@ namespace OrthoTree
     // If true, out-of-handled space element will be stored in the root node. Otherwise, insertion will fail.
     static constexpr bool ALLOW_OUT_OF_SPACE_INSERTION = true;
 
-    // If tree, Reverse mapping (entityID -> nodeID) will be stored to speed up removal and update operations. Maintaining reverse mapping has significant overhead. (Dynamic datasets)
+    // If true, Reverse mapping (entityID -> nodeID) will be stored to speed up removal and update operations. Maintaining reverse mapping has significant overhead. (Dynamic datasets)
     static constexpr bool USE_REVERSE_MAPPING = USE_REVERSE_MAPPING_;
 
     // It determines the internal location data type sizes.
@@ -5310,6 +6012,7 @@ namespace OrthoTree
 
     // Associative container used for node storage (default: std::unordered_map)
     // Pointer-stability is checked via detail::is_reference_stable(), non-std containers are handled as non-pointer-stable.
+#ifdef ORTHOTREE__HAS_PMR_HEADER
     template<typename TKey, typename TValue, typename THash>
     using UMapNodeContainer =
       std::conditional_t<USE_PMR, detail::EmbeddedResourcePmrMap<std::pmr::unordered_map<TKey, TValue, THash>>, std::unordered_map<TKey, TValue, THash>>;
@@ -5317,6 +6020,15 @@ namespace OrthoTree
     template<typename TKey, typename TValue, typename TComp>
     using MapNodeContainer =
       std::conditional_t<USE_PMR, detail::EmbeddedResourcePmrMap<std::pmr::map<TKey, TValue, TComp>>, std::map<TKey, TValue, TComp>>;
+#else
+    static_assert(!USE_PMR, "PMR requested, but <memory_resource> is not available or disabled.");
+
+    template<typename TKey, typename TValue, typename THash>
+    using UMapNodeContainer = std::unordered_map<TKey, TValue, THash>;
+
+    template<typename TKey, typename TValue, typename TComp>
+    using MapNodeContainer = std::map<TKey, TValue, TComp>;
+#endif
 
     // Associative container used for reverse mapping storage (default: std::unordered_map) for keyed entities
     template<typename TKey, typename TValue, typename THash>
@@ -5326,6 +6038,10 @@ namespace OrthoTree
     template<typename TValue>
     using ReverseMapIndexed = std::vector<TValue>;
   };
+
+#ifdef ORTHOTREE__HAS_PMR_HEADER
+#undef ORTHOTREE__HAS_PMR_HEADER
+#endif
 
   template<NodeGeometryStorage NODE_GEOMETRY_STORAGE = NodeGeometryStorage::MinPoint, bool USE_REVERSE_MAPPING = true>
   using PointConfiguration = Configuration<1.0, NODE_GEOMETRY_STORAGE, USE_REVERSE_MAPPING>;
@@ -5414,8 +6130,9 @@ namespace OrthoTree
     {
       if constexpr (ENTITY_ID_STRATEGY == EntityIdStrategy::EntityKeyed)
       {
+        auto const id = detail::getKeyPart(entities, entity);
         detail::emplace(entities, std::forward<decltype(entity)>(entity));
-        return detail::getKeyPart(entities, entity);
+        return id;
       }
       else
       {
@@ -5432,7 +6149,12 @@ namespace OrthoTree
         detail::erase(entities, entityID);
       else
       {
-        if (entityID >= entities.size())
+        if constexpr (std::is_signed_v<EntityID>)
+        {
+          if (entityID < 0)
+            return;
+        }
+        if (static_cast<std::size_t>(entityID) >= entities.size())
           return;
 
         if constexpr (ENTITY_ID_STRATEGY == EntityIdStrategy::ContiguousIndex)
@@ -5445,7 +6167,13 @@ namespace OrthoTree
     {
       if constexpr (ENTITY_ID_STRATEGY == EntityIdStrategy::EntityKeyed)
       {
-        return Entity{ entityID, std::exchange(entities.find(entityID)->second, std::forward<decltype(entity.second)>(entity.second)) };
+        auto it = entities.find(entityID);
+        assert(it != entities.end());
+        using EntityRef = decltype(entity);
+        if constexpr (std::is_lvalue_reference_v<EntityRef>)
+          return Entity{ entityID, std::exchange(it->second, entity.second) };
+        else
+          return Entity{ entityID, std::exchange(it->second, std::move(entity.second)) };
       }
       else
       {
@@ -5457,12 +6185,19 @@ namespace OrthoTree
     static constexpr void Clear(EntityContainer& entities) noexcept { detail::clear(entities); }
 
     // Check entity containment in the container
-    static constexpr bool Contains(EntityContainer& entities, EntityID entityID) noexcept
+    static constexpr bool Contains(EntityContainer const& entities, EntityID entityID) noexcept
     {
       if constexpr (ENTITY_ID_STRATEGY == EntityIdStrategy::EntityKeyed)
         return detail::contains(entities, entityID);
       else
-        return entityID < entities.size();
+      {
+        if constexpr (std::is_signed_v<EntityID>)
+        {
+          if (entityID < 0)
+            return false;
+        }
+        return static_cast<std::size_t>(entityID) < entities.size();
+      }
     }
   };
 
@@ -5500,10 +6235,8 @@ namespace OrthoTree
     using EA = TEntityAdapter;
     using GA = TGeometryAdapter;
     using CONFIG = TConfiguration;
-    using IGM = detail::InternalGeometryModule<GA>;
+    using FloatGA = FloatGeometryAdapterOf<GA>;
     using SI = detail::MortonSpaceIndexing<GA::DIMENSION_NO, CONFIG::MAX_ALLOWED_DEPTH_ID>;
-
-    using IGM_Geometry = typename IGM::Geometry;
 
     using TScalar = typename GA::Scalar;
     using TFloatScalar = typename GA::FloatScalar;
@@ -5512,15 +6245,16 @@ namespace OrthoTree
     using TRay = typename GA::Ray;
     using TPlane = typename GA::Plane;
 
-    using IGM_Vector = typename IGM::Vector;
+    using NodeVector = typename FloatGA::Vector;
+    using NodeBox = typename FloatGA::Box;
 
-    using TreeBox = detail::BoundingBoxMinPointAndSize<IGM_Vector>;
-    using NodeBox = detail::BoundingBoxMinPointAndSize<IGM_Vector>;
+    using TreeBox = detail::BoundingBoxMinPointAndSize<NodeVector>;
+    using NodeMinPointAndSize = detail::BoundingBoxMinPointAndSize<NodeVector>;
 
     using NodeGeometry = std::conditional_t<
       CONFIG::NODE_GEOMETRY_STORAGE == NodeGeometryStorage::MinPoint,
-      IGM_Vector,
-      std::conditional_t<CONFIG::NODE_GEOMETRY_STORAGE == NodeGeometryStorage::MBR, NodeBox, std::monostate>>;
+      NodeVector,
+      std::conditional_t<CONFIG::NODE_GEOMETRY_STORAGE == NodeGeometryStorage::MBR, NodeMinPointAndSize, std::monostate>>;
 
   private:
     static_assert(CONFIG::MAX_ALLOWED_DEPTH_ID <= MAX_DEPTH_ID, "MAX_ALLOWED_DEPTH_ID of Configuration is too large.");
@@ -5539,7 +6273,7 @@ namespace OrthoTree
     std::conditional_t<CONFIG::NODE_GEOMETRY_STORAGE == NodeGeometryStorage::None || CONFIG::NODE_GEOMETRY_STORAGE == NodeGeometryStorage::MBR, TreeBox, std::monostate>
       m_nominalTreeBox;
     std::conditional_t<CONFIG::NODE_GEOMETRY_STORAGE == NodeGeometryStorage::None && CONFIG::ALLOW_OUT_OF_SPACE_INSERTION, TreeBox, std::monostate> m_realTreeBox;
-    std::conditional_t<CONFIG::NODE_GEOMETRY_STORAGE == NodeGeometryStorage::MinPoint, std::vector<typename IGM::Vector>, std::monostate> m_nodeSize;
+    std::conditional_t<CONFIG::NODE_GEOMETRY_STORAGE == NodeGeometryStorage::MinPoint, std::vector<NodeVector>, std::monostate> m_nodeSize;
 
   public:
     using EntityContainerView = EA::EntityContainerView;
@@ -5552,10 +6286,12 @@ namespace OrthoTree
     constexpr OrthoTreeCoreBase() = default;
 
   protected:
-    constexpr void InitBase(IGM::Vector const& treeMinPoint, IGM::Vector const& treeSize, depth_t maxDepthID, std::size_t maxElementNo) noexcept
+    constexpr void InitBase(NodeVector const& treeMinPoint, NodeVector const& treeSize, depth_t maxDepthID, std::size_t maxElementNo) noexcept
     {
       ORTHOTREE_CRASH_IF(maxDepthID < 1, "maxDepthID must be larger than 0!");
-      ORTHOTREE_CRASH_IF(maxDepthID > SI::MAX_THEORETICAL_DEPTH_ID, "maxDepthID is larger than the applicable with the current GA::DIMENSION_NO!");
+      ORTHOTREE_CRASH_IF(
+        maxDepthID > std::min(CONFIG::MAX_ALLOWED_DEPTH_ID, SI::MAX_THEORETICAL_DEPTH_ID),
+        "maxDepthID is larger than the applicable with the current GA::DIMENSION_NO and Configuration::MAX_ALLOWED_DEPTH_ID!");
       ORTHOTREE_CRASH_IF(maxDepthID >= std::numeric_limits<uint8_t>::max(), "maxDepthID is too large.");
       ORTHOTREE_CRASH_IF(maxElementNo == 0, "maxElementNo must be larger than 0. It is allowed max entity number for one node.");
       ORTHOTREE_CRASH_IF(CHAR_BIT * sizeof(GridID) < maxDepthID, "GridID and maxDepthID are not compatible.");
@@ -5577,13 +6313,14 @@ namespace OrthoTree
         depth_t constexpr additionalDepth = 2;
         auto const examinedDepthSize = m_maxDepthID + additionalDepth;
 
-        auto constexpr multiplier = IGM_Geometry(0.5);
-        auto looseFactor = IGM_Geometry(CONFIG::LOOSE_FACTOR);
+        auto constexpr multiplier = TFloatScalar(0.5);
+        auto looseFactor = TFloatScalar(CONFIG::LOOSE_FACTOR);
 
-        m_nodeSize.resize(examinedDepthSize);
+        m_nodeSize.assign(examinedDepthSize, FloatGA::MakePoint());
         for (depth_t depthID = 0; depthID < examinedDepthSize; ++depthID, looseFactor *= multiplier)
-          detail::static_for<GA::DIMENSION_NO>(
-            [&](auto dimensionID) noexcept { m_nodeSize[depthID][dimensionID] = treeSize[dimensionID] * looseFactor; });
+          detail::static_for<GA::DIMENSION_NO>([&](auto dimensionID) noexcept {
+            FloatGA::SetPointC(m_nodeSize[depthID], dimensionID, FloatGA::GetPointC(treeSize, dimensionID) * looseFactor);
+          });
       }
       else if constexpr (CONFIG::NODE_GEOMETRY_STORAGE == NodeGeometryStorage::MBR)
       {
@@ -5595,27 +6332,35 @@ namespace OrthoTree
       }
     }
 
-    constexpr IGM::Box GetNodeBox(depth_t depthID, auto const& nodeGeometry) const noexcept
+    constexpr NodeBox GetNodeBox(depth_t depthID, auto const& nodeGeometry) const noexcept
     {
       if constexpr (CONFIG::NODE_GEOMETRY_STORAGE == NodeGeometryStorage::MBR)
       {
-        return { nodeGeometry.minPoint, IGM::Add(nodeGeometry.minPoint, nodeGeometry.size) };
+        return FloatGA::MakeBox(nodeGeometry.minPoint, FloatGA::Add(nodeGeometry.minPoint, nodeGeometry.size));
       }
       else
       {
         auto const& size = GetNodeSize(depthID);
-        return { .Min = nodeGeometry, .Max = IGM::Add(nodeGeometry, size) };
+        return FloatGA::MakeBox(nodeGeometry, FloatGA::Add(nodeGeometry, size));
       }
     }
 
+    static constexpr NodeBox ComputeBoundingBox(EntityContainerView entities) noexcept
+    {
+      auto ext = FloatGA::MakeBoxInverted();
+      for (auto const& entity : entities)
+        detail::UniteInBox<FloatGA, GA>(ext, EA::GetGeometry(entity));
+      return ext;
+    }
+
   public:
-    constexpr depth_t GetExaminationLevelID(depth_t depthID) const { return m_maxDepthID - depthID; }
+    constexpr depth_t GetExaminationLevelID(depth_t depthID) const noexcept { return m_maxDepthID - depthID; }
 
 
-    constexpr typename IGM::Vector CalculateNodeSize(depth_t depthID) const noexcept
+    constexpr NodeVector CalculateNodeSize(depth_t depthID) const noexcept
       requires(CONFIG::NODE_GEOMETRY_STORAGE == NodeGeometryStorage::None)
     {
-      return IGM::Multiply(m_nominalTreeBox.size, IGM_Geometry(CONFIG::LOOSE_FACTOR) / static_cast<IGM_Geometry>(detail::pow2(depthID)));
+      return FloatGA::Multiply(m_nominalTreeBox.size, TFloatScalar(CONFIG::LOOSE_FACTOR) / static_cast<TFloatScalar>(detail::pow2(depthID)));
     }
 
   public:
@@ -5625,10 +6370,15 @@ namespace OrthoTree
     static constexpr bool AreChildNodesOverlapping() noexcept { return CONFIG::LOOSE_FACTOR > 1.0; }
 
   protected:
-    constexpr decltype(auto) GetNodeSize(depth_t depthID) const
+    constexpr decltype(auto) GetNodeSize(depth_t depthID) const noexcept
     {
       if constexpr (CONFIG::NODE_GEOMETRY_STORAGE == NodeGeometryStorage::None)
       {
+        if constexpr (CONFIG::ALLOW_OUT_OF_SPACE_INSERTION)
+        {
+          if (depthID == 0)
+            return NodeVector(m_realTreeBox.size);
+        }
         return CalculateNodeSize(depthID);
       }
       else
@@ -5637,43 +6387,43 @@ namespace OrthoTree
       }
     }
 
-    constexpr typename IGM::Vector const& GetTreeBoxNominalMinPoint() const noexcept
+    constexpr NodeVector const& GetTreeBoxNominalMinPoint() const noexcept
       requires(CONFIG::NODE_GEOMETRY_STORAGE == NodeGeometryStorage::None || CONFIG::NODE_GEOMETRY_STORAGE == NodeGeometryStorage::MBR)
     {
       return m_nominalTreeBox.minPoint;
     }
 
-    constexpr typename IGM::Vector const& GetTreeBoxNominalSize() const noexcept
+    constexpr NodeVector const& GetTreeBoxNominalSize() const noexcept
       requires(CONFIG::NODE_GEOMETRY_STORAGE == NodeGeometryStorage::None || CONFIG::NODE_GEOMETRY_STORAGE == NodeGeometryStorage::MBR)
     {
       return m_nominalTreeBox.size;
     }
 
-    constexpr typename IGM::Vector const& GetTreeBoxRealMinPoint() const noexcept
+    constexpr NodeVector const& GetTreeBoxRealMinPoint() const noexcept
       requires(CONFIG::NODE_GEOMETRY_STORAGE == NodeGeometryStorage::None && CONFIG::ALLOW_OUT_OF_SPACE_INSERTION)
     {
       return m_realTreeBox.minPoint;
     }
 
-    constexpr typename IGM::Vector const& GetTreeBoxRealSize() const noexcept
+    constexpr NodeVector const& GetTreeBoxRealSize() const noexcept
       requires(CONFIG::NODE_GEOMETRY_STORAGE == NodeGeometryStorage::None && CONFIG::ALLOW_OUT_OF_SPACE_INSERTION)
     {
       return m_realTreeBox.size;
     }
 
-    constexpr void SetRealTreeMinPoint(IGM::Vector const& minPoint) noexcept
+    constexpr void SetRealTreeMinPoint(NodeVector const& minPoint) noexcept
       requires(CONFIG::NODE_GEOMETRY_STORAGE == NodeGeometryStorage::None && CONFIG::ALLOW_OUT_OF_SPACE_INSERTION)
     {
       m_realTreeBox.minPoint = minPoint;
     }
 
-    constexpr void SetRealTreeSize(IGM::Vector const& size) noexcept
+    constexpr void SetRealTreeSize(NodeVector const& size) noexcept
       requires(CONFIG::NODE_GEOMETRY_STORAGE == NodeGeometryStorage::None && CONFIG::ALLOW_OUT_OF_SPACE_INSERTION)
     {
       m_realTreeBox.size = size;
     }
 
-    constexpr void SetTreeSize(IGM::Vector const& treeSize) noexcept
+    constexpr void SetTreeSize(NodeVector const& treeSize) noexcept
       requires(CONFIG::ALLOW_OUT_OF_SPACE_INSERTION)
     {
       if constexpr (CONFIG::NODE_GEOMETRY_STORAGE == NodeGeometryStorage::None)
@@ -5685,14 +6435,27 @@ namespace OrthoTree
         m_nodeSize[0] = treeSize;
       }
     }
+
+    constexpr void MoveTreeBox(NodeVector const& moveF) noexcept
+    {
+      if constexpr (CONFIG::NODE_GEOMETRY_STORAGE == NodeGeometryStorage::None || CONFIG::NODE_GEOMETRY_STORAGE == NodeGeometryStorage::MBR)
+      {
+        FloatGA::MovePoint(m_nominalTreeBox.minPoint, moveF);
+      }
+      if constexpr (CONFIG::NODE_GEOMETRY_STORAGE == NodeGeometryStorage::None && CONFIG::ALLOW_OUT_OF_SPACE_INSERTION)
+      {
+        FloatGA::MovePoint(m_realTreeBox.minPoint, moveF);
+      }
+    }
   };
 
 #define ORTHOTREE_DEPENDENT_TYPES(Base)                         \
   using EA = Base::EA;                                          \
   using GA = Base::GA;                                          \
   using CONFIG = Base::CONFIG;                                  \
-  using IGM = Base::IGM;                                        \
-  using IGM_Geometry = IGM::Geometry;                           \
+  using FloatGA = Base::FloatGA;                                \
+  using NodeVector = Base::NodeVector;                          \
+  using NodeBox = Base::NodeBox;                                \
                                                                 \
   using TScalar = typename GA::Scalar;                          \
   using TFloatScalar = typename GA::FloatScalar;                \
@@ -5719,13 +6482,12 @@ namespace OrthoTree
     {
       std::size_t operator()(T code) const noexcept
       {
-#if defined(_MSC_VER)
-        if constexpr (sizeof(T) == 8)
+        if constexpr (std::is_integral_v<T> && sizeof(T) == 8)
         {
           if constexpr (sizeof(std::size_t) == 4)
           {
-            uint32_t lo = (uint32_t)(code);
-            uint32_t hi = (uint32_t)(code >> 32);
+            uint32_t lo = static_cast<uint32_t>(code);
+            uint32_t hi = static_cast<uint32_t>(code >> 32);
             uint32_t folded = lo ^ hi;
             folded ^= folded >> 16;
             folded *= 0x45d9f3bU;
@@ -5734,24 +6496,30 @@ namespace OrthoTree
           }
           else
           {
-            code ^= code >> 30;
-            code *= 0xbf58476d1ce4e5b9ULL;
-            code ^= code >> 27;
-            code *= 0x94d049bb133111ebULL;
-            return static_cast<std::size_t>(code ^ (code >> 31));
+            auto x = static_cast<uint64_t>(code);
+            x ^= x >> 30;
+            x *= 0xbf58476d1ce4e5b9ULL;
+            x ^= x >> 27;
+            x *= 0x94d049bb133111ebULL;
+            return static_cast<std::size_t>(x ^ (x >> 31));
           }
+        }
+        else if constexpr (std::is_integral_v<T> && sizeof(T) == 4)
+        {
+          auto x = static_cast<uint32_t>(code);
+          x = ((x >> 16) ^ x) * 0x45d9f3bU;
+          x = ((x >> 16) ^ x) * 0x45d9f3bU;
+          x = (x >> 16) ^ x;
+          return static_cast<std::size_t>(x);
         }
         else
         {
           return std::hash<T>{}(code);
         }
-#else
-        return std::hash<uint64_t>{}(code);
-#endif
       }
     };
 
-    template<std::size_t CHILD_NO, typename NodeID, typename ChildID, typename EntityID, typename Geometry>
+    template<std::size_t CHILD_NO, typename NodeID, typename ChildID, typename EntityID, typename Geometry, typename TFloatGA = void>
     class OrthoTreeNodeData
     {
     private:
@@ -5775,8 +6543,8 @@ namespace OrthoTree
     private:
       static constexpr uint32_t SERIALIZED_VERSION_ID = 0;
 
-      template<typename TArchive, std::size_t CHILD_NO2, typename NodeID2, typename ChildID2, typename EntityID2, typename Geometry2>
-      friend void serialize(TArchive& ar, OrthoTreeNodeData<CHILD_NO2, NodeID2, ChildID2, EntityID2, Geometry2>& node);
+      template<typename TArchive, std::size_t CHILD_NO2, typename NodeID2, typename ChildID2, typename EntityID2, typename Geometry2, typename TFloatGA2>
+      friend void serialize(TArchive& ar, OrthoTreeNodeData<CHILD_NO2, NodeID2, ChildID2, EntityID2, Geometry2, TFloatGA2>& node);
 
       template<typename TArchive, typename T, typename TNodes>
       friend void serialize(TArchive& ar, MemoryResource<T>& memoryResource, TNodes& nodes);
@@ -5789,6 +6557,7 @@ namespace OrthoTree
 
       void Clear() noexcept
       {
+        m_childIndex = {};
         m_entities = {};
         m_children = {};
       }
@@ -5937,7 +6706,7 @@ namespace OrthoTree
 
     using NodeGeometry = std::conditional_t<CONFIG::NODE_GEOMETRY_STORAGE == NodeGeometryStorage::None, std::monostate, typename Base::NodeGeometry>;
 
-    using Node = detail::OrthoTreeNodeData<SI::CHILD_NO, NodeID, typename SI::ChildID, EntityID, NodeGeometry>;
+    using Node = detail::OrthoTreeNodeData<SI::CHILD_NO, NodeID, typename SI::ChildID, EntityID, NodeGeometry, FloatGA>;
 
     template<typename TData>
     using LinearNodeContainer = typename CONFIG::template UMapNodeContainer<NodeID, TData, detail::SentinelMortonHash<NodeID>>;
@@ -5977,7 +6746,8 @@ namespace OrthoTree
     // Default constructor. Requires InitBase call before usage.
     constexpr DynamicHashOrthoTreeCore() = default;
 
-    constexpr DynamicHashOrthoTreeCore(DynamicHashOrthoTreeCore&&) = default;
+    constexpr DynamicHashOrthoTreeCore(DynamicHashOrthoTreeCore&&) noexcept = default;
+    constexpr DynamicHashOrthoTreeCore& operator=(DynamicHashOrthoTreeCore&&) noexcept = default;
 
     // Initialize the base octree structure
     constexpr DynamicHashOrthoTreeCore(
@@ -5986,7 +6756,7 @@ namespace OrthoTree
       std::size_t maxElementNo = CONFIG::DEFAULT_TARGET_ELEMENT_NUM_IN_NODES,
       std::size_t estimatedEntityNo = detail::MemoryResource<EntityID>::DEFAULT_PAGE_SIZE) noexcept
     {
-      InitBase(IGM::GetBoxAD(boxSpace), maxDepthID, maxElementNo, estimatedEntityNo);
+      InitBase(detail::ConvertBox<FloatGA, GA>(boxSpace), maxDepthID, maxElementNo, estimatedEntityNo);
     }
 
     // Initialize the base octree structure with entity collection
@@ -6017,14 +6787,14 @@ namespace OrthoTree
       assert(isSuccessfullyInsertedAllElements);
     }
 
-    DynamicHashOrthoTreeCore(DynamicHashOrthoTreeCore const& other)
+    DynamicHashOrthoTreeCore(DynamicHashOrthoTreeCore const& other) noexcept
     : Base(other)
     , m_nodes(other.m_nodes)
     , m_reverseMap(other.m_reverseMap)
     , m_spaceIndexing(other.m_spaceIndexing)
     {
       auto segments = std::vector<typename detail::MemoryResource<EntityID>::MemorySegment*>(m_nodes.size());
-      int i = 0;
+      std::size_t i = 0;
       for (auto& [key, node] : m_nodes)
       {
         segments[i] = &node.GetEntitySegment();
@@ -6033,7 +6803,7 @@ namespace OrthoTree
       other.m_memoryResource.Clone(m_memoryResource, segments);
     }
 
-    DynamicHashOrthoTreeCore& operator=(DynamicHashOrthoTreeCore const& other)
+    DynamicHashOrthoTreeCore& operator=(DynamicHashOrthoTreeCore const& other) noexcept
     {
       if (this == &other)
         return *this;
@@ -6046,7 +6816,7 @@ namespace OrthoTree
 
       // using MR = detail::MemoryResource<EntityID>;
       auto segments = std::vector<typename detail::MemoryResource<EntityID>::MemorySegment*>(m_nodes.size());
-      int i = 0;
+      std::size_t i = 0;
       for (auto& [key, node] : m_nodes)
       {
         segments[i] = &node.GetEntitySegment();
@@ -6059,6 +6829,9 @@ namespace OrthoTree
   public:
     constexpr TBox GetBox() const noexcept
     {
+      if (m_nodes.empty())
+        return GA::MakeBox();
+
       auto box = GA::MakeBox();
 
       auto const& minPoint = [&]() -> decltype(auto) {
@@ -6090,8 +6863,9 @@ namespace OrthoTree
       }();
 
       detail::static_for<GA::DIMENSION_NO>([&](auto dimensionID) {
-        GA::SetBoxMinC(box, dimensionID, minPoint[dimensionID]);
-        GA::SetBoxMaxC(box, dimensionID, minPoint[dimensionID] + size[dimensionID]);
+        auto const minC = FloatGA::GetPointC(minPoint, dimensionID);
+        GA::SetBoxMinC(box, dimensionID, static_cast<TScalar>(minC));
+        GA::SetBoxMaxC(box, dimensionID, static_cast<TScalar>(minC + FloatGA::GetPointC(size, dimensionID)));
       });
 
       return box;
@@ -6137,11 +6911,17 @@ namespace OrthoTree
     {
       if constexpr (CONFIG::NODE_GEOMETRY_STORAGE == NodeGeometryStorage::None)
       {
+        if constexpr (CONFIG::ALLOW_OUT_OF_SPACE_INSERTION)
+        {
+          if (nodeValue->first == GetRootNodeID())
+            return NodeVector(Base::GetTreeBoxRealMinPoint());
+        }
+
         auto const nodeCenter = m_spaceIndexing.CalculateNodeCenter(nodeValue->first);
         auto const depthID = SI::GetDepthID(nodeValue->first);
         auto const& nodeHalfSize = Base::GetNodeSize(depthID + 1);
 
-        return IGM::Sub(nodeCenter, nodeHalfSize);
+        return FloatGA::Subtract(nodeCenter, nodeHalfSize);
       }
       else if constexpr (CONFIG::NODE_GEOMETRY_STORAGE == NodeGeometryStorage::MinPoint)
         return nodeValue->second.GetGeometry();
@@ -6167,10 +6947,10 @@ namespace OrthoTree
     constexpr decltype(auto) GetNodeChildren(NodeValue nodeValue) const noexcept { return nodeValue->second.GetChildren(); }
 
     // Get Node box
-    constexpr IGM::Box GetNodeBox(NodeValue nodeValue) const noexcept
+    constexpr NodeBox GetNodeBox(NodeValue nodeValue) const noexcept
     {
       auto const& minPoint = GetNodeMinPoint(nodeValue);
-      return { .Min = minPoint, .Max = IGM::Add(minPoint, GetNodeSize(nodeValue)) };
+      return FloatGA::MakeBox(minPoint, FloatGA::Add(minPoint, GetNodeSize(nodeValue)));
     }
 
     // Is the node has any entity
@@ -6213,20 +6993,21 @@ namespace OrthoTree
         auto const depthID = SI::GetDepthID(nodeValue->first);
         auto const& nodeHalfSize = Base::GetNodeSize(depthID + 1);
 
-        nodeValue->second.GetGeometry() = IGM::Sub(nodeCenter, nodeHalfSize);
+        nodeValue->second.GetGeometry() = FloatGA::Subtract(nodeCenter, nodeHalfSize);
       }
       else if constexpr (CONFIG::NODE_GEOMETRY_STORAGE == NodeGeometryStorage::MBR)
       {
-        nodeValue->second.GetGeometry() = NodeGeometry{ .minPoint = { std::numeric_limits<IGM_Geometry>::max() }, .size = {} };
+        nodeValue->second.GetGeometry() =
+          NodeGeometry{ .minPoint = FloatGA::MakePointFilled(std::numeric_limits<TFloatScalar>::max()), .size = FloatGA::MakePoint() };
       }
     }
 
-    bool IsNodeGeometryInitialized(NodeGeometry const& nodeGeometry)
+    bool IsNodeGeometryInitialized(NodeGeometry const& nodeGeometry) const noexcept
     {
       if constexpr (CONFIG::NODE_GEOMETRY_STORAGE == NodeGeometryStorage::MBR)
       {
         auto& [minPoint, _] = nodeGeometry;
-        return minPoint[0] != std::numeric_limits<IGM_Geometry>::max();
+        return FloatGA::GetPointC(minPoint, 0) != std::numeric_limits<TFloatScalar>::max();
       }
       else
       {
@@ -6254,7 +7035,7 @@ namespace OrthoTree
 
   private:
     constexpr void InitBase(
-      IGM::Box const& boxSpace,
+      NodeBox const& boxSpace,
       depth_t maxDepthID,
       std::size_t maxElementNo,
       std::size_t estimatedEntityNo = detail::MemoryResource<EntityID>::DEFAULT_PAGE_SIZE) noexcept
@@ -6275,10 +7056,10 @@ namespace OrthoTree
     constexpr void Init(
       TBox const& box,
       depth_t maxDepthID,
-      std::size_t maxElementNo = 11,
+      std::size_t maxElementNo = CONFIG::DEFAULT_TARGET_ELEMENT_NUM_IN_NODES,
       std::size_t estimatedEntityNo = detail::MemoryResource<EntityID>::DEFAULT_PAGE_SIZE) noexcept
     {
-      InitBase(IGM::GetBoxAD(box), maxDepthID, maxElementNo, estimatedEntityNo);
+      InitBase(detail::ConvertBox<FloatGA, GA>(box), maxDepthID, maxElementNo, estimatedEntityNo);
     }
 
   private: // Build
@@ -6290,7 +7071,7 @@ namespace OrthoTree
       LocationIterator EndLocationIt;
     };
     template<bool ARE_LOCATIONS_SORTED>
-    constexpr void ProcessNode(depth_t depthID, LocationIterator& locationIt, NodeProcessingData& nodeProcessingData)
+    constexpr void ProcessNode(depth_t depthID, LocationIterator& locationIt, NodeProcessingData& nodeProcessingData) noexcept
     {
       auto& [node, endLocationIt] = nodeProcessingData;
 
@@ -6401,11 +7182,13 @@ namespace OrthoTree
       std::size_t maxElementNoInNode = CONFIG::DEFAULT_TARGET_ELEMENT_NUM_IN_NODES,
       TExecMode execMode = {}) noexcept
     {
-      auto const boxSpace = boxSpaceOptional ? IGM::GetBoxAD(*boxSpaceOptional) : IGM::template GetBoundingBoxAD<EA>(entities);
-
       auto const entityNo = entities.size();
+      auto const boxSpace = boxSpaceOptional ? detail::ConvertBox<FloatGA, GA>(*boxSpaceOptional)
+                                             : (entityNo > 0 ? Base::ComputeBoundingBox(entities) : FloatGA::MakeBox());
+
+      constexpr depth_t MAX_DEPTH_LIMIT = std::min(CONFIG::MAX_ALLOWED_DEPTH_ID, SI::MAX_THEORETICAL_DEPTH_ID);
       auto const maxDepthID = (!maxDepthIn || maxDepthIn == depth_t{})
-                              ? detail::EstimateMaxDepth<GA::DIMENSION_NO, SI::MAX_THEORETICAL_DEPTH_ID>(entityNo, maxElementNoInNode)
+                              ? detail::EstimateMaxDepth<GA::DIMENSION_NO, MAX_DEPTH_LIMIT>(entityNo, maxElementNoInNode)
                               : *maxDepthIn;
       InitBase(boxSpace, maxDepthID, maxElementNoInNode, entityNo);
 
@@ -6417,40 +7200,54 @@ namespace OrthoTree
         detail::resize(m_reverseMap, entityNo);
 
       auto mortonIDs = std::vector<typename SI::Location>(entityNo);
-      auto entityIDsView = m_memoryResource.Allocate(entityNo).segment;
+      auto entityIDsSegment = m_memoryResource.AllocatePrimary(entityNo);
+      auto entityIDsView = entityIDsSegment.segment;
 
       auto locationsZip = detail::zip_view(mortonIDs, entityIDsView);
       using Location = decltype(locationsZip)::iterator::value_type;
 
-      EXEC_POL_DEF(epf); // GCC 11.3
-      std::transform(EXEC_POL_ADD(epf) entities.begin(), entities.end(), locationsZip.begin(), [&](auto const& entity) -> Location {
+      ORTHOTREE_EXEC_POL_DEF(epf); // GCC 11.3
+      std::transform(ORTHOTREE_EXEC_POL_ADD(epf) entities.begin(), entities.end(), locationsZip.begin(), [&](auto const& entity) -> Location {
         return { m_spaceIndexing.GetLocation(EA::GetGeometry(entity)), EA::GetEntityID(entities, entity) };
       });
 
+      bool outOfSpace = false;
       auto endIt = locationsZip.end();
       if constexpr (!ARE_ENTITIES_SURELY_IN_MODELSPACE && !CONFIG::ALLOW_OUT_OF_SPACE_INSERTION)
       {
         endIt = std::partition(locationsZip.begin(), endIt, [](auto const& element) { return element.GetFirst().GetDepthID() != INVALID_DEPTH; });
+        outOfSpace = endIt != locationsZip.end();
+        if (outOfSpace)
+        {
+          assert(entityIDsSegment.pageID == detail::PRIMARY_PAGEID);
+          auto const droppedSegment = typename detail::MemoryResource<EntityID>::MemorySegment{
+            entityIDsSegment.pageID, std::span<EntityID>(endIt.GetSecond(), static_cast<std::size_t>(std::distance(endIt, locationsZip.end())))
+          };
+          m_memoryResource.Deallocate(droppedSegment);
+        }
       }
 
       constexpr bool ARE_LOCATIONS_SORTED = std::is_same_v<TExecMode, ExecutionTags::Parallel>;
       if constexpr (ARE_LOCATIONS_SORTED)
       {
-        EXEC_POL_DEF(eps); // GCC 11.3
-        std::sort(EXEC_POL_ADD(eps) locationsZip.begin(), endIt, [](Location const& l, Location const& r) { return l.first < r.first; });
+        ORTHOTREE_EXEC_POL_DEF(eps); // GCC 11.3
+        std::sort(ORTHOTREE_EXEC_POL_ADD(eps) locationsZip.begin(), endIt, [](Location const& l, Location const& r) { return l.first < r.first; });
       }
 
       auto rootNode = *m_nodes.begin();
       m_nodes.clear();
-      detail::reserve(m_nodes, detail::EstimateNodeNumber<GA::DIMENSION_NO, SI::MAX_THEORETICAL_DEPTH_ID>(entityNo, maxDepthID, maxElementNoInNode));
+      detail::reserve(m_nodes, detail::EstimateNodeNumber<GA::DIMENSION_NO, MAX_DEPTH_LIMIT>(entityNo, maxDepthID, maxElementNoInNode));
       BuildSubtree<ARE_LOCATIONS_SORTED>(locationsZip.begin(), endIt, std::move(rootNode), m_nodes);
 
-      if (boxSpaceOptional && !ARE_ENTITIES_SURELY_IN_MODELSPACE)
-        InitializeRootNodeBox(entities);
-      else
-        InitializeSubtreeMinimalNodeGeometry(GetMutableRootNodeValue(), entities);
+      if (endIt != locationsZip.begin())
+      {
+        if (boxSpaceOptional && !ARE_ENTITIES_SURELY_IN_MODELSPACE)
+          InitializeRootNodeBox(entities);
+        else
+          InitializeSubtreeMinimalNodeGeometry(GetMutableRootNodeValue(), entities);
+      }
 
-      return true;
+      return !outOfSpace;
     }
 
     // Create
@@ -6524,16 +7321,26 @@ namespace OrthoTree
         });
         auto const& changedNodesInDFS = changedNodes;
 
+        constexpr bool IS_CONTIGUOUS_GEOMETRY_RANGE = (EA::ENTITY_ID_STRATEGY != EntityIdStrategy::EntityKeyed) &&
+                                                      std::is_convertible_v<std::ranges::range_value_t<decltype(newEntities)>, typename EA::Geometry>;
+
         auto entityGeometries =
-          std::conditional_t<EA::ENTITY_ID_STRATEGY == EntityIdStrategy::EntityKeyed, std::unordered_map<EntityID, EntityGeometry>, std::vector<EntityGeometry>>{};
+          std::conditional_t<IS_CONTIGUOUS_GEOMETRY_RANGE, std::vector<EntityGeometry>, std::unordered_map<EntityID, EntityGeometry>>{};
         detail::reserve(entityGeometries, detail::size(newEntities));
 
-        EXEC_POL_DEF(epu);
-        if constexpr (EA::ENTITY_ID_STRATEGY == EntityIdStrategy::EntityKeyed)
+        ORTHOTREE_EXEC_POL_DEF(epu);
+        if constexpr (IS_CONTIGUOUS_GEOMETRY_RANGE)
+        {
+          entityGeometries.resize(detail::size(newEntities));
+          std::for_each(ORTHOTREE_EXEC_POL_ADD(epu) newEntities.begin(), newEntities.end(), [&](auto const& item) {
+            entityGeometries[detail::getKeyPart(newEntities, item)] = item;
+          });
+        }
+        else
         {
           std::for_each(newEntities.begin(), newEntities.end(), [&](auto const& item) {
             using T = std::remove_cvref_t<decltype(item)>;
-            if constexpr (std::is_convertible_v<T, typename EA::Entity>)
+            if constexpr (EA::ENTITY_ID_STRATEGY == EntityIdStrategy::EntityKeyed && std::is_convertible_v<T, typename EA::Entity>)
             {
               entityGeometries.try_emplace(EA::GetEntityID(item), EA::GetGeometry(item));
             }
@@ -6552,38 +7359,12 @@ namespace OrthoTree
             }
           });
         }
-        else
-        {
-          entityGeometries.resize(detail::size(newEntities));
-          std::for_each(EXEC_POL_ADD(epu) newEntities.begin(), newEntities.end(), [&](auto const& item) {
-            using T = std::remove_cvref_t<decltype(item)>;
-
-            if constexpr (std::is_convertible_v<T, typename EA::Geometry>)
-            {
-              entityGeometries[detail::getKeyPart(newEntities, item)] = item;
-            }
-            else if constexpr (requires(T v) {
-                                 []<typename U>(U&& u) {
-                                   auto [a, b] = u;
-                                 }(v);
-                               })
-            {
-              auto const& [entityID, entityGeometry] = item;
-              assert(entityID >= existingEntityNum);
-              entityGeometries[entityID - existingEntityNum] = entityGeometry;
-            }
-            else
-            {
-              static_assert(false, "EntityID cannot be determined for non-keyed entities in a non-contiguous container.");
-            }
-          });
-        }
 
         auto getNewEntityGeometry = [&](EntityID id) -> EntityGeometry const& {
-          if constexpr (EA::ENTITY_ID_STRATEGY == EntityIdStrategy::EntityKeyed)
-            return entityGeometries.at(id);
-          else
+          if constexpr (IS_CONTIGUOUS_GEOMETRY_RANGE)
             return entityGeometries[id - existingEntityNum];
+          else
+            return entityGeometries.at(id);
         };
 
         // Reverse DFS order
@@ -6601,32 +7382,32 @@ namespace OrthoTree
           bool const isInitialized = IsNodeGeometryInitialized(nodeGeometry);
 
           bool nodeChanged = false;
-          typename IGM::Box nodeBox;
+          NodeBox nodeBox = FloatGA::MakeBox();
           if (isInitialized)
           {
             auto const& [minPoint, size] = nodeGeometry;
-            nodeBox = typename IGM::Box{ minPoint, IGM::Add(minPoint, size) };
+            nodeBox = FloatGA::MakeBox(minPoint, FloatGA::Add(minPoint, size));
           }
           else
           {
-            nodeBox = IGM::BoxInvertedInit();
+            nodeBox = FloatGA::MakeBoxInverted();
             nodeChanged = true;
           }
 
           auto const nodeBoxOriginal = nodeBox;
           for (auto it = std::next(entityIDs.begin(), beginID); it != entityIDs.end(); ++it)
-            IGM::UniteInBoxAD(nodeBox, getNewEntityGeometry(*it));
+            detail::UniteInBox<FloatGA, GA>(nodeBox, getNewEntityGeometry(*it));
 
           // it is possible that it is a new Parent node (LCA), it should update by all children
           for (auto const& childNodeID : GetNodeChildren(&*nodeIt))
-            IGM::UniteInBoxAD(nodeBox, GetNodeBox(GetNodeValue(childNodeID)));
+            FloatGA::UniteBoxes(nodeBox, GetNodeBox(GetNodeValue(childNodeID)));
 
-          nodeChanged = nodeChanged || (nodeBoxOriginal.Min != nodeBox.Min || nodeBoxOriginal.Max != nodeBox.Max);
+          nodeChanged = nodeChanged || !FloatGA::AreBoxesEqualExact(nodeBoxOriginal, nodeBox);
           if (nodeChanged)
-            nodeIt->second.GetGeometry() = { nodeBox.Min, IGM::Sub(nodeBox.Max, nodeBox.Min) };
+            nodeIt->second.GetGeometry() = { FloatGA::GetBoxMinPoint(nodeBox), FloatGA::GetBoxSize(nodeBox) };
 
           NodeID workingNodeID = nodeID;
-          typename IGM::Box workingBox = nodeBox;
+          NodeBox workingBox = nodeBox;
           while (nodeChanged && workingNodeID != GetRootNodeID())
           {
             auto parentNodeIt = GetParentIt(m_nodes, workingNodeID);
@@ -6634,11 +7415,11 @@ namespace OrthoTree
             auto parentNodeBox = GetNodeBox(&*parentNodeIt);
             auto const parentNodeBoxOriginal = parentNodeBox;
 
-            IGM::UniteInBoxAD(parentNodeBox, workingBox);
-            nodeChanged = (parentNodeBoxOriginal.Min != parentNodeBox.Min || parentNodeBoxOriginal.Max != parentNodeBox.Max);
+            FloatGA::UniteBoxes(parentNodeBox, workingBox);
+            nodeChanged = !FloatGA::AreBoxesEqualExact(parentNodeBoxOriginal, parentNodeBox);
 
             if (nodeChanged)
-              parentNodeIt->second.GetGeometry() = { parentNodeBox.Min, IGM::Sub(parentNodeBox.Max, parentNodeBox.Min) };
+              parentNodeIt->second.GetGeometry() = { FloatGA::GetBoxMinPoint(parentNodeBox), FloatGA::GetBoxSize(parentNodeBox) };
 
             if (parentNodeID == lcaNodeID || SI::GetDepthID(parentNodeID) < SI::GetDepthID(lcaNodeID))
               break;
@@ -6655,7 +7436,7 @@ namespace OrthoTree
     // Input: Accepted newEntities containers: std::span<EA::Geometry>, TContainer<[EA::EntityID, EA::Geometry]>, TContainer<EA:Entity>
     // Output: failedEntities contains the IDs of entities that were not inserted if there were any. (Only if CONFIG::ALLOW_OUT_OF_SPACE_INSERTION == false)
     template<typename TExecMode = SeqExec>
-    bool Insert(auto&& newEntities, EA::EntityContainerView existingEntities, TExecMode execMode = {}, std::unordered_set<EntityID>* failedEntities = nullptr) noexcept
+    bool Insert(auto&& newEntities, EA::EntityContainerView existingEntities, TExecMode execMode = {}, std::unordered_set<EntityID, typename EA::Hash>* failedEntities = nullptr) noexcept
       requires std::ranges::input_range<decltype(newEntities)> &&
                (std::convertible_to<std::ranges::range_value_t<decltype(newEntities)>, typename EA::Geometry> ||
                 std::convertible_to<std::ranges::range_value_t<decltype(newEntities)>, typename EA::Entity> ||
@@ -6696,8 +7477,8 @@ namespace OrthoTree
 
       // Morton code creation
       auto buffer = std::vector<EntityData>(newEntityCount);
-      EXEC_POL_DEF(ept); // GCC 11.3
-      std::transform(EXEC_POL_ADD(ept) newEntities.begin(), newEntities.end(), buffer.begin(), [&](auto const& item) -> EntityData {
+      ORTHOTREE_EXEC_POL_DEF(ept); // GCC 11.3
+      std::transform(ORTHOTREE_EXEC_POL_ADD(ept) newEntities.begin(), newEntities.end(), buffer.begin(), [&](auto const& item) -> EntityData {
         using T = std::remove_cvref_t<decltype(item)>;
         if constexpr (EA::ENTITY_ID_STRATEGY == EntityIdStrategy::EntityKeyed && std::is_convertible_v<T, typename EA::Entity>)
         {
@@ -6734,8 +7515,9 @@ namespace OrthoTree
 
         if (!isAllEntitiesInserted && failedEntities)
         {
-          failedEntities->reserve(std::distance(endIt, buffer.end()));
-          std::transform(endIt, buffer.end(), std::back_inserter(*failedEntities), [](auto const& element) { return element.id; });
+          failedEntities->reserve(failedEntities->size() + static_cast<std::size_t>(std::distance(endIt, buffer.end())));
+          for (auto it = endIt; it != buffer.end(); ++it)
+            failedEntities->insert(it->id);
         }
 
         if constexpr (EA::ENTITY_ID_STRATEGY != EntityIdStrategy::EntityKeyed)
@@ -6751,7 +7533,7 @@ namespace OrthoTree
       // Configurable digit width
       // Considering 32kB L1 cache with 64B width cache lines: 512 cache lines total is the limit.
       // 3D: 6 bits/64 buckets with 2 cache lines per bucket: 128 cache lines. Other stack variabbles (e.g. histogram / offsets) are also cached.
-      constexpr uint32_t kRadixBits = DIMENSION_NO > 8 ? std::min<uint32_t>(12, DIMENSION_NO) : (9 / DIMENSION_NO) * DIMENSION_NO;
+      constexpr uint32_t kRadixBits = DIMENSION_NO > 16 ? 6u : (DIMENSION_NO > 8 ? 8u : (9 / DIMENSION_NO) * DIMENSION_NO);
       constexpr uint32_t kRadixMaxSize = 1u << kRadixBits;
 
       auto const totalBits = static_cast<uint32_t>(maxDepthID * DIMENSION_NO);
@@ -6760,8 +7542,8 @@ namespace OrthoTree
       auto bucketSort = [&](auto& activeBuckets, auto& histogram, auto& offsets, auto& buffer, auto const& GetBucketID) {
         auto leaderBucketIt = activeBuckets.begin();
         uint32_t leaderBucketID = 0;
-        auto leaderBucketEndIdx = 0;
-        int fromIdx = 0;
+        uint32_t leaderBucketEndIdx = 0;
+        uint32_t fromIdx = 0;
         for (;;)
         {
           if (fromIdx == leaderBucketEndIdx)
@@ -6801,7 +7583,10 @@ namespace OrthoTree
         uint32_t const radixMask = (1u << numBits) - 1;
 
         auto const GetBucketID = [radixShift, radixMask](SI::LocationIDCR key) noexcept -> uint32_t {
-          return static_cast<uint32_t>(key >> radixShift) & radixMask;
+          if constexpr (SI::IS_LINEAR_TREE)
+            return static_cast<uint32_t>(key >> radixShift) & radixMask;
+          else
+            return static_cast<uint32_t>(((key >> radixShift) & typename SI::LocationID(radixMask)).to_ulong());
         };
 
         // Histogram + active bucket tracking + per-bucket LCA fold
@@ -7050,7 +7835,7 @@ namespace OrthoTree
     auto GetParentIt(NodeID nodeID) const noexcept { return GetParentIt(m_nodes, nodeID); }
     auto GetParentIt(NodeID nodeID) noexcept { return GetParentIt(m_nodes, nodeID); }
     auto GetNodeIt(auto const& searchGeometry) const noexcept { return GetNodeIt(m_nodes, m_spaceIndexing.GetNodeID(searchGeometry)); }
-    auto GetNodeIt(auto const& searchGeometry) { return GetNodeIt(m_nodes, m_spaceIndexing.GetNodeID(searchGeometry)); }
+    auto GetNodeIt(auto const& searchGeometry) noexcept { return GetNodeIt(m_nodes, m_spaceIndexing.GetNodeID(searchGeometry)); }
 
     constexpr void UpdateReverseMap(EntityID entityID, NodeIDCR nodeID) noexcept
     {
@@ -7067,25 +7852,25 @@ namespace OrthoTree
       }
     }
 
-    IGM::Box InitializeSubtreeMinimalNodeGeometry(MutableNodeValue nodeValue, EntityContainerView entities)
+    NodeBox InitializeSubtreeMinimalNodeGeometry(MutableNodeValue nodeValue, EntityContainerView entities) noexcept
     {
       if constexpr (CONFIG::NODE_GEOMETRY_STORAGE == NodeGeometryStorage::MBR)
       {
-        auto nodeBox = IGM::BoxInvertedInit();
+        auto nodeBox = FloatGA::MakeBoxInverted();
 
         // Union with all children
         for (auto const& childNodeID : GetNodeChildren(nodeValue))
         {
           auto childNodeValue = GetMutableNodeValue(childNodeID);
           auto childNodeBox = InitializeSubtreeMinimalNodeGeometry(childNodeValue, entities);
-          IGM::UniteInBoxAD(nodeBox, childNodeBox);
+          FloatGA::UniteBoxes(nodeBox, childNodeBox);
         }
 
         // Union with all entities
         for (auto const& entityID : GetNodeEntities(nodeValue))
-          IGM::UniteInBoxAD(nodeBox, EA::GetGeometry(entities, entityID));
+          detail::UniteInBox<FloatGA, GA>(nodeBox, EA::GetGeometry(entities, entityID));
 
-        nodeValue->second.GetGeometry() = { nodeBox.Min, IGM::Sub(nodeBox.Max, nodeBox.Min) };
+        nodeValue->second.GetGeometry() = { FloatGA::GetBoxMinPoint(nodeBox), FloatGA::GetBoxSize(nodeBox) };
         return nodeBox;
       }
       else
@@ -7096,7 +7881,7 @@ namespace OrthoTree
 
     // Cascade update of node geometry by a new geometry
     template<bool IS_ROOT_UPDATE = false>
-    void UpdateMinimalNodeGeometry(MutableNodeValue nodeValue, IGM::Box const& newGeometryBox)
+    void UpdateMinimalNodeGeometry(MutableNodeValue nodeValue, NodeBox const& newGeometryBox) noexcept
     {
       if constexpr (CONFIG::NODE_GEOMETRY_STORAGE == NodeGeometryStorage::MBR)
       {
@@ -7108,35 +7893,39 @@ namespace OrthoTree
         {
           isChanged = true;
 
-          auto nodeBox = IGM::BoxInvertedInit();
-          IGM::UniteInBoxAD(nodeBox, newGeometryBox);
+          auto nodeBox = FloatGA::MakeBoxInverted();
+          FloatGA::UniteBoxes(nodeBox, newGeometryBox);
 
           // it is possible that it is a new Parent node (LCA), it should update by all children
           for (auto const& childNodeID : GetNodeChildren(nodeValue))
-            IGM::UniteInBoxAD(nodeBox, GetNodeBox(GetNodeValue(childNodeID)));
+            FloatGA::UniteBoxes(nodeBox, GetNodeBox(GetNodeValue(childNodeID)));
 
-          minPoint = nodeBox.Min;
-          size = IGM::Sub(nodeBox.Max, nodeBox.Min);
+          minPoint = FloatGA::GetBoxMinPoint(nodeBox);
+          size = FloatGA::GetBoxSize(nodeBox);
         }
         else
         {
           for (dim_t d = 0; d < GA::DIMENSION_NO; ++d)
           {
-            auto maxPoint = minPoint[d] + size[d];
+            auto minVal = FloatGA::GetPointC(minPoint, d);
+            auto maxVal = minVal + FloatGA::GetPointC(size, d);
 
-            if (newGeometryBox.Min[d] < minPoint[d])
+            auto const newMinVal = FloatGA::GetBoxMinC(newGeometryBox, d);
+            if (newMinVal < minVal)
             {
-              minPoint[d] = newGeometryBox.Min[d];
+              minVal = newMinVal;
+              FloatGA::SetPointC(minPoint, d, minVal);
               isChanged = true;
             }
 
-            if (newGeometryBox.Max[d] > maxPoint)
+            auto const newMaxVal = FloatGA::GetBoxMaxC(newGeometryBox, d);
+            if (newMaxVal > maxVal)
             {
-              maxPoint = newGeometryBox.Max[d];
+              maxVal = newMaxVal;
               isChanged = true;
             }
 
-            size[d] = maxPoint - minPoint[d];
+            FloatGA::SetPointC(size, d, maxVal - minVal);
           }
         }
 
@@ -7151,24 +7940,25 @@ namespace OrthoTree
       {
         assert(nodeValue == GetMutableRootNodeValue());
         auto nodeBox = GetNodeBox(nodeValue);
-        IGM::UniteInBoxAD(nodeBox, newGeometryBox);
+        FloatGA::UniteBoxes(nodeBox, newGeometryBox);
 
-        Base::SetTreeSize(IGM::Sub(nodeBox.Max, nodeBox.Min));
+        Base::SetTreeSize(FloatGA::GetBoxSize(nodeBox));
+        auto const nodeMin = FloatGA::GetBoxMinPoint(nodeBox);
         if constexpr (CONFIG::NODE_GEOMETRY_STORAGE == NodeGeometryStorage::MinPoint)
-          nodeValue->second.GetGeometry() = nodeBox.Min;
+          nodeValue->second.GetGeometry() = nodeMin;
         else
-          Base::SetRealTreeMinPoint(nodeBox.Min);
+          Base::SetRealTreeMinPoint(nodeMin);
       }
     }
 
     // Cascade initialization of node geometry
-    void InitializeMinimalNodeGeometry(MutableNodeValue nodeValue, bool isCascadeMode = false, std::optional<typename IGM::Box> entityBox = std::nullopt)
+    void InitializeMinimalNodeGeometry(MutableNodeValue nodeValue, bool isCascadeMode = false, std::optional<NodeBox> entityBox = std::nullopt) noexcept
     {
       if constexpr (CONFIG::NODE_GEOMETRY_STORAGE == NodeGeometryStorage::MBR)
       {
-        auto nodeBox = IGM::BoxInvertedInit();
+        auto nodeBox = FloatGA::MakeBoxInverted();
         if (entityBox)
-          IGM::UniteInBoxAD(nodeBox, *entityBox);
+          FloatGA::UniteBoxes(nodeBox, *entityBox);
 
         // Union with all children
         auto const& children = GetNodeChildren(nodeValue);
@@ -7182,11 +7972,11 @@ namespace OrthoTree
           }
 
           const auto childBox = GetNodeBox(childNodeValue);
-          IGM::UniteInBoxAD(nodeBox, childBox);
+          FloatGA::UniteBoxes(nodeBox, childBox);
         }
 
         // Initialize geometry
-        nodeValue->second.GetGeometry() = { nodeBox.Min, IGM::Sub(nodeBox.Max, nodeBox.Min) };
+        nodeValue->second.GetGeometry() = { FloatGA::GetBoxMinPoint(nodeBox), FloatGA::GetBoxSize(nodeBox) };
 
         if (isCascadeMode)
         {
@@ -7200,22 +7990,22 @@ namespace OrthoTree
     }
 
     // Cascade initialization of node geometry
-    void InitializeMinimalNodeGeometry(MutableNodeValue nodeValue, EntityContainerView entities, bool isCascadeMode = false)
+    void InitializeMinimalNodeGeometry(MutableNodeValue nodeValue, EntityContainerView entities, bool isCascadeMode = false) noexcept
     {
       if constexpr (CONFIG::NODE_GEOMETRY_STORAGE == NodeGeometryStorage::MBR)
       {
-        auto nodeBox = IGM::BoxInvertedInit();
+        auto nodeBox = FloatGA::MakeBoxInverted();
 
         // Union with all entities
         auto const& entityIDs = GetNodeEntities(nodeValue);
         for (auto const& entityID : entityIDs)
-          IGM::UniteInBoxAD(nodeBox, EA::GetGeometry(entities, entityID));
+          detail::UniteInBox<FloatGA, GA>(nodeBox, EA::GetGeometry(entities, entityID));
 
         InitializeMinimalNodeGeometry(nodeValue, isCascadeMode, nodeBox);
       }
     }
 
-    void InitializeRootNodeBox(EntityContainerView entities)
+    void InitializeRootNodeBox(EntityContainerView entities) noexcept
     {
       auto rootNodeValue = GetMutableRootNodeValue();
       if constexpr (CONFIG::NODE_GEOMETRY_STORAGE == NodeGeometryStorage::MBR)
@@ -7226,21 +8016,21 @@ namespace OrthoTree
       {
         auto nodeBox = GetNodeBox(rootNodeValue);
         if (!IsNodeGeometryInitialized(rootNodeValue->second.GetGeometry()))
-          nodeBox = IGM::BoxInvertedInit();
+          nodeBox = FloatGA::MakeBoxInverted();
 
         auto const& entityIDs = GetNodeEntities(rootNodeValue);
         for (auto const& entityID : entityIDs)
-          IGM::UniteInBoxAD(nodeBox, EA::GetGeometry(entities, entityID));
+          detail::UniteInBox<FloatGA, GA>(nodeBox, EA::GetGeometry(entities, entityID));
 
         if constexpr (CONFIG::NODE_GEOMETRY_STORAGE == NodeGeometryStorage::None)
         {
-          Base::SetRealTreeMinPoint(nodeBox.Min);
-          Base::SetTreeSize(IGM::Sub(nodeBox.Max, nodeBox.Min));
+          Base::SetRealTreeMinPoint(FloatGA::GetBoxMinPoint(nodeBox));
+          Base::SetTreeSize(FloatGA::GetBoxSize(nodeBox));
         }
         else if constexpr (CONFIG::NODE_GEOMETRY_STORAGE == NodeGeometryStorage::MinPoint)
         {
-          rootNodeValue->second.GetGeometry() = nodeBox.Min;
-          Base::SetTreeSize(IGM::Sub(nodeBox.Max, nodeBox.Min));
+          rootNodeValue->second.GetGeometry() = FloatGA::GetBoxMinPoint(nodeBox);
+          Base::SetTreeSize(FloatGA::GetBoxSize(nodeBox));
         }
       }
     }
@@ -7313,7 +8103,7 @@ namespace OrthoTree
       InsertedIntoRoot,
       Denied
     };
-    OutOfSpaceInsertionResult HandleOutOfSpaceInsertion(EntityID entityID, EA::Geometry const& entityGeometry)
+    OutOfSpaceInsertionResult HandleOutOfSpaceInsertion(EntityID entityID, EA::Geometry const& entityGeometry) noexcept
     {
       if (!IsGeometryInTree(entityGeometry, GA::BASE_TOLERANCE))
       {
@@ -7321,7 +8111,7 @@ namespace OrthoTree
         {
           auto nodeValue = GetMutableNodeValue(GetRootNodeID());
           AddNodeEntity(nodeValue, entityID);
-          UpdateMinimalNodeGeometry<true>(nodeValue, IGM::GetBoxAD(entityGeometry));
+          UpdateMinimalNodeGeometry<true>(nodeValue, detail::ConvertEntityToBox<FloatGA, GA>(entityGeometry));
           return OutOfSpaceInsertionResult::InsertedIntoRoot;
         }
         else
@@ -7374,7 +8164,7 @@ namespace OrthoTree
       }
 
       AddNodeEntity(&*nodeIt, entityID);
-      UpdateMinimalNodeGeometry(&*nodeIt, IGM::GetBoxAD(entityGeometry));
+      UpdateMinimalNodeGeometry(&*nodeIt, detail::ConvertEntityToBox<FloatGA, GA>(entityGeometry));
 
 #ifdef ORTHOTREE__DEBUG_CHECKS
       assert(IsEveryEntityUnique()); // Assert means: index is already added. Wrong input!
@@ -7410,11 +8200,13 @@ namespace OrthoTree
       auto const depthID = SI::GetDepthID(nodeValue->first);
 
       if (isNonRefinable)
-        UpdateMinimalNodeGeometry(nodeValue, IGM::GetBoxAD(entityGeometry));
+        UpdateMinimalNodeGeometry(nodeValue, detail::ConvertEntityToBox<FloatGA, GA>(entityGeometry));
 
       // No overflow or non-refinable or max depth reached
       if ((!isPreviouslyOverflowed && !isOverflowed) || (isPreviouslyOverflowed && isNonRefinable) || depthID == Base::GetMaxDepthID())
       {
+        if (!isNonRefinable)
+          UpdateMinimalNodeGeometry(nodeValue, detail::ConvertEntityToBox<FloatGA, GA>(entityGeometry));
         AddNodeEntity(nodeValue, entityID);
         return true;
       }
@@ -7426,7 +8218,7 @@ namespace OrthoTree
 
         nodeIt = AddNode(SI::GetDirectChildNodeID(nodeValue->first, entityNodeID));
         AddNodeEntity(&*nodeIt, entityID);
-        UpdateMinimalNodeGeometry(&*nodeIt, IGM::GetBoxAD(entityGeometry));
+        UpdateMinimalNodeGeometry(&*nodeIt, detail::ConvertEntityToBox<FloatGA, GA>(entityGeometry));
 
         return true;
       }
@@ -7477,7 +8269,7 @@ namespace OrthoTree
           AddNodeEntity(nodeValue, *it);
 
         // Update parent node geometry once to avoid multiple updates
-        UpdateMinimalNodeGeometry(nodeValue, IGM::GetBoxAD(entityGeometry));
+        UpdateMinimalNodeGeometry(nodeValue, detail::ConvertEntityToBox<FloatGA, GA>(entityGeometry));
       }
       else
       {
@@ -7529,7 +8321,7 @@ namespace OrthoTree
         if (isNewEntityContained)
         {
           AddNodeEntity(childNodeValue, entityID);
-          UpdateMinimalNodeGeometry(childNodeValue, IGM::GetBoxAD(entityGeometry));
+          UpdateMinimalNodeGeometry(childNodeValue, detail::ConvertEntityToBox<FloatGA, GA>(entityGeometry));
         }
 
         beginIt = nextIt;
@@ -7575,6 +8367,12 @@ namespace OrthoTree
       }
       else
       {
+        if constexpr (!CONFIG::ALLOW_OUT_OF_SPACE_INSERTION)
+        {
+          if (!IsGeometryInTree(newEntityGeometry, GA::BASE_TOLERANCE))
+            return false;
+        }
+
         if (!EraseBase<true>(entityID, oldEntityGeometry))
           return false; // entityID was not registered previously.
 
@@ -7589,6 +8387,12 @@ namespace OrthoTree
     // Update id with rebalancing by the new bounding box information
     bool Update(EntityID entityID, EA::Geometry const& newEntityGeometry, EntityContainerView entities) noexcept
     {
+      if constexpr (!CONFIG::ALLOW_OUT_OF_SPACE_INSERTION)
+      {
+        if (!IsGeometryInTree(newEntityGeometry, GA::BASE_TOLERANCE))
+          return false;
+      }
+
       if (!EraseBase<true>(entityID))
         return false;
 
@@ -7608,6 +8412,12 @@ namespace OrthoTree
       }
       else
       {
+        if constexpr (!CONFIG::ALLOW_OUT_OF_SPACE_INSERTION)
+        {
+          if (!IsGeometryInTree(newEntityGeometry, GA::BASE_TOLERANCE))
+            return false;
+        }
+
         if (!EraseBase<true>(entityID, oldEntityGeometry))
           return false; // entityID was not registered previously.
 
@@ -7627,8 +8437,8 @@ namespace OrthoTree
     {
       auto const updateMapEndIterator = updateMap.end();
 
-      auto const UpdateNodes = [&](auto& node) {
-        auto& entityIDs = node.second.GetEntities();
+      auto const UpdateNode = [&](Node& node) -> std::size_t {
+        auto& entityIDs = node.GetEntities();
         auto entityNo = entityIDs.size();
         for (std::size_t i = 0; i < entityNo; ++i)
         {
@@ -7655,27 +8465,123 @@ namespace OrthoTree
             updateMap.erase(it);
         }
 
-        ResizeNodeEntities(node.second, entityNo);
+        return entityNo;
       };
 
       if constexpr (CONFIG::USE_REVERSE_MAPPING)
       {
-        auto nodes = std::unordered_set<NodeID>{};
-        for (auto const [oldEntityID, newEntityID] : updateMap)
-        {
-          nodes.emplace(detail::at(m_reverseMap, oldEntityID));
+        auto nodeSet = std::unordered_set<NodeID>{};
+        std::vector<EntityID> oldKeysToInvalidate;
+        std::vector<std::pair<EntityID, NodeID>> newMappings;
+        oldKeysToInvalidate.reserve(updateMap.size());
+        newMappings.reserve(updateMap.size());
 
-          if (!newEntityID && EA::ENTITY_ID_STRATEGY == EntityIdStrategy::EntityKeyed)
-            detail::erase(m_reverseMap, oldEntityID);
+        for (auto const& [oldEntityID, newEntityID] : updateMap)
+        {
+          auto const pNodeID = detail::get_if(m_reverseMap, oldEntityID);
+          if (!pNodeID || *pNodeID == GetNoneNodeID())
+            continue;
+
+          auto const nodeID = *pNodeID;
+          nodeSet.emplace(nodeID);
+          oldKeysToInvalidate.push_back(oldEntityID);
+
+          if constexpr (EA::ENTITY_ID_STRATEGY == EntityIdStrategy::ContiguousIndex)
+          {
+            newMappings.emplace_back(newEntityID, nodeID);
+          }
+          else if (newEntityID)
+          {
+            newMappings.emplace_back(*newEntityID, nodeID);
+          }
         }
 
-        EXEC_POL_DEF(ep);
-        std::for_each(EXEC_POL_ADD(ep) nodes.begin(), nodes.end(), [&](auto nodeID) { UpdateNodes(*m_nodes.find(nodeID)); });
+        // Invalidate/erase old keys before inserting new keys so swaps/chains are order-independent.
+        for (auto const oldEntityID : oldKeysToInvalidate)
+        {
+          if constexpr (EA::ENTITY_ID_STRATEGY == EntityIdStrategy::EntityKeyed)
+            detail::erase(m_reverseMap, oldEntityID);
+          else
+            detail::set(m_reverseMap, oldEntityID, GetNoneNodeID());
+        }
+
+        for (auto const& [newEntityID, nodeID] : newMappings)
+          UpdateReverseMap(newEntityID, nodeID);
+
+        std::vector<Node*> targetNodes;
+        targetNodes.reserve(nodeSet.size());
+        for (auto const nodeID : nodeSet)
+        {
+          if (auto nodeIt = m_nodes.find(nodeID); nodeIt != m_nodes.end())
+            targetNodes.push_back(&nodeIt->second);
+        }
+
+        if constexpr (std::is_same_v<TExecMode, SeqExec>)
+        {
+          for (Node* nodePtr : targetNodes)
+          {
+            auto const entityNo = UpdateNode(*nodePtr);
+            if constexpr (EA::ENTITY_ID_STRATEGY != EntityIdStrategy::ContiguousIndex)
+            {
+              if (entityNo < nodePtr->GetEntitiesSize())
+                ResizeNodeEntities(*nodePtr, entityNo);
+            }
+          }
+        }
+        else
+        {
+          auto newSizes = std::vector<std::size_t>(targetNodes.size());
+          auto const indices = detail::SequenceView<std::size_t>(0, targetNodes.size());
+          ORTHOTREE_EXEC_POL_DEF(ep);
+          std::for_each(ORTHOTREE_EXEC_POL_ADD(ep) indices.begin(), indices.end(), [&](std::size_t idx) {
+            newSizes[idx] = UpdateNode(*targetNodes[idx]);
+          });
+          if constexpr (EA::ENTITY_ID_STRATEGY != EntityIdStrategy::ContiguousIndex)
+          {
+            for (std::size_t idx = 0; idx < targetNodes.size(); ++idx)
+            {
+              if (newSizes[idx] < targetNodes[idx]->GetEntitiesSize())
+                ResizeNodeEntities(*targetNodes[idx], newSizes[idx]);
+            }
+          }
+        }
       }
       else
       {
-        EXEC_POL_DEF(ep);
-        std::for_each(EXEC_POL_ADD(ep) m_nodes.begin(), m_nodes.end(), UpdateNodes);
+        if constexpr (std::is_same_v<TExecMode, SeqExec>)
+        {
+          for (auto& [_, node] : m_nodes)
+          {
+            auto const entityNo = UpdateNode(node);
+            if constexpr (EA::ENTITY_ID_STRATEGY != EntityIdStrategy::ContiguousIndex)
+            {
+              if (entityNo < node.GetEntitiesSize())
+                ResizeNodeEntities(node, entityNo);
+            }
+          }
+        }
+        else
+        {
+          std::vector<Node*> targetNodes;
+          targetNodes.reserve(m_nodes.size());
+          for (auto& [_, node] : m_nodes)
+            targetNodes.push_back(&node);
+
+          auto newSizes = std::vector<std::size_t>(targetNodes.size());
+          auto const indices = detail::SequenceView<std::size_t>(0, targetNodes.size());
+          ORTHOTREE_EXEC_POL_DEF(ep);
+          std::for_each(ORTHOTREE_EXEC_POL_ADD(ep) indices.begin(), indices.end(), [&](std::size_t idx) {
+            newSizes[idx] = UpdateNode(*targetNodes[idx]);
+          });
+          if constexpr (EA::ENTITY_ID_STRATEGY != EntityIdStrategy::ContiguousIndex)
+          {
+            for (std::size_t idx = 0; idx < targetNodes.size(); ++idx)
+            {
+              if (newSizes[idx] < targetNodes[idx]->GetEntitiesSize())
+                ResizeNodeEntities(*targetNodes[idx], newSizes[idx]);
+            }
+          }
+        }
       }
 
 #ifdef ORTHOTREE__DEBUG_CHECKS
@@ -7699,12 +8605,30 @@ namespace OrthoTree
     // Remove all elements and ids, except Root
     void Clear() noexcept
     {
-      auto& rootNode = m_nodes.at(GetRootNodeID());
-      rootNode.Clear();
-      auto rootNodeCopy = rootNode;
+      if (m_nodes.empty())
+        return;
+
+      if constexpr (CONFIG::USE_REVERSE_MAPPING)
+        detail::clear(m_reverseMap);
+
+      m_memoryResource.Reset();
+      m_memoryResource.Init();
+
+      if constexpr (CONFIG::ALLOW_OUT_OF_SPACE_INSERTION)
+      {
+        if constexpr (CONFIG::NODE_GEOMETRY_STORAGE == NodeGeometryStorage::None)
+        {
+          Base::SetRealTreeMinPoint(m_spaceIndexing.GetMinPoint());
+          Base::SetTreeSize(m_spaceIndexing.GetSize());
+        }
+        else if constexpr (CONFIG::NODE_GEOMETRY_STORAGE == NodeGeometryStorage::MinPoint)
+        {
+          Base::SetTreeSize(FloatGA::Multiply(m_spaceIndexing.GetSize(), TFloatScalar(CONFIG::LOOSE_FACTOR)));
+        }
+      }
 
       m_nodes.clear();
-      m_nodes.emplace(GetRootNodeID(), std::move(rootNodeCopy));
+      m_nodes.emplace(CreateNode(GetRootNodeID()));
     }
 
 
@@ -7712,31 +8636,30 @@ namespace OrthoTree
     template<typename TExecMode = SeqExec>
     void Move(TVector const& moveVector, TExecMode execMode = {}) noexcept
     {
-      if constexpr (CONFIG::NODE_GEOMETRY_STORAGE == NodeGeometryStorage::None)
+      auto const moveF = detail::ConvertPoint<FloatGA, GA>(moveVector);
+      if constexpr (CONFIG::NODE_GEOMETRY_STORAGE == NodeGeometryStorage::MinPoint || CONFIG::NODE_GEOMETRY_STORAGE == NodeGeometryStorage::MBR)
       {
-        return;
-      }
-      else if constexpr (CONFIG::NODE_GEOMETRY_STORAGE == NodeGeometryStorage::MinPoint || CONFIG::NODE_GEOMETRY_STORAGE == NodeGeometryStorage::MBR)
-      {
-        EXEC_POL_DEF(ep); // GCC 11.3
-        std::for_each(EXEC_POL_ADD(ep) m_nodes.begin(), m_nodes.end(), [&moveVector](auto& pairKeyNode) {
+        ORTHOTREE_EXEC_POL_DEF(ep); // GCC 11.3
+        std::for_each(ORTHOTREE_EXEC_POL_ADD(ep) m_nodes.begin(), m_nodes.end(), [&moveF](auto& pairKeyNode) {
           if constexpr (CONFIG::NODE_GEOMETRY_STORAGE == NodeGeometryStorage::MinPoint)
           {
             auto& minPoint = pairKeyNode.second.GetGeometry();
-            IGM::MoveAD(minPoint, moveVector);
+            FloatGA::MovePoint(minPoint, moveF);
           }
           else if constexpr (CONFIG::NODE_GEOMETRY_STORAGE == NodeGeometryStorage::MBR)
           {
             auto& box = pairKeyNode.second.GetGeometry();
-            IGM::MoveAD(box.minPoint, moveVector);
+            FloatGA::MovePoint(box.minPoint, moveF);
           }
         });
-        m_spaceIndexing.Move(moveVector);
       }
-      else
+      else if constexpr (CONFIG::NODE_GEOMETRY_STORAGE != NodeGeometryStorage::None)
       {
         static_assert(false, "Unsupported NODE_GEOMETRY_STORAGE value!");
       }
+
+      Base::MoveTreeBox(moveF);
+      m_spaceIndexing.Move(moveVector);
     }
 
   private:
@@ -7783,6 +8706,8 @@ namespace OrthoTree
         {
           if constexpr (EA::ENTITY_ID_STRATEGY == EntityIdStrategy::EntityKeyed)
             detail::erase(m_reverseMap, entityID);
+          else if constexpr (EA::ENTITY_ID_STRATEGY == EntityIdStrategy::StableIndex)
+            detail::set(m_reverseMap, entityID, GetNoneNodeID());
         }
       }
       else
@@ -7791,6 +8716,8 @@ namespace OrthoTree
           DecreaseEntityIDs(entityID);
         else if constexpr (CONFIG::USE_REVERSE_MAPPING && EA::ENTITY_ID_STRATEGY == EntityIdStrategy::EntityKeyed)
           detail::erase(m_reverseMap, entityID);
+        else if constexpr (CONFIG::USE_REVERSE_MAPPING && EA::ENTITY_ID_STRATEGY == EntityIdStrategy::StableIndex)
+          detail::set(m_reverseMap, entityID, GetNoneNodeID());
       }
     }
 
@@ -7802,11 +8729,11 @@ namespace OrthoTree
       if constexpr (CONFIG::USE_REVERSE_MAPPING)
       {
         auto pNodeID = detail::get_if(m_reverseMap, entityID);
-        if (!pNodeID)
+        if (!pNodeID || *pNodeID == GetNoneNodeID())
           return false;
 
         auto nodeIt = m_nodes.find(*pNodeID);
-        if (!RemoveNodeEntity(nodeIt->second, entityID))
+        if (nodeIt == m_nodes.end() || !RemoveNodeEntity(nodeIt->second, entityID))
           return false;
 
         RemoveNodeIfPossible(nodeIt);
@@ -7833,14 +8760,14 @@ namespace OrthoTree
     }
 
     template<bool IS_PART_OF_UPDATE = false>
-    constexpr bool EraseBase(EntityID entitiyID, EA::Geometry const& entityGeometry) noexcept
+    constexpr bool EraseBase(EntityID entityID, EA::Geometry const& entityGeometry) noexcept
     {
       auto nodeIt = GetNodeIt(entityGeometry);
       if (nodeIt == m_nodes.end())
         return false; // entity's geometry is not in the handled space
 
       // entityID may be in a parent node, so we need to check all the way up to the root
-      while (!RemoveNodeEntity(nodeIt->second, entitiyID))
+      while (!RemoveNodeEntity(nodeIt->second, entityID))
       {
         nodeIt = GetParentIt(nodeIt->first);
         if (nodeIt == m_nodes.end())
@@ -7848,7 +8775,7 @@ namespace OrthoTree
       }
 
       RemoveNodeIfPossible(nodeIt);
-      ErasePostUpdate<IS_PART_OF_UPDATE>(entitiyID);
+      ErasePostUpdate<IS_PART_OF_UPDATE>(entityID);
       return true;
     }
 
@@ -7862,33 +8789,37 @@ namespace OrthoTree
   public: // Search functions
     bool Contains(EA::Geometry const& geometry, EntityContainerView entities, TFloatScalar tolerance = GA::BASE_TOLERANCE) const noexcept
     {
-      auto const nodeIt = GetNodeIt(geometry);
-      if (nodeIt == m_nodes.end())
-        return false;
+      for (auto nodeIt = GetNodeIt(geometry); nodeIt != m_nodes.end(); nodeIt = GetParentIt(nodeIt->first))
+      {
+        auto const& nodeEntityIDs = GetNodeEntities(&*nodeIt);
+        bool const found = std::any_of(nodeEntityIDs.begin(), nodeEntityIDs.end(), [&](auto const& entityID) {
+          if constexpr (EA::GEOMETRY_TYPE == GeometryType::Point)
+          {
+            return GA::ArePointsEqual(geometry, EA::GetGeometry(entities, entityID), tolerance);
+          }
+          else if constexpr (EA::GEOMETRY_TYPE == GeometryType::Box)
+          {
+            return GA::AreBoxesEqual(geometry, EA::GetGeometry(entities, entityID), tolerance);
+          }
+          else
+          {
+            static_assert(false, "Unsupported geometry type!");
+          }
+          ORTHOTREE_UNREACHABLE();
+        });
+        if (found)
+          return true;
+      }
 
-      auto const& nodeEntityIDs = GetNodeEntities(&*nodeIt);
-      return std::any_of(nodeEntityIDs.begin(), nodeEntityIDs.end(), [&](auto const& entityID) {
-        if constexpr (EA::GEOMETRY_TYPE == GeometryType::Point)
-        {
-          return GA::ArePointsEqual(geometry, EA::GetGeometry(entities, entityID), tolerance);
-        }
-        else if constexpr (EA::GEOMETRY_TYPE == GeometryType::Box)
-        {
-          return GA::AreBoxesEqual(geometry, EA::GetGeometry(entities, entityID), tolerance);
-        }
-        else
-        {
-          static_assert(false, "Unsupported geometry type!");
-        }
-        ORTHOTREE_UNREACHABLE();
-      });
+      return false;
     }
 
     bool Contains(EntityID const& entityID, EntityContainerView entities, TFloatScalar tolerance = GA::BASE_TOLERANCE) const noexcept
     {
       if constexpr (CONFIG::USE_REVERSE_MAPPING)
       {
-        return detail::get_if(m_reverseMap, entityID) != nullptr;
+        auto const pNodeID = detail::get_if(m_reverseMap, entityID);
+        return pNodeID != nullptr && *pNodeID != GetNoneNodeID();
       }
       else
       {
@@ -7955,7 +8886,10 @@ namespace OrthoTree
     // Default constructor. Requires Create call before usage.
     constexpr StaticLinearOrthoTreeCore() = default;
 
-    constexpr StaticLinearOrthoTreeCore(StaticLinearOrthoTreeCore&&) = default;
+    constexpr StaticLinearOrthoTreeCore(StaticLinearOrthoTreeCore const&) = default;
+    constexpr StaticLinearOrthoTreeCore& operator=(StaticLinearOrthoTreeCore const&) = default;
+    constexpr StaticLinearOrthoTreeCore(StaticLinearOrthoTreeCore&&) noexcept = default;
+    constexpr StaticLinearOrthoTreeCore& operator=(StaticLinearOrthoTreeCore&&) noexcept = default;
 
     // Initialize the base octree structure with entity collection
     template<typename TExecMode = SeqExec>
@@ -7988,6 +8922,9 @@ namespace OrthoTree
   public:
     constexpr TBox GetBox() const noexcept
     {
+      if (GetNodeCount() == 0)
+        return GA::MakeBox();
+
       auto box = GA::MakeBox();
       auto const& minPoint = [&]() -> decltype(auto) {
         if constexpr (CONFIG::NODE_GEOMETRY_STORAGE == NodeGeometryStorage::MBR)
@@ -8018,8 +8955,9 @@ namespace OrthoTree
       }();
 
       detail::static_for<GA::DIMENSION_NO>([&](auto dimensionID) {
-        GA::SetBoxMinC(box, dimensionID, minPoint[dimensionID]);
-        GA::SetBoxMaxC(box, dimensionID, minPoint[dimensionID] + size[dimensionID]);
+        auto const minC = FloatGA::GetPointC(minPoint, dimensionID);
+        GA::SetBoxMinC(box, dimensionID, static_cast<TScalar>(minC));
+        GA::SetBoxMaxC(box, dimensionID, static_cast<TScalar>(minC + FloatGA::GetPointC(size, dimensionID)));
       });
 
       return box;
@@ -8045,14 +8983,14 @@ namespace OrthoTree
       return std::visit([&](auto const& nodes) { return nodes.nodeEntitySegment[nodeID].length; }, m_nodes);
     }
 
-    constexpr SequenceView<NodeID> GetNodeChildren(NodeValue nodeID) const noexcept
+    constexpr detail::SequenceView<NodeID> GetNodeChildren(NodeValue nodeID) const noexcept
     {
       return std::visit(
         [nodeID](auto const& nodes) {
-          if (nodeID >= nodes.nodeChildSegmentBegins.size() - 1)
-            return SequenceView<NodeID>(static_cast<NodeID>(0), static_cast<NodeID>(0));
+          if (nodes.nodeChildSegmentBegins.size() <= 1 || nodeID >= nodes.nodeChildSegmentBegins.size() - 1)
+            return detail::SequenceView<NodeID>(static_cast<NodeID>(0), static_cast<NodeID>(0));
 
-          return SequenceView<NodeID>(
+          return detail::SequenceView<NodeID>(
             static_cast<NodeID>(nodes.nodeChildSegmentBegins[nodeID]), static_cast<NodeID>(nodes.nodeChildSegmentBegins[nodeID + 1]));
         },
         m_nodes);
@@ -8107,7 +9045,7 @@ namespace OrthoTree
       }
     }
 
-    constexpr IGM::Box GetNodeBox(NodeValue nodeID) const noexcept
+    constexpr NodeBox GetNodeBox(NodeValue nodeID) const noexcept
     {
       if constexpr (CONFIG::NODE_GEOMETRY_STORAGE == NodeGeometryStorage::MinPoint)
       {
@@ -8116,7 +9054,7 @@ namespace OrthoTree
       else if constexpr (CONFIG::NODE_GEOMETRY_STORAGE == NodeGeometryStorage::MBR)
       {
         auto const& [minPoint, size] = m_nodeGeometry[nodeID];
-        return { .Min = minPoint, .Max = IGM::Add(minPoint, size) };
+        return FloatGA::MakeBox(minPoint, FloatGA::Add(minPoint, size));
       }
       else
       {
@@ -8125,7 +9063,7 @@ namespace OrthoTree
     }
 
   private: // Build
-    constexpr void InitBase(IGM::Vector const& boxSpaceMinPoint, IGM::Vector const& boxSpaceSize, depth_t maxDepthID, std::size_t maxElementNo) noexcept
+    constexpr void InitBase(NodeVector const& boxSpaceMinPoint, NodeVector const& boxSpaceSize, depth_t maxDepthID, std::size_t maxElementNo) noexcept
     {
       Base::InitBase(boxSpaceMinPoint, boxSpaceSize, maxDepthID, maxElementNo);
 
@@ -8135,7 +9073,7 @@ namespace OrthoTree
 
   private:
     template<typename TExecMode = SeqExec>
-    void InitializeMinimalNodeGeometry(EntityContainerView entities, TExecMode execMode = {})
+    void InitializeMinimalNodeGeometry(EntityContainerView entities, TExecMode execMode = {}) noexcept
     {
       if constexpr (CONFIG::NODE_GEOMETRY_STORAGE == NodeGeometryStorage::MBR)
       {
@@ -8149,25 +9087,25 @@ namespace OrthoTree
           nodesAtDepth[m_nodeDepthIDs[i]].push_back(i);
 
         auto const processNode = [&](uint32_t nodeID) {
-          auto nodeBox = IGM::BoxInvertedInit();
+          auto nodeBox = FloatGA::MakeBoxInverted();
 
           std::visit(
             [&](auto const& nodes) {
               auto const [beginID, length] = nodes.nodeEntitySegment[nodeID];
-              for (uint32_t j = beginID, endID = beginID + length; j < endID; ++j)
-                IGM::UniteInBoxAD(nodeBox, EA::GetGeometry(entities, m_entityStorage[j]));
+              for (storage_index_t j = beginID, endID = static_cast<storage_index_t>(beginID) + length; j < endID; ++j)
+                detail::UniteInBox<FloatGA, GA>(nodeBox, EA::GetGeometry(entities, m_entityStorage[j]));
 
-              if (nodes.nodeChildSegmentBegins.size() <= nodeID + 1)
+              if (nodes.nodeChildSegmentBegins.size() <= static_cast<std::size_t>(nodeID) + 1)
                 return;
 
               auto const childBeginNodeID = nodes.nodeChildSegmentBegins[nodeID];
               auto const childEndNodeID = nodes.nodeChildSegmentBegins[nodeID + 1];
               for (auto childID = childBeginNodeID; childID < childEndNodeID; ++childID)
-                IGM::UniteInBoxAD(nodeBox, GetNodeBox(childID));
+                FloatGA::UniteBoxes(nodeBox, GetNodeBox(childID));
             },
             m_nodes);
 
-          m_nodeGeometry[nodeID] = { nodeBox.Min, IGM::Sub(nodeBox.Max, nodeBox.Min) };
+          m_nodeGeometry[nodeID] = { FloatGA::GetBoxMinPoint(nodeBox), FloatGA::GetBoxSize(nodeBox) };
         };
 
         // Process depths bottom-up
@@ -8177,8 +9115,8 @@ namespace OrthoTree
           if (currentLevelNodes.empty())
             continue;
 
-          EXEC_POL_DEF(ep);
-          std::for_each(EXEC_POL_ADD(ep) currentLevelNodes.begin(), currentLevelNodes.end(), processNode);
+          ORTHOTREE_EXEC_POL_DEF(ep);
+          std::for_each(ORTHOTREE_EXEC_POL_ADD(ep) currentLevelNodes.begin(), currentLevelNodes.end(), processNode);
         }
       }
     }
@@ -8186,18 +9124,33 @@ namespace OrthoTree
   private:
     constexpr std::size_t GetMaxPossibleNodeCount(std::size_t entityCount) const noexcept
     {
+      if (entityCount == 0)
+        return 0;
+
       // Assuming perfect tree
       // - All entities are in a leaf node as a single entity
 
-      auto const calculateNodeNum = [](depth_t depthID) {
-        return (detail::pow2(GA::DIMENSION_NO * depthID) - 1) / (SI::CHILD_NO - 1);
+      auto const calculateNodeNum = [](depth_t depthID) noexcept -> std::size_t {
+        auto const totalBits = static_cast<std::size_t>(GA::DIMENSION_NO) * (static_cast<std::size_t>(depthID) + 1);
+        if (totalBits >= sizeof(std::size_t) * CHAR_BIT)
+          return std::numeric_limits<std::size_t>::max();
+
+        return (detail::pow2(totalBits) - 1) / (SI::CHILD_NO - 1);
       };
 
       auto const maxNodeNumByMaxDepth = calculateNodeNum(Base::GetMaxDepthID());
-      auto const possiblyFullLevels = std::min(Base::GetMaxDepthID(), std::bit_width(entityCount - 1) / GA::DIMENSION_NO);
-      auto const maxNodeNumByEntities = calculateNodeNum(possiblyFullLevels) + (Base::GetMaxDepthID() - possiblyFullLevels) * entityCount;
+      auto const possiblyFullLevels = std::min(Base::GetMaxDepthID(), static_cast<depth_t>(std::bit_width(entityCount - 1) / GA::DIMENSION_NO));
+      auto const fullNodes = calculateNodeNum(possiblyFullLevels);
+      auto const tailLevels = Base::GetMaxDepthID() - possiblyFullLevels;
 
-      return static_cast<std::size_t>(std::min(maxNodeNumByEntities, maxNodeNumByMaxDepth));
+      std::size_t maxNodeNumByEntities = std::numeric_limits<std::size_t>::max();
+      if (fullNodes != std::numeric_limits<std::size_t>::max())
+      {
+        if (tailLevels == 0 || entityCount <= (std::numeric_limits<std::size_t>::max() - fullNodes) / tailLevels)
+          maxNodeNumByEntities = fullNodes + tailLevels * entityCount;
+      }
+
+      return std::min(maxNodeNumByEntities, maxNodeNumByMaxDepth);
     }
 
     constexpr void InitNodeGeometry(NodeID nodeID, SI::Location location, MGSI const& spaceIndexing) noexcept
@@ -8212,7 +9165,7 @@ namespace OrthoTree
         auto const nodeCenter = spaceIndexing.CalculateNodeCenter(mortonNodeID);
         auto const& nodeHalfSize = Base::GetNodeSize(location.GetDepthID() + 1);
 
-        m_nodeGeometry[nodeID] = IGM::Sub(nodeCenter, nodeHalfSize);
+        m_nodeGeometry[nodeID] = FloatGA::Subtract(nodeCenter, nodeHalfSize);
       }
       else if constexpr (CONFIG::NODE_GEOMETRY_STORAGE == NodeGeometryStorage::MBR)
       {
@@ -8237,7 +9190,8 @@ namespace OrthoTree
 #pragma GCC diagnostic ignored "-Wstringop-overflow"
 #pragma GCC diagnostic ignored "-Warray-bounds"
 #endif
-    constexpr NodeID CreateNode(SI::Location location, uint32_t nodeEntityBeginID, uint32_t nodeEntityCount, uint32_t childNodeCount, MGSI const& spaceIndexing)
+    constexpr NodeID CreateNode(
+      SI::Location location, storage_index_t nodeEntityBeginID, storage_index_t nodeEntityCount, uint32_t childNodeCount, MGSI const& spaceIndexing) noexcept
     {
       auto const nodeID = static_cast<NodeID>(m_nodeDepthIDs.size());
 
@@ -8248,8 +9202,8 @@ namespace OrthoTree
           using EntitySegment = typename NodeStorage::EntitySegment;
           using NodeSegmentIndex = typename NodeStorage::NodeSegmentIndex;
 
-          nodes.nodeEntitySegment.push_back(EntitySegment{ static_cast<typename EntitySegment::Begin>(nodeEntityBeginID),
-                                                           static_cast<typename EntitySegment::Length>(nodeEntityCount) });
+          nodes.nodeEntitySegment.push_back(
+            EntitySegment{ static_cast<typename EntitySegment::Begin>(nodeEntityBeginID), static_cast<typename EntitySegment::Length>(nodeEntityCount) });
 
           // Child node segment is filled if there are child nodes. Leaf nodes' segments are not created to save space, and GetNodeChildren() returns empty view for them.
           if (childNodeCount > 0)
@@ -8280,13 +9234,13 @@ namespace OrthoTree
       struct NodeProcessingData
       {
         typename SI::Location location = {};
-        uint32_t beginID = 0, length = 0;
+        storage_index_t beginID = 0, length = 0;
       };
 
       using LCAC = typename SI::template LowestCommonAncestorCalculator<EA::GEOMETRY_TYPE != OrthoTree::GeometryType::Point>;
 
       auto nodeQueue = std::queue<NodeProcessingData>();
-      nodeQueue.push(NodeProcessingData{ {}, 0, detail::size<uint32_t>(rootBeginLocationIt, rootEndLocationIt) });
+      nodeQueue.push(NodeProcessingData{ {}, 0, detail::size<storage_index_t>(rootBeginLocationIt, rootEndLocationIt) });
 
       while (!nodeQueue.empty())
       {
@@ -8305,7 +9259,7 @@ namespace OrthoTree
         auto endIt = beginIt + nodeEntityCount;
         auto const endID = nodeEntityBeginID + nodeEntityCount;
 
-        uint32_t nonRefinableEntityCount = 0;
+        storage_index_t nonRefinableEntityCount = 0;
         if constexpr (EA::GEOMETRY_TYPE == OrthoTree::GeometryType::Box)
         {
           auto nonRefinableEndIt = beginIt;
@@ -8321,7 +9275,7 @@ namespace OrthoTree
 
           if (beginIt != nonRefinableEndIt)
           {
-            nonRefinableEntityCount = detail::size<uint32_t>(beginIt, nonRefinableEndIt);
+            nonRefinableEntityCount = detail::size<storage_index_t>(beginIt, nonRefinableEndIt);
             if (nonRefinableEntityCount == nodeEntityCount)
             {
               CreateNode(location, nodeEntityBeginID, nodeEntityCount, 0, spaceIndexing);
@@ -8363,7 +9317,7 @@ namespace OrthoTree
             }
           }();
 
-          auto childEntityCount = detail::size<uint32_t>(beginIt, childEndIt);
+          auto childEntityCount = detail::size<storage_index_t>(beginIt, childEndIt);
           nodeQueue.push(NodeProcessingData{ lcah.GetLocation(Base::GetMaxDepthID()), beginID, childEntityCount });
 
           ++childNodeCount;
@@ -8385,10 +9339,12 @@ namespace OrthoTree
       std::size_t maxElementNumInNode = CONFIG::DEFAULT_TARGET_ELEMENT_NUM_IN_NODES,
       TExecMode execMode = {}) noexcept
     {
-      auto const boxSpace = boxSpaceOptional ? IGM::GetBoxAD(*boxSpaceOptional) : IGM::template GetBoundingBoxAD<EA>(entities);
       auto const entityCount = entities.size();
+      auto const boxSpace = boxSpaceOptional ? detail::ConvertBox<FloatGA, GA>(*boxSpaceOptional)
+                                             : (entityCount > 0 ? Base::ComputeBoundingBox(entities) : FloatGA::MakeBox());
+      constexpr depth_t MAX_DEPTH_LIMIT = std::min(CONFIG::MAX_ALLOWED_DEPTH_ID, SI::MAX_THEORETICAL_DEPTH_ID);
       auto const maxDepthID = (!maxDepthIn || maxDepthIn == depth_t{})
-                              ? detail::EstimateMaxDepth<GA::DIMENSION_NO, SI::MAX_THEORETICAL_DEPTH_ID>(entityCount, maxElementNumInNode)
+                              ? detail::EstimateMaxDepth<GA::DIMENSION_NO, MAX_DEPTH_LIMIT>(entityCount, maxElementNumInNode)
                               : *maxDepthIn;
       auto const spaceIndexing = MGSI(maxDepthID, boxSpace);
       InitBase(spaceIndexing.GetMinPoint(), spaceIndexing.GetSize(), maxDepthID, maxElementNumInNode);
@@ -8403,8 +9359,8 @@ namespace OrthoTree
       auto locationsZip = detail::zip_view(mortonIDs, m_entityStorage);
       using Location = decltype(locationsZip)::iterator::value_type;
 
-      EXEC_POL_DEF(epf); // GCC 11.3
-      std::transform(EXEC_POL_ADD(epf) entities.begin(), entities.end(), locationsZip.begin(), [&](auto const& entity) -> Location {
+      ORTHOTREE_EXEC_POL_DEF(epf); // GCC 11.3
+      std::transform(ORTHOTREE_EXEC_POL_ADD(epf) entities.begin(), entities.end(), locationsZip.begin(), [&](auto const& entity) -> Location {
         return { spaceIndexing.GetLocation(EA::GetGeometry(entity)), EA::GetEntityID(entities, entity) };
       });
 
@@ -8421,8 +9377,8 @@ namespace OrthoTree
       constexpr bool ARE_LOCATIONS_SORTED = std::is_same_v<TExecMode, ExecutionTags::Parallel>;
       if constexpr (ARE_LOCATIONS_SORTED)
       {
-        EXEC_POL_DEF(eps); // GCC 11.3
-        std::sort(EXEC_POL_ADD(eps) locationsZip.begin(), endIt, [](auto const& l, auto const& r) {
+        ORTHOTREE_EXEC_POL_DEF(eps); // GCC 11.3
+        std::sort(ORTHOTREE_EXEC_POL_ADD(eps) locationsZip.begin(), endIt, [](auto const& l, auto const& r) {
           using std::get;
           return get<0>(l) < get<0>(r);
         });
@@ -8436,8 +9392,7 @@ namespace OrthoTree
       else
         m_nodes = NodeStorageGeneral{ .nodeChildSegmentBegins = { 1 }, .nodeEntitySegment = {} };
 
-      auto const estimatedNodeNum =
-        detail::EstimateNodeNumber<GA::DIMENSION_NO, SI::MAX_THEORETICAL_DEPTH_ID>(entityCount, maxDepthID, maxElementNumInNode);
+      auto const estimatedNodeNum = detail::EstimateNodeNumber<GA::DIMENSION_NO, MAX_DEPTH_LIMIT>(entityCount, maxDepthID, maxElementNumInNode);
 
       std::visit(
         [&](auto& nodes) {
@@ -8508,7 +9463,7 @@ namespace OrthoTree
     typename T::EA;
     typename T::GA;
     typename T::CONFIG;
-    typename T::IGM;
+    typename T::FloatGA;
 
     { T::GetRootNodeID() } -> std::convertible_to<typename T::NodeID>;
     { ct.GetRootNodeValue() } -> std::convertible_to<typename T::NodeValue>;
@@ -8561,14 +9516,13 @@ namespace OrthoTree
       EA::Geometry const& entityGeometry,
       EntityContainerView entities,
       TFloatScalar tolerance = GA::BASE_TOLERANCE,
-      InsertionMode insertionMode = InsertionMode::Balanced)
+      InsertionMode insertionMode = InsertionMode::Balanced) noexcept
       requires(EA::ENTITY_ID_STRATEGY != EntityIdStrategy::EntityKeyed)
     {
-      auto const nearestEntityList = GetNearestNeighbors(entityGeometry, 1, 0.0, entities, tolerance);
-      if (!nearestEntityList.empty())
+      if (Core::Contains(entityGeometry, entities, tolerance))
         return false;
 
-      auto const entityID = EntityID(entities.size());
+      auto const entityID = EntityID(EA::GetEntityCount(entities));
       return insertionMode == InsertionMode::Balanced ? Core::Insert(entityID, entityGeometry, entities)
                                                       : Core::InsertIntoLeaf(entityID, entityGeometry, insertionMode);
     }
@@ -8579,29 +9533,19 @@ namespace OrthoTree
       EA::Geometry const& entityGeometry,
       EntityContainerView entities,
       TFloatScalar tolerance = GA::BASE_TOLERANCE,
-      bool doInsertToLeaf = false)
+      InsertionMode insertionMode = InsertionMode::Balanced) noexcept
       requires(EA::ENTITY_ID_STRATEGY == EntityIdStrategy::EntityKeyed)
     {
-      auto const nearestEntityList = GetNearestNeighbors(entityGeometry, 1, 0.0, entities, tolerance);
-      if (!nearestEntityList.empty())
+      if (Core::Contains(entityGeometry, entities, tolerance))
         return false;
 
-      return doInsertToLeaf ? Core::InsertIntoLeaf(entityID, entityGeometry, true) : Core::Insert(entityID, entityGeometry, entities);
+      return insertionMode == InsertionMode::Balanced ? Core::Insert(entityID, entityGeometry, entities)
+                                                      : Core::InsertIntoLeaf(entityID, entityGeometry, insertionMode);
     }
 
 
   public:
-    constexpr TBox GetNodeBox(NodeValue nodeValue) const noexcept
-    {
-      auto const box = Core::GetNodeBox(nodeValue);
-      TBox outBox = {};
-      detail::static_for<GA::DIMENSION_NO>([&, this](auto dimensionID) {
-        GA::SetBoxMinC(outBox, dimensionID, box.Min[dimensionID]);
-        GA::SetBoxMaxC(outBox, dimensionID, box.Max[dimensionID]);
-      });
-
-      return outBox;
-    }
+    constexpr TBox GetNodeBox(NodeValue nodeValue) const noexcept { return detail::ConvertBox<GA, FloatGA>(Core::GetNodeBox(nodeValue)); }
 
 
     // Node interface
@@ -8614,6 +9558,9 @@ namespace OrthoTree
     // Visit nodes in breadth first order
     constexpr void TraverseNodesBreadthFirst(auto&& procedure, NodeValue rootNodeValue) const noexcept
     {
+      if (Core::GetNodeCount() == 0)
+        return;
+
       auto queue = std::queue<NodeValue>();
       queue.push(rootNodeValue);
       while (!queue.empty())
@@ -8638,6 +9585,9 @@ namespace OrthoTree
     // Visit nodes in depth first order
     constexpr void TraverseNodesDepthFirst(auto&& procedure, NodeValue pRootValue) const noexcept
     {
+      if (Core::GetNodeCount() == 0)
+        return;
+
       auto nodeStack = std::vector<NodeValue>{};
       nodeStack.reserve(64);
       nodeStack.push_back(pRootValue);
@@ -8666,6 +9616,9 @@ namespace OrthoTree
     // Visit nodes in priority order
     constexpr void TraverseNodesByPriority(auto&& procedure, auto&& priorityCalculator, NodeValue rootNodeValue) const noexcept
     {
+      if (Core::GetNodeCount() == 0)
+        return;
+
       using TPriorityResult = std::invoke_result_t<decltype(priorityCalculator), NodeValue>;
       using TPriority = typename detail::IsStdOptional<TPriorityResult>::BaseType;
 
@@ -8725,18 +9678,27 @@ namespace OrthoTree
     // Visit nodes in breadth first order (procedure requires node interface)
     constexpr void TraverseNodesBreadthFirst(auto&& procedure) const noexcept
     {
+      if (Core::GetNodeCount() == 0)
+        return;
+
       TraverseNodesBreadthFirst(std::forward<decltype(procedure)>(procedure), Core::GetRootNodeValue());
     }
 
     // Visit nodes in depth first order (procedure requires node interface)
     constexpr void TraverseNodesDepthFirst(auto&& procedure) const noexcept
     {
+      if (Core::GetNodeCount() == 0)
+        return;
+
       TraverseNodesDepthFirst(std::forward<decltype(procedure)>(procedure), Core::GetRootNodeValue());
     }
 
     // Visit nodes in priority order (procedure and priorityCalculator require node interface)
     constexpr void TraverseNodesByPriority(auto&& procedure, auto&& priorityCalculator) const noexcept
     {
+      if (Core::GetNodeCount() == 0)
+        return;
+
       TraverseNodesByPriority(
         std::forward<decltype(procedure)>(procedure), std::forward<decltype(priorityCalculator)>(priorityCalculator), Core::GetRootNodeValue());
     }
@@ -8746,14 +9708,14 @@ namespace OrthoTree
     // Accepted procedure signature: TraverseControl(auto const& entitiesInNode, TBox const& nodeBox). Where entitiesInNode is iterable of EntityID.
     constexpr void TraverseEntitiesBreadthFirst(auto&& procedure) const noexcept
     {
-      TraverseNodesBreadthFirst([&, this](auto const nodeValue) { return procedure(Core::GetNodeEntities(nodeValue), Core::GetNodeBox(nodeValue)); });
+      TraverseNodesBreadthFirst([&, this](auto const nodeValue) { return procedure(Core::GetNodeEntities(nodeValue), GetNodeBox(nodeValue)); });
     }
 
     // Visit entities in depth first order
     // Accepted procedure signature: TraverseControl(auto const& entitiesInNode, TBox const& nodeBox). Where entitiesInNode is iterable of EntityID.
     constexpr void TraverseEntitiesDepthFirst(auto&& procedure) const noexcept
     {
-      TraverseNodesDepthFirst([&, this](auto const nodeValue) { return procedure(Core::GetNodeEntities(nodeValue), Core::GetNodeBox(nodeValue)); });
+      TraverseNodesDepthFirst([&, this](auto const nodeValue) { return procedure(Core::GetNodeEntities(nodeValue), GetNodeBox(nodeValue)); });
     }
 
     // Visit entities in priority order
@@ -8764,16 +9726,17 @@ namespace OrthoTree
     constexpr void TraverseEntitiesByPriority(auto&& procedure, auto&& priorityCalculator) const noexcept
     {
       TraverseNodesByPriority(
-        [&, this](auto const nodeValue, auto const& priority) {
-          return procedure(Core::GetNodeEntities(nodeValue), Core::GetNodeBox(nodeValue), priority);
-        },
-        [&, this](auto const nodeValue) { return priorityCalculator(Core::GetNodeBox(nodeValue)); });
+        [&, this](auto const nodeValue, auto const& priority) { return procedure(Core::GetNodeEntities(nodeValue), GetNodeBox(nodeValue), priority); },
+        [&, this](auto const nodeValue) { return priorityCalculator(GetNodeBox(nodeValue)); });
     }
 
     // Collect all item id, traversing the tree in breadth-first search order
     std::vector<EntityID> GetEntitiesBreadthFirst(NodeIDCR rootNodeID = Core::GetRootNodeID(), bool shouldSortInsideNodes = false) const noexcept
     {
       auto entityIDs = std::vector<EntityID>();
+      if (Core::GetNodeCount() == 0)
+        return entityIDs;
+
       TraverseNodesBreadthFirst(
         [&, this](auto const nodeValue) {
           auto const& entities = Core::GetNodeEntities(nodeValue);
@@ -8806,6 +9769,9 @@ namespace OrthoTree
     std::vector<EntityID> GetEntitiesDepthFirst(NodeID parentKey = Core::GetRootNodeID(), bool shouldSortInsideNodes = false) const noexcept
     {
       auto entityIDs = std::vector<EntityID>{};
+      if (Core::GetNodeCount() == 0)
+        return entityIDs;
+
       CollectAllEntitiesInDFSRecursive(Core::GetNodeValue(parentKey), entityIDs, shouldSortInsideNodes);
       return entityIDs;
     }
@@ -8858,14 +9824,19 @@ namespace OrthoTree
     std::vector<EntityID> PickSearch(
       TVector const& pickPoint, EntityContainerView entities, TFloatScalar tolerance = GA::BASE_TOLERANCE, TTester&& tester = {}) const noexcept
     {
-      auto foundEntitiyIDs = std::vector<EntityID>();
-      if (!IGM::DoesBoxContainPointAD(Core::GetNodeBox(Core::GetRootNodeValue()), pickPoint, tolerance))
-        return foundEntitiyIDs;
+      auto foundEntityIDs = std::vector<EntityID>();
+      if (Core::GetNodeCount() == 0)
+        return foundEntityIDs;
 
-      foundEntitiyIDs.reserve(100);
+      auto const& pickPointF = detail::ConvertPoint<FloatGA, GA>(pickPoint);
+      auto const rootNodeValue = Core::GetRootNodeValue();
+      if (!FloatGA::DoesBoxContainPoint(Core::GetNodeMinPoint(rootNodeValue), Core::GetNodeSize(rootNodeValue), pickPointF, tolerance))
+        return foundEntityIDs;
+
+      foundEntityIDs.reserve(100);
 
       TraverseNodesDepthFirst([&, this](auto const nodeValue) {
-        if (!IGM::DoesBoxContainPointAD(Core::GetNodeMinPoint(nodeValue), Core::GetNodeSize(nodeValue), pickPoint, tolerance))
+        if (!FloatGA::DoesBoxContainPoint(Core::GetNodeMinPoint(nodeValue), Core::GetNodeSize(nodeValue), pickPointF, tolerance))
           return TraverseControl::SkipChildren;
 
         auto const pointTest = [&, this](auto const entityID) {
@@ -8884,7 +9855,7 @@ namespace OrthoTree
           ORTHOTREE_UNREACHABLE();
         };
 
-        std::ranges::copy_if(Core::GetNodeEntities(nodeValue), std::back_inserter(foundEntitiyIDs), [&, this](auto const entityID) {
+        std::ranges::copy_if(Core::GetNodeEntities(nodeValue), std::back_inserter(foundEntityIDs), [&, this](auto const entityID) {
           if (!pointTest(entityID))
             return false;
 
@@ -8894,7 +9865,7 @@ namespace OrthoTree
         return TraverseControl::Continue;
       });
 
-      return foundEntitiyIDs;
+      return foundEntityIDs;
     }
 
   public:
@@ -8914,41 +9885,19 @@ namespace OrthoTree
       TTester&& tester = {}) const noexcept
     {
       auto foundEntities = std::vector<EntityID>{};
-
-      auto const entityNo = entities.size();
-
-      if constexpr (EA::ENTITY_ID_STRATEGY != EntityIdStrategy::StableIndex)
-      {
-        if (IGM::DoesRangeContainBoxAD(range, Core::GetNodeBox(Core::GetRootNodeValue()), tolerance))
-        {
-          foundEntities.reserve(entityNo);
-
-          if constexpr (EA::ENTITY_ID_STRATEGY == EntityIdStrategy::ContiguousIndex)
-          {
-            foundEntities.resize(entityNo);
-            std::iota(foundEntities.begin(), foundEntities.end(), 0);
-          }
-          else if constexpr (EA::ENTITY_ID_STRATEGY == EntityIdStrategy::EntityKeyed)
-          {
-            std::transform(entities.begin(), entities.end(), std::back_inserter(foundEntities), [&entities](auto const& item) {
-              return EA::GetEntityID(entities, item);
-            });
-          }
-          else
-          {
-            static_assert(false, "Unsupported entity ID strategy!");
-          }
-
-          return foundEntities;
-        }
-      }
-
-      // If the range has zero volume, it could stuck at any node comparison with point/side touch. It is eliminated to work node bounding box independently.
-      const auto rangeVolume = IGM::GetVolumeAD(range);
-      if (rangeVolume <= 0.0)
-      {
+      if (Core::GetNodeCount() == 0)
         return foundEntities;
-      }
+
+      auto const& rangeF = detail::ConvertBox<FloatGA, GA>(range);
+
+      // If the range is degenerate/inverted on any axis, return empty to remain consistent across all node geometries.
+      bool isDegenerateRange = false;
+      detail::static_for<GA::DIMENSION_NO>([&](auto dimensionID) noexcept {
+        if (!(FloatGA::GetBoxMinC(rangeF, dimensionID) < FloatGA::GetBoxMaxC(rangeF, dimensionID)))
+          isDegenerateRange = true;
+      });
+      if (isDegenerateRange)
+        return foundEntities;
 
       auto const boxTest = [&, this](auto const entityID) {
         if constexpr (EA::GEOMETRY_TYPE == GeometryType::Point)
@@ -8970,25 +9919,84 @@ namespace OrthoTree
         ORTHOTREE_UNREACHABLE();
       };
 
-      auto const searchRangeMinPoint = IGM::GetBoxMinPointAD(range);
-      auto const searchRangeSize = IGM::GetBoxSizeAD(range);
+      auto const& searchRangeMinPoint = FloatGA::GetBoxMinPoint(rangeF);
+      auto const searchRangeSize = FloatGA::GetBoxSize(rangeF);
+      auto const nodeOverlapTolerance = (EA::GEOMETRY_TYPE == GeometryType::Box && rangeSearchMode == RangeSearchMode::Overlap) ? -tolerance : tolerance;
+
+      auto const rootNodeValue = Core::GetRootNodeValue();
+      auto const& rootMinPoint = Core::GetNodeMinPoint(rootNodeValue);
+      auto const& rootSize = Core::GetNodeSize(rootNodeValue);
+      if (!FloatGA::AreBoxesOverlappingByMinPoint(searchRangeMinPoint, searchRangeSize, rootMinPoint, rootSize, nodeOverlapTolerance))
+        return foundEntities;
+
+      if (FloatGA::DoesBoxContainBox(rangeF, rootMinPoint, rootSize, nodeOverlapTolerance))
+      {
+        if constexpr (requires(OrthoTreeQueryBase const& self) { self.Core::GetEntityStorage(); })
+        {
+          auto const& allEntities = Core::GetEntityStorage();
+          if constexpr (std::is_same_v<TTester, std::monostate>)
+          {
+            foundEntities.assign(allEntities.begin(), allEntities.end());
+          }
+          else
+          {
+            foundEntities.reserve(allEntities.size());
+            std::ranges::copy_if(allEntities, std::back_inserter(foundEntities), [&, this](auto const entityID) {
+              return TestEntity(tester, entityID, entities, range);
+            });
+          }
+          return foundEntities;
+        }
+        else if constexpr (requires(OrthoTreeQueryBase const& self) { self.Core::GetNodes(); })
+        {
+          auto const entityCount = EA::GetEntityCount(entities);
+          if constexpr (EA::ENTITY_ID_STRATEGY == EntityIdStrategy::ContiguousIndex && std::is_same_v<TTester, std::monostate>)
+          {
+            foundEntities.resize(entityCount);
+            std::iota(foundEntities.begin(), foundEntities.end(), EntityID{});
+            return foundEntities;
+          }
+
+          foundEntities.reserve(entityCount);
+          for (auto const& [nodeID, node] : Core::GetNodes())
+          {
+            auto const& nodeEntities = node.GetEntities();
+            if constexpr (std::is_same_v<TTester, std::monostate>)
+            {
+              foundEntities.insert(foundEntities.end(), nodeEntities.begin(), nodeEntities.end());
+            }
+            else
+            {
+              std::ranges::copy_if(nodeEntities, std::back_inserter(foundEntities), [&, this](auto const entityID) {
+                return TestEntity(tester, entityID, entities, range);
+              });
+            }
+          }
+          return foundEntities;
+        }
+      }
+
       TraverseNodesDepthFirst([&, this](auto const nodeValue) {
         auto const& nodeMinPoint = Core::GetNodeMinPoint(nodeValue);
         auto const& nodeSize = Core::GetNodeSize(nodeValue);
-        if (!IGM::AreBoxesOverlappingByMinPoint(searchRangeMinPoint, searchRangeSize, nodeMinPoint, nodeSize, tolerance))
+        if (!FloatGA::AreBoxesOverlappingByMinPoint(searchRangeMinPoint, searchRangeSize, nodeMinPoint, nodeSize, nodeOverlapTolerance))
           return TraverseControl::SkipChildren;
 
-        if (IGM::DoesRangeContainBoxAD(range, nodeMinPoint, nodeSize, tolerance))
+        if (FloatGA::DoesBoxContainBox(rangeF, nodeMinPoint, nodeSize, nodeOverlapTolerance))
         {
+          if (nodeValue == rootNodeValue)
+            foundEntities.reserve(EA::GetEntityCount(entities));
+
           TraverseNodesDepthFirst(
             [&, this](auto const childNodeValue) {
+              auto const& childEntities = Core::GetNodeEntities(childNodeValue);
               if constexpr (std::is_same_v<TTester, std::monostate>)
               {
-                std::ranges::copy(Core::GetNodeEntities(childNodeValue), std::back_inserter(foundEntities));
+                foundEntities.insert(foundEntities.end(), childEntities.begin(), childEntities.end());
               }
               else
               {
-                std::ranges::copy_if(Core::GetNodeEntities(childNodeValue), std::back_inserter(foundEntities), [&, this](auto const entityID) {
+                std::ranges::copy_if(childEntities, std::back_inserter(foundEntities), [&, this](auto const entityID) {
                   return TestEntity(tester, entityID, entities, range);
                 });
               }
@@ -9024,11 +10032,15 @@ namespace OrthoTree
       }
       else if constexpr (EA::GEOMETRY_TYPE == GeometryType::Box)
       {
-        return IGM::GetBoxPlaneRelationAD(IGM::GetBoxMinPointAD(entityGeometry), IGM::GetBoxSizeAD(entityGeometry), distanceOfOrigo, planeNormal, tolerance);
+        return FloatGA::GetBoxPlaneRelation(
+          detail::ConvertBox<FloatGA, GA>(entityGeometry),
+          static_cast<TFloatScalar>(distanceOfOrigo),
+          detail::ConvertPoint<FloatGA, GA>(planeNormal),
+          tolerance);
       }
       else
       {
-        static_assert(false, "Unsupported geometry type for kNN!");
+        static_assert(false, "Unsupported geometry type for PlaneRelation!");
       }
       ORTHOTREE_UNREACHABLE();
     }
@@ -9052,8 +10064,10 @@ namespace OrthoTree
       assert(GA::IsNormalizedVector(planeNormal));
 
       auto results = std::vector<EntityID>{};
+      auto const& planeNormalF = detail::ConvertPoint<FloatGA, GA>(planeNormal);
+      auto const distanceOfOrigoF = static_cast<TFloatScalar>(distanceOfOrigo);
       TraverseNodesDepthFirst([&, this](auto const nodeValue) {
-        if (IGM::GetBoxPlaneRelationAD(Core::GetNodeMinPoint(nodeValue), Core::GetNodeSize(nodeValue), distanceOfOrigo, planeNormal, tolerance) != PlaneRelation::Hit)
+        if (FloatGA::GetBoxPlaneRelation(Core::GetNodeMinPoint(nodeValue), Core::GetNodeSize(nodeValue), distanceOfOrigoF, planeNormalF, tolerance) != PlaneRelation::Hit)
           return TraverseControl::SkipChildren;
 
         for (auto const entityID : Core::GetNodeEntities(nodeValue))
@@ -9131,9 +10145,11 @@ namespace OrthoTree
       assert(GA::IsNormalizedVector(planeNormal));
 
       auto results = std::vector<EntityID>{};
+      auto const& planeNormalF = detail::ConvertPoint<FloatGA, GA>(planeNormal);
+      auto const distanceOfOrigoF = static_cast<TFloatScalar>(distanceOfOrigo);
       TraverseNodesDepthFirst([&, this](auto const nodeValue) {
         auto const nodeRelation =
-          IGM::GetBoxPlaneRelationAD(Core::GetNodeMinPoint(nodeValue), Core::GetNodeSize(nodeValue), distanceOfOrigo, planeNormal, tolerance);
+          FloatGA::GetBoxPlaneRelation(Core::GetNodeMinPoint(nodeValue), Core::GetNodeSize(nodeValue), distanceOfOrigoF, planeNormalF, tolerance);
 
         switch (nodeRelation)
         {
@@ -9201,34 +10217,76 @@ namespace OrthoTree
       std::span<TPlane const> const& boundaryPlanes, EntityContainerView entities, TFloatScalar tolerance = GA::BASE_TOLERANCE, TTester&& tester = {}) const noexcept
     {
       auto results = std::vector<EntityID>{};
-      if (boundaryPlanes.empty())
+      if (boundaryPlanes.empty() || Core::GetNodeCount() == 0)
         return results;
 
       assert(std::all_of(boundaryPlanes.begin(), boundaryPlanes.end(), [](auto const& plane) -> bool {
         return GA::IsNormalizedVector(GA::GetPlaneNormal(plane));
       }));
 
-      auto const selector = [&, this](auto const nodeValue) -> bool {
+      struct ConvertedPlane
+      {
+        TFloatScalar origoDistance;
+        NodeVector normal;
+      };
+      std::conditional_t<std::is_same_v<FloatGA, GA>, std::monostate, std::vector<ConvertedPlane>> convertedPlanes;
+      if constexpr (!std::is_same_v<FloatGA, GA>)
+      {
+        convertedPlanes.reserve(boundaryPlanes.size());
+        for (auto const& plane : boundaryPlanes)
+          convertedPlanes.push_back(
+            ConvertedPlane{ static_cast<TFloatScalar>(GA::GetPlaneOrigoDistance(plane)), detail::ConvertPoint<FloatGA, GA>(GA::GetPlaneNormal(plane)) });
+      }
+
+      auto const selector = [&, this](auto const nodeValue) -> PlaneRelation {
         auto const& nodeMinPoint = Core::GetNodeMinPoint(nodeValue);
         auto const& nodeSize = Core::GetNodeSize(nodeValue);
+        bool hasHit = false;
 
-        for (auto const& plane : boundaryPlanes)
+        if constexpr (std::is_same_v<FloatGA, GA>)
         {
-          auto const relation =
-            IGM::GetBoxPlaneRelationAD(nodeMinPoint, nodeSize, GA::GetPlaneOrigoDistance(plane), GA::GetPlaneNormal(plane), tolerance);
-          switch (relation)
+          for (auto const& plane : boundaryPlanes)
           {
-          case PlaneRelation::Hit: return true;
-          case PlaneRelation::Negative: return false;
-          case PlaneRelation::Positive: break;
+            auto const relation = FloatGA::GetBoxPlaneRelation(
+              nodeMinPoint, nodeSize, static_cast<TFloatScalar>(GA::GetPlaneOrigoDistance(plane)), GA::GetPlaneNormal(plane), tolerance);
+            switch (relation)
+            {
+            case PlaneRelation::Hit: hasHit = true; break;
+            case PlaneRelation::Negative: return PlaneRelation::Negative;
+            case PlaneRelation::Positive: break;
+            }
           }
         }
-        return true;
+        else
+        {
+          for (auto const& plane : convertedPlanes)
+          {
+            auto const relation = FloatGA::GetBoxPlaneRelation(nodeMinPoint, nodeSize, plane.origoDistance, plane.normal, tolerance);
+            switch (relation)
+            {
+            case PlaneRelation::Hit: hasHit = true; break;
+            case PlaneRelation::Negative: return PlaneRelation::Negative;
+            case PlaneRelation::Positive: break;
+            }
+          }
+        }
+        return hasHit ? PlaneRelation::Hit : PlaneRelation::Positive;
       };
 
       auto const procedure = [&, this](auto const nodeValue) {
-        if (!selector(nodeValue))
+        switch (selector(nodeValue))
+        {
+        case PlaneRelation::Negative: return TraverseControl::SkipChildren;
+        case PlaneRelation::Positive:
+          TraverseNodesDepthFirst(
+            [&, this](auto const childNodeValue) {
+              std::ranges::copy(Core::GetNodeEntities(childNodeValue), std::back_inserter(results));
+              return TraverseControl::Continue;
+            },
+            nodeValue);
           return TraverseControl::SkipChildren;
+        case PlaneRelation::Hit: break;
+        }
 
         for (auto const entityID : Core::GetNodeEntities(nodeValue))
         {
@@ -9286,7 +10344,7 @@ namespace OrthoTree
 
     static constexpr QueryCondition ByWithin(TBox const& range) noexcept { return RangeCondition{ range, RangeSearchMode::Inside }; }
     static constexpr QueryCondition ByOverlaps(TBox const& range) noexcept { return RangeCondition{ range, RangeSearchMode::Overlap }; }
-    static constexpr QueryCondition ByInFrustum(std::vector<std::pair<TPlane, bool>> boundaryPlanes) noexcept
+    static QueryCondition ByInFrustum(std::vector<std::pair<TPlane, bool>> boundaryPlanes) noexcept
     {
       return FrustumCondition{ std::move(boundaryPlanes) };
     }
@@ -9294,14 +10352,67 @@ namespace OrthoTree
     {
       return PlaneIntersectionCondition{ plane, tolerance };
     }
-    static constexpr QueryCondition BySatisfies(EntityIDCondition condition) noexcept { return condition; }
-    static constexpr QueryCondition BySatisfies(EntityCondition condition) noexcept { return condition; }
+    template<typename TPredicate>
+      requires(std::is_invocable_r_v<bool, TPredicate, EntityID> || std::is_invocable_r_v<bool, TPredicate, typename EA::Entity const&>)
+    static QueryCondition BySatisfies(TPredicate&& condition) noexcept
+    {
+      if constexpr (std::is_invocable_r_v<bool, TPredicate, EntityID>)
+        return EntityIDCondition(std::forward<TPredicate>(condition));
+      else
+        return EntityCondition(std::forward<TPredicate>(condition));
+    }
 
     // Complex query with multiple conditions. The conditions are combined with logical AND by default, but can be switched to OR by template parameter.
     template<LogicalOperator OP = LogicalOperator::And>
-    constexpr std::vector<EntityID> Query(auto const& conditions, EntityContainerView entities, TFloatScalar tolerance = GA::BASE_TOLERANCE) const noexcept
+    std::vector<EntityID> Query(auto const& conditions, EntityContainerView entities, TFloatScalar tolerance = GA::BASE_TOLERANCE) const noexcept
     {
       auto results = std::vector<EntityID>{};
+      if (Core::GetNodeCount() == 0)
+        return results;
+
+      struct ConvertedPlane
+      {
+        TFloatScalar origoDistance;
+        NodeVector normal;
+      };
+      struct ConvertedRange
+      {
+        NodeVector minPoint;
+        NodeVector size;
+      };
+      using ConvertedCondition = std::variant<std::vector<ConvertedPlane>, ConvertedRange, ConvertedPlane, std::monostate>;
+
+      auto convertedConditions = std::vector<ConvertedCondition>{};
+      if constexpr (std::ranges::sized_range<decltype(conditions)>)
+        convertedConditions.reserve(std::ranges::size(conditions));
+      for (auto const& condition : conditions)
+      {
+        detail::VisitVariant(
+          condition,
+          [&](FrustumCondition const& frustumCondition) {
+            std::vector<ConvertedPlane> planes;
+            planes.reserve(frustumCondition.boundaryPlanes.size());
+            for (auto const& [plane, isCrossingAllowed] : frustumCondition.boundaryPlanes)
+            {
+              (void)isCrossingAllowed;
+              planes.push_back(
+                ConvertedPlane{ static_cast<TFloatScalar>(GA::GetPlaneOrigoDistance(plane)),
+                                detail::ConvertPoint<FloatGA, GA>(GA::GetPlaneNormal(plane)) });
+            }
+            convertedConditions.emplace_back(std::move(planes));
+          },
+          [&](RangeCondition const& rangeCondition) {
+            auto const& rangeF = detail::ConvertBox<FloatGA, GA>(rangeCondition.range);
+            convertedConditions.emplace_back(ConvertedRange{ FloatGA::GetBoxMinPoint(rangeF), FloatGA::GetBoxSize(rangeF) });
+          },
+          [&](PlaneIntersectionCondition const& planeCondition) {
+            convertedConditions.emplace_back(
+              ConvertedPlane{ static_cast<TFloatScalar>(GA::GetPlaneOrigoDistance(planeCondition.plane)),
+                              detail::ConvertPoint<FloatGA, GA>(GA::GetPlaneNormal(planeCondition.plane)) });
+          },
+          [&](EntityIDCondition const&) { convertedConditions.emplace_back(std::monostate{}); },
+          [&](EntityCondition const&) { convertedConditions.emplace_back(std::monostate{}); });
+      }
 
       TraverseNodesDepthFirst([&, this](auto const nodeValue) {
         // Node selection
@@ -9310,15 +10421,17 @@ namespace OrthoTree
         auto const& nodeSize = Core::GetNodeSize(nodeValue);
 
         bool isNodePassed = false;
+        std::size_t condIdx = 0;
         for (auto const& condition : conditions)
         {
+          auto const& converted = convertedConditions[condIdx++];
           auto const isNodePassedCondition = detail::VisitVariant(
             condition,
-            [&](FrustumCondition const& frustumCondition) {
-              for (auto const& [plane, isCrossingAllowed] : frustumCondition.boundaryPlanes)
+            [&](FrustumCondition const&) {
+              auto const& planes = std::get<std::vector<ConvertedPlane>>(converted);
+              for (auto const& plane : planes)
               {
-                auto const relation =
-                  IGM::GetBoxPlaneRelationAD(nodeMinPoint, nodeSize, GA::GetPlaneOrigoDistance(plane), GA::GetPlaneNormal(plane), tolerance);
+                auto const relation = FloatGA::GetBoxPlaneRelation(nodeMinPoint, nodeSize, plane.origoDistance, plane.normal, tolerance);
                 switch (relation)
                 {
                 case PlaneRelation::Hit: return true;
@@ -9329,17 +10442,14 @@ namespace OrthoTree
               return true;
             },
             [&](RangeCondition const& rangeCondition) {
-              auto const& [range, rangeSearchMode] = rangeCondition;
-
-              auto const searchRangeMinPoint = IGM::GetBoxMinPointAD(range);
-              auto const searchRangeSize = IGM::GetBoxSizeAD(range);
-
-              return IGM::AreBoxesOverlappingByMinPoint(searchRangeMinPoint, searchRangeSize, nodeMinPoint, nodeSize, tolerance);
+              auto const& convRange = std::get<ConvertedRange>(converted);
+              auto const nodeOverlapTolerance =
+                (EA::GEOMETRY_TYPE == GeometryType::Box && rangeCondition.rangeSearchMode == RangeSearchMode::Overlap) ? -tolerance : tolerance;
+              return FloatGA::AreBoxesOverlappingByMinPoint(convRange.minPoint, convRange.size, nodeMinPoint, nodeSize, nodeOverlapTolerance);
             },
             [&](PlaneIntersectionCondition const& planeCondition) {
-              auto const& [plane, planeTolerance] = planeCondition;
-
-              return IGM::GetBoxPlaneRelationAD(nodeMinPoint, nodeSize, GA::GetPlaneOrigoDistance(plane), GA::GetPlaneNormal(plane), planeTolerance) ==
+              auto const& convPlane = std::get<ConvertedPlane>(converted);
+              return FloatGA::GetBoxPlaneRelation(nodeMinPoint, nodeSize, convPlane.origoDistance, convPlane.normal, planeCondition.tolerance) ==
                      PlaneRelation::Hit;
             },
             [&](EntityIDCondition const&) { return true; },
@@ -9498,8 +10608,6 @@ namespace OrthoTree
       EntityDistances& neighborEntities,
       TFloatScalar& farthestEntityDistance) noexcept
     {
-      auto neighborEntitiesPessimisticMaxHeap = std::vector<TFloatScalar>{};
-
       for (auto const entityID : nodeEntityIDs)
       {
         // Distances are compared as TFloatScalar: TScalar may be an integer type, whose distances are not integers
@@ -9520,7 +10628,7 @@ namespace OrthoTree
           static_assert(false, "Unsupported geometry type for kNN!");
         }
 
-        if (minDistance >= farthestEntityDistance)
+        if (!(minDistance <= farthestEntityDistance))
           continue;
 
         if constexpr (!std::is_same_v<TEntityDistanceFn, std::monostate>)
@@ -9542,12 +10650,15 @@ namespace OrthoTree
             else
               minDistance = static_cast<TFloatScalar>(entityDistanceResult);
 
-            if (minDistance >= farthestEntityDistance)
+            if (!(minDistance <= farthestEntityDistance))
               continue;
 
             minMaxDistance = minDistance;
           }
         }
+
+        if (detail::isnan(minMaxDistance))
+          continue;
 
         auto const shouldHeapify = neighborEntities.optimistic.size() == neighborCount - 1;
         neighborEntities.optimistic.push_back({ entityID, minDistance });
@@ -9577,7 +10688,7 @@ namespace OrthoTree
             farthestEntityDistance = nthFarthestEntityDistanceLimit;
 
             bool pessimisticRemoved = false;
-            while (neighborEntities.optimistic.front().distance > farthestEntityDistance)
+            while (!neighborEntities.optimistic.empty() && neighborEntities.optimistic.front().distance > farthestEntityDistance)
             {
               auto const removedEntityID = neighborEntities.optimistic.front().entityID;
               auto const it =
@@ -9605,16 +10716,12 @@ namespace OrthoTree
       if (neighborEntities.empty())
         return entityIDs;
 
-      if (neighborEntities.size() < neighborNo)
+      if constexpr (SHOULD_SORT_ENTITIES_BY_DISTANCE)
       {
-        if constexpr (SHOULD_SORT_ENTITIES_BY_DISTANCE)
-        {
+        if (neighborEntities.size() < neighborNo)
           std::sort(neighborEntities.begin(), neighborEntities.end());
-        }
-      }
-      else
-      {
-        std::sort_heap(neighborEntities.begin(), neighborEntities.end());
+        else
+          std::sort_heap(neighborEntities.begin(), neighborEntities.end());
       }
 
       auto const entityNo = neighborEntities.size();
@@ -9625,9 +10732,10 @@ namespace OrthoTree
       return entityIDs;
     }
 
-    constexpr IGM::Geometry GetNodeWallDistance(TVector const& searchPoint, NodeValue nodeValue, bool isInsideConsideredAsZero) const noexcept
+    constexpr TFloatScalar GetNodeWallDistance(TVector const& searchPoint, NodeValue nodeValue, bool isInsideConsideredAsZero) const noexcept
     {
-      return IGM::GetBoxWallDistanceAD(searchPoint, Core::GetNodeMinPoint(nodeValue), Core::GetNodeSize(nodeValue), isInsideConsideredAsZero);
+      return FloatGA::GetBoxWallDistance(
+        detail::ConvertPoint<FloatGA, GA>(searchPoint), Core::GetNodeMinPoint(nodeValue), Core::GetNodeSize(nodeValue), isInsideConsideredAsZero);
     }
 
   public:
@@ -9650,7 +10758,14 @@ namespace OrthoTree
       TEntityDistanceFn&& entityDistanceFn = {}) const noexcept
     {
       assert(neighborCount > 0 && "At least one neighbor must be requested!");
-      if (neighborCount == 0)
+      if (neighborCount == 0 || Core::GetNodeCount() == 0)
+        return {};
+      if constexpr (std::is_floating_point_v<TScalar>)
+      {
+        if (detail::isnan(maxDistanceWithin))
+          return {};
+      }
+      if (maxDistanceWithin < TScalar(0))
         return {};
 
       auto neighborEntities = EntityDistances{};
@@ -9659,11 +10774,11 @@ namespace OrthoTree
 
       // farthestEntityDistance already contains the numerical tolerance
       auto farthestEntityDistance = maxDistanceWithin == std::numeric_limits<TScalar>::max()
-                                    ? static_cast<TFloatScalar>(std::numeric_limits<TScalar>::max())
+                                    ? std::numeric_limits<TFloatScalar>::max()
                                     : GetValueWithToleranceUpper(static_cast<TFloatScalar>(maxDistanceWithin), tolerance);
       TraverseNodesByPriority(
         [&, this](auto const nodeValue, TFloatScalar nodeDistance) -> TraverseControl {
-          if (nodeDistance >= farthestEntityDistance)
+          if (!(nodeDistance <= farthestEntityDistance))
             return TraverseControl::Terminate;
 
           AddEntityDistance(
@@ -9673,7 +10788,7 @@ namespace OrthoTree
         },
         [&, this](auto const nodeValue) -> std::optional<TFloatScalar> {
           auto wallDistance = GetNodeWallDistance(searchPoint, nodeValue, true);
-          if (wallDistance >= farthestEntityDistance)
+          if (!(wallDistance <= farthestEntityDistance))
             return std::nullopt;
 
           return wallDistance;
@@ -9770,7 +10885,7 @@ namespace OrthoTree
 
     struct FlatCollisionNode
     {
-      typename IGM::Box box = IGM::BoxInvertedInit();
+      NodeBox box = FloatGA::MakeBoxInverted();
       CollisionFlatIndex dataBegin = 0;          // childBegin if internal, entityBegin if leaf
       CollisionFlatIndex subtreeEntityCount = 0; // entityCount if leaf, total subtree entities if internal
       uint32_t origChildCount = 0;               // 0 if leaf
@@ -9781,13 +10896,13 @@ namespace OrthoTree
       constexpr uint32_t TotalChildCount() const noexcept { return origChildCount + (hasOwnChild ? 1u : 0u); }
       constexpr CollisionFlatIndex GetChildIndex(uint32_t childNo) const noexcept { return dataBegin + childNo; }
       constexpr CollisionFlatIndex GetOwnChildIndex() const noexcept { return dataBegin + origChildCount; }
-      constexpr SequenceView<CollisionFlatIndex> GetChildIndices() const noexcept
+      constexpr detail::SequenceView<CollisionFlatIndex> GetChildIndices() const noexcept
       {
-        return SequenceView<CollisionFlatIndex>(dataBegin, dataBegin + TotalChildCount());
+        return detail::SequenceView<CollisionFlatIndex>(dataBegin, dataBegin + TotalChildCount());
       }
-      constexpr SequenceView<CollisionFlatIndex> GetOrigChildIndices() const noexcept
+      constexpr detail::SequenceView<CollisionFlatIndex> GetOrigChildIndices() const noexcept
       {
-        return SequenceView<CollisionFlatIndex>(dataBegin, dataBegin + origChildCount);
+        return detail::SequenceView<CollisionFlatIndex>(dataBegin, dataBegin + origChildCount);
       }
       constexpr CollisionFlatIndex EntityBegin() const noexcept { return dataBegin; }
       constexpr CollisionFlatIndex EntityCount() const noexcept { return IsLeaf() ? subtreeEntityCount : CollisionFlatIndex(0); }
@@ -9814,7 +10929,7 @@ namespace OrthoTree
     {
       CollisionFlatIndex flatIdx;
       NodeValue origNode;
-      typename IGM::Box origBox;
+      NodeBox origBox;
     };
 
     struct LazyCollisionCache
@@ -9844,11 +10959,11 @@ namespace OrthoTree
         auto const entityBegin = static_cast<CollisionFlatIndex>(flat.entities.size());
         auto const entityCount = static_cast<CollisionFlatIndex>(nodeEntities.size());
 
-        auto leafBox = IGM::BoxInvertedInit();
+        auto leafBox = FloatGA::MakeBoxInverted();
         for (auto const eid : nodeEntities)
         {
           auto const ce = MakeCachedCollisionEntity(entities, eid);
-          IGM::UniteInBoxAD(leafBox, GetCachedCollisionGeometry(ce, entities));
+          detail::UniteInBox<FloatGA, GA>(leafBox, GetCachedCollisionGeometry(ce, entities));
           flat.entities.push_back(ce);
         }
 
@@ -9922,15 +11037,14 @@ namespace OrthoTree
         return EA::GetGeometry(entities, e.id);
     }
 
-    static constexpr typename IGM::Box GetCollisionNodeBoxSafe(OrthoTreeQueryBase const& tree, NodeValue nodeValue) noexcept
+    static constexpr NodeBox GetCollisionNodeBoxSafe(OrthoTreeQueryBase const& tree, NodeValue nodeValue) noexcept
     {
-      return IGM::InflateBoxForRounding(tree.Core::GetNodeBox(nodeValue));
+      return FloatGA::InflateBoxForRounding(tree.Core::GetNodeBox(nodeValue));
     }
 
-    static constexpr typename IGM::Box GetCollisionRootBoxSafe(
-      OrthoTreeQueryBase const& tree, NodeValue rootNodeValue, [[maybe_unused]] EntityContainerView entities) noexcept
+    static constexpr NodeBox GetCollisionRootBoxSafe(OrthoTreeQueryBase const& tree, NodeValue rootNodeValue, [[maybe_unused]] EntityContainerView entities) noexcept
     {
-      typename IGM::Box rootBox;
+      NodeBox rootBox;
       if constexpr (requires {
                       CONFIG::NODE_GEOMETRY_STORAGE;
                       CONFIG::ALLOW_OUT_OF_SPACE_INSERTION;
@@ -9938,28 +11052,28 @@ namespace OrthoTree
       {
         if constexpr (CONFIG::NODE_GEOMETRY_STORAGE == NodeGeometryStorage::None && CONFIG::ALLOW_OUT_OF_SPACE_INSERTION)
         {
-          rootBox = IGM::GetBoxAD(tree.GetBox());
-          IGM::UniteInBoxAD(rootBox, tree.Core::GetNodeBox(rootNodeValue));
+          rootBox = detail::ConvertBox<FloatGA, GA>(tree.GetBox());
+          FloatGA::UniteBoxes(rootBox, tree.Core::GetNodeBox(rootNodeValue));
         }
         else
         {
           rootBox = tree.Core::GetNodeBox(rootNodeValue);
         }
 
-        rootBox = IGM::InflateBoxForRounding(rootBox);
+        rootBox = FloatGA::InflateBoxForRounding(rootBox);
 
         if constexpr (CONFIG::NODE_GEOMETRY_STORAGE != NodeGeometryStorage::MBR && CONFIG::ALLOW_OUT_OF_SPACE_INSERTION)
         {
           if (!tree.Core::IsNodeEntitiesEmpty(rootNodeValue))
           {
             for (auto const eid : tree.Core::GetNodeEntities(rootNodeValue))
-              IGM::UniteInBoxAD(rootBox, EA::GetGeometry(entities, eid));
+              detail::UniteInBox<FloatGA, GA>(rootBox, EA::GetGeometry(entities, eid));
           }
         }
       }
       else
       {
-        rootBox = IGM::InflateBoxForRounding(tree.Core::GetNodeBox(rootNodeValue));
+        rootBox = FloatGA::InflateBoxForRounding(tree.Core::GetNodeBox(rootNodeValue));
       }
 
       return rootBox;
@@ -9967,9 +11081,89 @@ namespace OrthoTree
 
     static constexpr bool ShouldSplitCollisionA(FlatCollisionNode const& nodeA, FlatCollisionNode const& nodeB) noexcept
     {
-      auto const extA = IGM::GetBoxExtentSum(nodeA.box);
-      auto const extB = IGM::GetBoxExtentSum(nodeB.box);
+      auto const extA = FloatGA::GetBoxExtentSum(nodeA.box);
+      auto const extB = FloatGA::GetBoxExtentSum(nodeB.box);
       return extA > extB || (extA == extB && nodeA.subtreeEntityCount >= nodeB.subtreeEntityCount);
+    }
+
+    static constexpr bool AreNodeBoxesOverlappingForCollision(NodeBox const& a, NodeBox const& b, TFloatScalar tolerance) noexcept
+    {
+      if constexpr (EA::GEOMETRY_TYPE == GeometryType::Point)
+        return FloatGA::AreBoxesWithinDistance(a, b, tolerance);
+      else if constexpr (EA::GEOMETRY_TYPE == GeometryType::Box)
+        return FloatGA::AreBoxesOverlappingWithTolerance(a, b, tolerance);
+      else
+        static_assert(sizeof(EA) == 0, "Unsupported geometry type!");
+    }
+
+    static constexpr bool DoesEntityOverlapBoxForCollision(EntityGeometry const& geom, NodeBox const& box, TFloatScalar tolerance) noexcept
+    {
+      if constexpr (EA::GEOMETRY_TYPE == GeometryType::Point)
+        return FloatGA::IsPointWithinBoxDistance(detail::ConvertPoint<FloatGA, GA>(geom), box, tolerance);
+      else if constexpr (EA::GEOMETRY_TYPE == GeometryType::Box)
+        return FloatGA::AreBoxesOverlappingWithTolerance(detail::ConvertBox<FloatGA, GA>(geom), box, tolerance);
+      else
+        static_assert(sizeof(EA) == 0, "Unsupported geometry type!");
+    }
+
+    static constexpr bool AreEntitiesColliding(EntityGeometry const& a, EntityGeometry const& b, TFloatScalar tolerance) noexcept
+    {
+      if constexpr (EA::GEOMETRY_TYPE == GeometryType::Point)
+      {
+        if (detail::isnan(tolerance))
+          return false;
+        return GA::ArePointsEqual(a, b, tolerance > TFloatScalar(0) ? tolerance : TFloatScalar(0));
+      }
+      else if constexpr (EA::GEOMETRY_TYPE == GeometryType::Box)
+      {
+        return GA::AreBoxesOverlappedStrict(a, b, tolerance);
+      }
+      else
+      {
+        static_assert(sizeof(EA) == 0, "Unsupported geometry type!");
+      }
+    }
+
+    static constexpr TFloatScalar GetEntityCenterC(EntityGeometry const& entityGeometry, dim_t dimensionID) noexcept
+    {
+      if constexpr (EA::GEOMETRY_TYPE == GeometryType::Point)
+        return static_cast<TFloatScalar>(GA::GetPointC(entityGeometry, dimensionID));
+      else if constexpr (EA::GEOMETRY_TYPE == GeometryType::Box)
+      {
+        if constexpr (requires { GA::GetBoxCenterC(entityGeometry, dimensionID); })
+          return GA::GetBoxCenterC(entityGeometry, dimensionID);
+        else
+          return static_cast<TFloatScalar>(GA::GetBoxMinC(entityGeometry, dimensionID)) * TFloatScalar(0.5) +
+                 static_cast<TFloatScalar>(GA::GetBoxMaxC(entityGeometry, dimensionID)) * TFloatScalar(0.5);
+      }
+      else
+        static_assert(sizeof(EA) == 0, "Unsupported geometry type!");
+    }
+
+    static constexpr TFloatScalar GetBoxSplitCostMetric(NodeBox const& box, [[maybe_unused]] bool useLinearMetric = false) noexcept
+    {
+      if constexpr (GA::DIMENSION_NO == 1)
+      {
+        return static_cast<TFloatScalar>(FloatGA::GetBoxMaxC(box, 0) - FloatGA::GetBoxMinC(box, 0));
+      }
+      else if constexpr (GA::DIMENSION_NO == 2)
+      {
+        return static_cast<TFloatScalar>(
+          (FloatGA::GetBoxMaxC(box, 0) - FloatGA::GetBoxMinC(box, 0)) + (FloatGA::GetBoxMaxC(box, 1) - FloatGA::GetBoxMinC(box, 1)));
+      }
+      else if constexpr (GA::DIMENSION_NO == 3)
+      {
+        auto const dx = static_cast<TFloatScalar>(FloatGA::GetBoxMaxC(box, 0) - FloatGA::GetBoxMinC(box, 0));
+        auto const dy = static_cast<TFloatScalar>(FloatGA::GetBoxMaxC(box, 1) - FloatGA::GetBoxMinC(box, 1));
+        auto const dz = static_cast<TFloatScalar>(FloatGA::GetBoxMaxC(box, 2) - FloatGA::GetBoxMinC(box, 2));
+        if (useLinearMetric)
+          return dx + dy + dz;
+        return dx * dy + dy * dz + dz * dx;
+      }
+      else
+      {
+        return FloatGA::GetBoxExtentSum(box);
+      }
     }
 
     template<bool CANONICALIZE, bool SWAP_OUTPUT, typename TCollisionDetector>
@@ -9996,7 +11190,7 @@ namespace OrthoTree
     // In-place binary binned-SAH bucketizer (modeled on StaticBVHLinearCore::BuildBVH)
     static void SubdivideCollisionLeaf(FlatCollisionTree& flatTree, CollisionFlatIndex rootLeafIdx, EntityContainerView entities) noexcept
     {
-      using IGMGeometry = typename IGM::Geometry;
+      using FloatScalar = TFloatScalar;
       struct BuildTask
       {
         CollisionFlatIndex nodeIdx;
@@ -10018,9 +11212,9 @@ namespace OrthoTree
         auto slice = std::span<CachedCollisionEntity>(flatTree.entities.data() + begin, static_cast<std::size_t>(count));
 
         auto finalizeLeaf = [&]() noexcept {
-          auto box = IGM::BoxInvertedInit();
+          auto box = FloatGA::MakeBoxInverted();
           for (auto const& e : slice)
-            IGM::UniteInBoxAD(box, GetCachedCollisionGeometry(e, entities));
+            detail::UniteInBox<FloatGA, GA>(box, GetCachedCollisionGeometry(e, entities));
           flatTree.nodes[nodeIdx].box = box;
           flatTree.nodes[nodeIdx].subtreeEntityCount = count;
         };
@@ -10031,15 +11225,15 @@ namespace OrthoTree
           continue;
         }
 
-        typename IGM::Vector cMin, cMax;
-        cMin.fill(std::numeric_limits<IGMGeometry>::max());
-        cMax.fill(std::numeric_limits<IGMGeometry>::lowest());
+        std::array<FloatScalar, GA::DIMENSION_NO> cMin, cMax;
+        cMin.fill(std::numeric_limits<FloatScalar>::max());
+        cMax.fill(std::numeric_limits<FloatScalar>::lowest());
         for (auto const& e : slice)
         {
           auto const& geom = GetCachedCollisionGeometry(e, entities);
           for (dim_t d = 0; d < GA::DIMENSION_NO; ++d)
           {
-            auto const c = IGM::GetEntityCenterCAD(geom, d);
+            auto const c = GetEntityCenterC(geom, d);
             if (c < cMin[d])
               cMin[d] = c;
             if (c > cMax[d])
@@ -10054,76 +11248,76 @@ namespace OrthoTree
           for (dim_t d = 0; d < 3; ++d)
           {
             auto const s = cMax[d] - cMin[d];
-            if (detail::isfinite(s) && s > IGMGeometry(0))
+            if (detail::isfinite(s) && s > FloatScalar(0))
               ++nonDegenerateAxes;
           }
           useLinearMetric = (nonDegenerateAxes < 2);
         }
 
         dim_t bestAxis = 0;
-        IGMGeometry bestSplitPos = {};
-        IGMGeometry bestCost = std::numeric_limits<IGMGeometry>::max();
+        FloatScalar bestSplitPos = {};
+        FloatScalar bestCost = std::numeric_limits<FloatScalar>::max();
         bool foundSplit = false;
 
         auto const evaluateAxis = [&](dim_t axis) noexcept {
           auto const axisSpan = cMax[axis] - cMin[axis];
-          auto const scaleRef = std::max<IGMGeometry>(IGMGeometry(1), std::abs(cMin[axis]) + std::abs(cMax[axis]));
-          if (!detail::isfinite(axisSpan) || !(axisSpan > std::numeric_limits<IGMGeometry>::epsilon() * scaleRef))
+          auto const scaleRef = std::max<FloatScalar>(FloatScalar(1), std::abs(cMin[axis]) + std::abs(cMax[axis]));
+          if (!detail::isfinite(axisSpan) || !(axisSpan > std::numeric_limits<FloatScalar>::epsilon() * scaleRef))
             return;
 
           struct Bin
           {
             std::size_t count = 0;
-            typename IGM::Box bounds = IGM::BoxInvertedInit();
+            NodeBox bounds = FloatGA::MakeBoxInverted();
           };
           std::array<Bin, COLLISION_SAH_BIN_COUNT> bins{};
 
-          auto const invSpan = IGMGeometry(COLLISION_SAH_BIN_COUNT) / axisSpan;
+          auto const invSpan = FloatScalar(COLLISION_SAH_BIN_COUNT) / axisSpan;
           for (auto const& e : slice)
           {
             auto const& geom = GetCachedCollisionGeometry(e, entities);
-            auto const c = IGM::GetEntityCenterCAD(geom, axis);
+            auto const c = GetEntityCenterC(geom, axis);
             int binIdx = 0;
             if (detail::isfinite(c))
               binIdx = std::clamp(static_cast<int>((c - cMin[axis]) * invSpan), 0, COLLISION_SAH_BIN_COUNT - 1);
             ++bins[binIdx].count;
-            IGM::UniteInBoxAD(bins[binIdx].bounds, geom);
+            detail::UniteInBox<FloatGA, GA>(bins[binIdx].bounds, geom);
           }
 
-          std::array<IGMGeometry, COLLISION_SAH_BIN_COUNT - 1> leftMetric{};
+          std::array<FloatScalar, COLLISION_SAH_BIN_COUNT - 1> leftMetric{};
           std::array<std::size_t, COLLISION_SAH_BIN_COUNT - 1> leftCount{};
           {
-            auto prefixBox = IGM::BoxInvertedInit();
+            auto prefixBox = FloatGA::MakeBoxInverted();
             std::size_t sum = 0;
             for (int i = 0; i < COLLISION_SAH_BIN_COUNT - 1; ++i)
             {
               sum += bins[i].count;
               leftCount[i] = sum;
               if (bins[i].count > 0)
-                IGM::UniteInBoxAD(prefixBox, bins[i].bounds);
-              leftMetric[i] = sum > 0 ? IGM::GetBoxSplitCostMetric(prefixBox, useLinearMetric) : IGMGeometry(0);
+                FloatGA::UniteBoxes(prefixBox, bins[i].bounds);
+              leftMetric[i] = sum > 0 ? GetBoxSplitCostMetric(prefixBox, useLinearMetric) : FloatScalar(0);
             }
           }
           {
-            auto suffixBox = IGM::BoxInvertedInit();
+            auto suffixBox = FloatGA::MakeBoxInverted();
             std::size_t sum = 0;
-            auto const binWidth = axisSpan / IGMGeometry(COLLISION_SAH_BIN_COUNT);
+            auto const binWidth = axisSpan / FloatScalar(COLLISION_SAH_BIN_COUNT);
             for (int i = COLLISION_SAH_BIN_COUNT - 1; i > 0; --i)
             {
               sum += bins[i].count;
               if (bins[i].count > 0)
-                IGM::UniteInBoxAD(suffixBox, bins[i].bounds);
+                FloatGA::UniteBoxes(suffixBox, bins[i].bounds);
 
               auto const lCount = leftCount[i - 1];
               if (lCount == 0 || sum == 0)
                 continue;
 
-              auto const cost = IGMGeometry(lCount) * leftMetric[i - 1] + IGMGeometry(sum) * IGM::GetBoxSplitCostMetric(suffixBox, useLinearMetric);
+              auto const cost = FloatScalar(lCount) * leftMetric[i - 1] + FloatScalar(sum) * GetBoxSplitCostMetric(suffixBox, useLinearMetric);
               if (cost < bestCost)
               {
                 bestCost = cost;
                 bestAxis = axis;
-                bestSplitPos = cMin[axis] + binWidth * IGMGeometry(i);
+                bestSplitPos = cMin[axis] + binWidth * FloatScalar(i);
                 foundSplit = true;
               }
             }
@@ -10138,12 +11332,12 @@ namespace OrthoTree
         else
         {
           dim_t bestCandidateAxis = 0;
-          IGMGeometry bestRelSpan = IGMGeometry(-1);
+          FloatScalar bestRelSpan = FloatScalar(-1);
           for (dim_t d = 0; d < GA::DIMENSION_NO; ++d)
           {
             auto const s = cMax[d] - cMin[d];
-            auto const scaleRef = std::max<IGMGeometry>(IGMGeometry(1), std::abs(cMin[d]) + std::abs(cMax[d]));
-            if (detail::isfinite(s) && detail::isfinite(scaleRef) && s > std::numeric_limits<IGMGeometry>::epsilon() * scaleRef)
+            auto const scaleRef = std::max<FloatScalar>(FloatScalar(1), std::abs(cMin[d]) + std::abs(cMax[d]));
+            if (detail::isfinite(s) && detail::isfinite(scaleRef) && s > std::numeric_limits<FloatScalar>::epsilon() * scaleRef)
             {
               auto const relSpan = s / scaleRef;
               if (relSpan > bestRelSpan)
@@ -10171,7 +11365,7 @@ namespace OrthoTree
         }
 
         auto const partIt = std::partition(slice.begin(), slice.end(), [&](CachedCollisionEntity const& e) noexcept {
-          return IGM::GetEntityCenterCAD(GetCachedCollisionGeometry(e, entities), bestAxis) < bestSplitPos;
+          return GetEntityCenterC(GetCachedCollisionGeometry(e, entities), bestAxis) < bestSplitPos;
         });
         auto const leftCount = static_cast<CollisionFlatIndex>(partIt - slice.begin());
         if (leftCount == 0 || leftCount == count)
@@ -10208,14 +11402,14 @@ namespace OrthoTree
         if (node.IsLeaf())
           return;
 
-        auto mergedBox = IGM::BoxInvertedInit();
+        auto mergedBox = FloatGA::MakeBoxInverted();
         CollisionFlatIndex totalEntities = 0;
         for (auto const cIdx : node.GetChildIndices())
         {
           auto const& child = flatTree.nodes[cIdx];
           if (child.subtreeEntityCount > 0)
           {
-            IGM::UniteInBoxAD(mergedBox, child.box);
+            FloatGA::UniteBoxes(mergedBox, child.box);
             totalEntities += child.subtreeEntityCount;
           }
         }
@@ -10329,12 +11523,12 @@ namespace OrthoTree
 
         auto const packLeaf = [&](LeafPackTask const& task) noexcept {
           auto const& srcEntities = tree.Core::GetNodeEntities(task.sourceNode);
-          auto leafBox = IGM::BoxInvertedInit();
+          auto leafBox = FloatGA::MakeBoxInverted();
           auto writePos = static_cast<std::size_t>(task.entityBegin);
           for (auto const eid : srcEntities)
           {
             auto const ce = MakeCachedCollisionEntity(entities, eid);
-            IGM::UniteInBoxAD(leafBox, GetCachedCollisionGeometry(ce, entities));
+            detail::UniteInBox<FloatGA, GA>(leafBox, GetCachedCollisionGeometry(ce, entities));
             flatTree.entities[writePos++] = ce;
           }
           flatTree.nodes[task.flatNodeIdx].box = leafBox;
@@ -10344,8 +11538,8 @@ namespace OrthoTree
         {
           if (totalEntityCount >= COLLISION_PARALLEL_PACK_MIN_ENTITIES && leafPacks.size() >= 8)
           {
-            EXEC_POL_DEF(eppack);
-            std::for_each(EXEC_POL_ADD(eppack) leafPacks.begin(), leafPacks.end(), packLeaf);
+            ORTHOTREE_EXEC_POL_DEF(eppack);
+            std::for_each(ORTHOTREE_EXEC_POL_ADD(eppack) leafPacks.begin(), leafPacks.end(), packLeaf);
           }
           else
           {
@@ -10365,11 +11559,11 @@ namespace OrthoTree
         for (auto const& task : leafPacks)
         {
           auto const& srcEntities = tree.Core::GetNodeEntities(task.sourceNode);
-          auto leafBox = IGM::BoxInvertedInit();
+          auto leafBox = FloatGA::MakeBoxInverted();
           for (auto const eid : srcEntities)
           {
             auto const ce = MakeCachedCollisionEntity(entities, eid);
-            IGM::UniteInBoxAD(leafBox, GetCachedCollisionGeometry(ce, entities));
+            detail::UniteInBox<FloatGA, GA>(leafBox, GetCachedCollisionGeometry(ce, entities));
             flatTree.entities.push_back(ce);
           }
           flatTree.nodes[task.flatNodeIdx].box = leafBox;
@@ -10389,14 +11583,14 @@ namespace OrthoTree
         if (node.IsLeaf())
           continue;
 
-        auto mergedBox = IGM::BoxInvertedInit();
+        auto mergedBox = FloatGA::MakeBoxInverted();
         CollisionFlatIndex subCount = 0;
         for (auto const cIdx : node.GetChildIndices())
         {
           auto const& child = flatTree.nodes[cIdx];
           if (child.subtreeEntityCount > 0)
           {
-            IGM::UniteInBoxAD(mergedBox, child.box);
+            FloatGA::UniteBoxes(mergedBox, child.box);
             subCount += child.subtreeEntityCount;
           }
         }
@@ -10425,7 +11619,7 @@ namespace OrthoTree
         auto const idA = slice[i].id;
         for (std::size_t j = i + 1; j < n; ++j)
         {
-          if (IGM::AreEntitiesCollidingAD(gA, GetCachedCollisionGeometry(slice[j], entities), tolerance))
+          if (AreEntitiesColliding(gA, GetCachedCollisionGeometry(slice[j], entities), tolerance))
             EmitCollisionPair<true, false>(idA, slice[j].id, detector, out);
         }
       }
@@ -10461,10 +11655,10 @@ namespace OrthoTree
     template<bool CANONICALIZE, bool SWAP_OUTPUT, typename TItemA, typename TItemB, typename TCollisionDetector>
     static void TestCollisionLeafCross(
       std::span<TItemA const> sliceA,
-      typename IGM::Box const& boxA,
+      NodeBox const& boxA,
       EntityContainerView entitiesA,
       std::span<TItemB const> sliceB,
-      typename IGM::Box const& boxB,
+      NodeBox const& boxB,
       EntityContainerView entitiesB,
       TFloatScalar tolerance,
       TCollisionDetector const& detector,
@@ -10486,13 +11680,13 @@ namespace OrthoTree
         for (auto const& a : sliceA)
         {
           auto const& gA = GetCollisionItemGeometry(a, entitiesA);
-          if (nB > COLLISION_LEAF_BOX_CULL_MIN_ENTITIES && !IGM::DoesEntityOverlapBoxForCollisionAD(gA, boxB, tolerance))
+          if (nB > COLLISION_LEAF_BOX_CULL_MIN_ENTITIES && !DoesEntityOverlapBoxForCollision(gA, boxB, tolerance))
             continue;
 
           auto const idA = GetCollisionItemID(a);
           for (auto const& b : sliceB)
           {
-            if (IGM::AreEntitiesCollidingAD(gA, GetCollisionItemGeometry(b, entitiesB), tolerance))
+            if (AreEntitiesColliding(gA, GetCollisionItemGeometry(b, entitiesB), tolerance))
               EmitCollisionPair<CANONICALIZE, SWAP_OUTPUT>(idA, GetCollisionItemID(b), detector, out);
           }
         }
@@ -10501,15 +11695,15 @@ namespace OrthoTree
 
       std::array<std::optional<CachedCollisionEntity>, COLLISION_BUCKET_THRESHOLD> filtA;
       std::size_t countA = 0;
-      auto tightA = IGM::BoxInvertedInit();
+      auto tightA = FloatGA::MakeBoxInverted();
 
       for (auto const& a : sliceA)
       {
         auto const& gA = GetCollisionItemGeometry(a, entitiesA);
-        if (IGM::DoesEntityOverlapBoxForCollisionAD(gA, boxB, tolerance))
+        if (DoesEntityOverlapBoxForCollision(gA, boxB, tolerance))
         {
           filtA[countA++].emplace(ToCachedCollisionEntity(a, entitiesA));
-          IGM::UniteInBoxAD(tightA, gA);
+          detail::UniteInBox<FloatGA, GA>(tightA, gA);
         }
       }
 
@@ -10522,7 +11716,7 @@ namespace OrthoTree
         auto const idA = filtA[0]->id;
         for (auto const& b : sliceB)
         {
-          if (IGM::AreEntitiesCollidingAD(gA, GetCollisionItemGeometry(b, entitiesB), tolerance))
+          if (AreEntitiesColliding(gA, GetCollisionItemGeometry(b, entitiesB), tolerance))
             EmitCollisionPair<CANONICALIZE, SWAP_OUTPUT>(idA, GetCollisionItemID(b), detector, out);
         }
         return;
@@ -10531,13 +11725,13 @@ namespace OrthoTree
       for (auto const& b : sliceB)
       {
         auto const& gB = GetCollisionItemGeometry(b, entitiesB);
-        if (!IGM::DoesEntityOverlapBoxForCollisionAD(gB, tightA, tolerance))
+        if (!DoesEntityOverlapBoxForCollision(gB, tightA, tolerance))
           continue;
 
         auto const idB = GetCollisionItemID(b);
         for (std::size_t i = 0; i < countA; ++i)
         {
-          if (IGM::AreEntitiesCollidingAD(GetCachedCollisionGeometry(*filtA[i], entitiesA), gB, tolerance))
+          if (AreEntitiesColliding(GetCachedCollisionGeometry(*filtA[i], entitiesA), gB, tolerance))
             EmitCollisionPair<CANONICALIZE, SWAP_OUTPUT>(filtA[i]->id, idB, detector, out);
         }
       }
@@ -10558,9 +11752,7 @@ namespace OrthoTree
     {
       auto const& startA = treeA.nodes[rootA];
       auto const& startB = treeB.nodes[rootB];
-      if (
-        startA.subtreeEntityCount == 0 || startB.subtreeEntityCount == 0 ||
-        !IGM::template AreNodeBoxesOverlappingForCollision<EA::GEOMETRY_TYPE>(startA.box, startB.box, tolerance))
+      if (startA.subtreeEntityCount == 0 || startB.subtreeEntityCount == 0 || !AreNodeBoxesOverlappingForCollision(startA.box, startB.box, tolerance))
         return;
 
       auto const stackBase = pairStack.size();
@@ -10586,7 +11778,7 @@ namespace OrthoTree
           for (auto const cIdx : nodeA.GetChildIndices())
           {
             auto const& childA = treeA.nodes[cIdx];
-            if (childA.subtreeEntityCount > 0 && IGM::template AreNodeBoxesOverlappingForCollision<EA::GEOMETRY_TYPE>(childA.box, nodeB.box, tolerance))
+            if (childA.subtreeEntityCount > 0 && AreNodeBoxesOverlappingForCollision(childA.box, nodeB.box, tolerance))
               pairStack.push_back({ cIdx, idxB });
           }
         }
@@ -10595,7 +11787,7 @@ namespace OrthoTree
           for (auto const cIdx : nodeB.GetChildIndices())
           {
             auto const& childB = treeB.nodes[cIdx];
-            if (childB.subtreeEntityCount > 0 && IGM::template AreNodeBoxesOverlappingForCollision<EA::GEOMETRY_TYPE>(nodeA.box, childB.box, tolerance))
+            if (childB.subtreeEntityCount > 0 && AreNodeBoxesOverlappingForCollision(nodeA.box, childB.box, tolerance))
               pairStack.push_back({ idxA, cIdx });
           }
         }
@@ -10640,7 +11832,7 @@ namespace OrthoTree
             for (auto const cIdx : node.GetOrigChildIndices())
             {
               auto const& cNode = tree.nodes[cIdx];
-              if (cNode.subtreeEntityCount > 0 && IGM::template AreNodeBoxesOverlappingForCollision<EA::GEOMETRY_TYPE>(ownNode.box, cNode.box, tolerance))
+              if (cNode.subtreeEntityCount > 0 && AreNodeBoxesOverlappingForCollision(ownNode.box, cNode.box, tolerance))
                 CollidePairFlat<true, false>(tree, entities, tree, entities, ownIdx, cIdx, tolerance, detector, pairStack, out);
             }
           }
@@ -10659,7 +11851,7 @@ namespace OrthoTree
             {
               auto const c2 = node.GetChildIndex(j);
               auto const& n2 = tree.nodes[c2];
-              if (n2.subtreeEntityCount > 0 && IGM::template AreNodeBoxesOverlappingForCollision<EA::GEOMETRY_TYPE>(n1.box, n2.box, tolerance))
+              if (n2.subtreeEntityCount > 0 && AreNodeBoxesOverlappingForCollision(n1.box, n2.box, tolerance))
                 CollidePairFlat<true, false>(tree, entities, tree, entities, c1, c2, tolerance, detector, pairStack, out);
             }
           }
@@ -10681,7 +11873,7 @@ namespace OrthoTree
       OrthoTreeQueryBase const& origTree,
       LazyCollisionCache& origCache,
       NodeValue rootOrigNode,
-      typename IGM::Box const& rootOrigBox,
+      NodeBox const& rootOrigBox,
       EntityContainerView origEntities,
       TFloatScalar tolerance,
       TCollisionDetector const& detector,
@@ -10690,7 +11882,7 @@ namespace OrthoTree
       std::vector<std::pair<EntityID, EntityID>>& out) noexcept
     {
       auto const& startFlat = flatCache.flat.nodes[rootFlatIdx];
-      if (startFlat.subtreeEntityCount == 0 || !IGM::template AreNodeBoxesOverlappingForCollision<EA::GEOMETRY_TYPE>(startFlat.box, rootOrigBox, tolerance))
+      if (startFlat.subtreeEntityCount == 0 || !AreNodeBoxesOverlappingForCollision(startFlat.box, rootOrigBox, tolerance))
         return;
 
       auto const stackBase = flatOrigStack.size();
@@ -10738,12 +11930,12 @@ namespace OrthoTree
             }
           }
         }
-        else if (!fLeaf && (oLeaf || IGM::GetBoxExtentSum(fNode.box) >= IGM::GetBoxExtentSum(oBox)))
+        else if (!fLeaf && (oLeaf || FloatGA::GetBoxExtentSum(fNode.box) >= FloatGA::GetBoxExtentSum(oBox)))
         {
           for (auto const cIdx : fNode.GetChildIndices())
           {
             auto const& childF = flatCache.flat.nodes[cIdx];
-            if (childF.subtreeEntityCount > 0 && IGM::template AreNodeBoxesOverlappingForCollision<EA::GEOMETRY_TYPE>(childF.box, oBox, tolerance))
+            if (childF.subtreeEntityCount > 0 && AreNodeBoxesOverlappingForCollision(childF.box, oBox, tolerance))
               flatOrigStack.push_back({ cIdx, oNode, oBox });
           }
         }
@@ -10777,7 +11969,7 @@ namespace OrthoTree
           {
             auto const childVal = origTree.Core::GetNodeValue(childID);
             auto const childBox = GetCollisionNodeBoxSafe(origTree, childVal);
-            if (IGM::template AreNodeBoxesOverlappingForCollision<EA::GEOMETRY_TYPE>(fNode.box, childBox, tolerance))
+            if (AreNodeBoxesOverlappingForCollision(fNode.box, childBox, tolerance))
               flatOrigStack.push_back({ fIdx, childVal, childBox });
           }
         }
@@ -10789,12 +11981,12 @@ namespace OrthoTree
       OrthoTreeQueryBase const& leftTree,
       EntityContainerView leftEntities,
       NodeValue rootL,
-      typename IGM::Box const& rootBoxL,
+      NodeBox const& rootBoxL,
       std::size_t leftEntityCount,
       OrthoTreeQueryBase const& rightTree,
       EntityContainerView rightEntities,
       NodeValue rootR,
-      typename IGM::Box const& rootBoxR,
+      NodeBox const& rootBoxR,
       std::size_t rightEntityCount,
       TFloatScalar tolerance,
       TCollisionDetector const& detector) noexcept
@@ -10808,9 +12000,9 @@ namespace OrthoTree
       struct OrigPairFrame
       {
         NodeValue nodeL;
-        typename IGM::Box boxL;
+        NodeBox boxL;
         NodeValue nodeR;
-        typename IGM::Box boxR;
+        NodeBox boxR;
       };
 
       std::vector<OrigPairFrame> stack;
@@ -10862,7 +12054,7 @@ namespace OrthoTree
             }
           }
         }
-        else if (!leafL && (leafR || IGM::GetBoxExtentSum(boxL) >= IGM::GetBoxExtentSum(boxR)))
+        else if (!leafL && (leafR || FloatGA::GetBoxExtentSum(boxL) >= FloatGA::GetBoxExtentSum(boxR)))
         {
           if (!leftTree.Core::IsNodeEntitiesEmpty(nodeL))
           {
@@ -10875,7 +12067,7 @@ namespace OrthoTree
           {
             auto const childVal = leftTree.Core::GetNodeValue(childID);
             auto const childBox = GetCollisionNodeBoxSafe(leftTree, childVal);
-            if (IGM::template AreNodeBoxesOverlappingForCollision<EA::GEOMETRY_TYPE>(childBox, boxR, tolerance))
+            if (AreNodeBoxesOverlappingForCollision(childBox, boxR, tolerance))
               stack.push_back({ childVal, childBox, nodeR, boxR });
           }
         }
@@ -10892,7 +12084,7 @@ namespace OrthoTree
           {
             auto const childVal = rightTree.Core::GetNodeValue(childID);
             auto const childBox = GetCollisionNodeBoxSafe(rightTree, childVal);
-            if (IGM::template AreNodeBoxesOverlappingForCollision<EA::GEOMETRY_TYPE>(boxL, childBox, tolerance))
+            if (AreNodeBoxesOverlappingForCollision(boxL, childBox, tolerance))
               stack.push_back({ nodeL, boxL, childVal, childBox });
           }
         }
@@ -10925,8 +12117,8 @@ namespace OrthoTree
       for (std::size_t i = 0; i < readyTasks.size(); ++i)
         tasks[i].work = readyTasks[i];
 
-      EXEC_POL_PAR_DEF(epcd);
-      std::for_each(EXEC_POL_ADD(epcd) tasks.begin(), tasks.end(), [&](TaskState& task) noexcept { executeWorkItem(task.work, task.hits); });
+      ORTHOTREE_EXEC_POL_PAR_DEF(epcd);
+      std::for_each(ORTHOTREE_EXEC_POL_ADD(epcd) tasks.begin(), tasks.end(), [&](TaskState& task) noexcept { executeWorkItem(task.work, task.hits); });
 
       std::size_t totalHits = 0;
       for (auto const& task : tasks)
@@ -10974,7 +12166,7 @@ namespace OrthoTree
       auto const enqueuePair = [&](CollisionFlatIndex idxA, CollisionFlatIndex idxB) noexcept {
         auto const& nA = treeA.nodes[idxA];
         auto const& nB = treeB.nodes[idxB];
-        if (nA.subtreeEntityCount == 0 || nB.subtreeEntityCount == 0 || !IGM::template AreNodeBoxesOverlappingForCollision<EA::GEOMETRY_TYPE>(nA.box, nB.box, tolerance))
+        if (nA.subtreeEntityCount == 0 || nB.subtreeEntityCount == 0 || !AreNodeBoxesOverlappingForCollision(nA.box, nB.box, tolerance))
           return;
 
         auto const w = static_cast<uint64_t>(nA.subtreeEntityCount) * static_cast<uint64_t>(nB.subtreeEntityCount);
@@ -11206,7 +12398,7 @@ namespace OrthoTree
       auto const rootR = rightTree.Core::GetRootNodeValue();
       auto const rootBoxL = GetCollisionRootBoxSafe(leftTree, rootL, leftEntities);
       auto const rootBoxR = GetCollisionRootBoxSafe(rightTree, rootR, rightEntities);
-      if (!IGM::template AreNodeBoxesOverlappingForCollision<EA::GEOMETRY_TYPE>(rootBoxL, rootBoxR, tolerance))
+      if (!AreNodeBoxesOverlappingForCollision(rootBoxL, rootBoxR, tolerance))
         return {};
 
       if constexpr (std::is_same_v<TExecMode, ExecutionTags::Parallel>)
@@ -11218,9 +12410,9 @@ namespace OrthoTree
           struct ProbeFrame
           {
             NodeValue nodeL;
-            typename IGM::Box boxL;
+            NodeBox boxL;
             NodeValue nodeR;
-            typename IGM::Box boxR;
+            NodeBox boxR;
           };
           std::queue<ProbeFrame> probeQ;
           probeQ.push({ rootL, rootBoxL, rootR, rootBoxR });
@@ -11250,13 +12442,13 @@ namespace OrthoTree
               ++leafHits;
               continue;
             }
-            if (!lLeaf && (rLeaf || IGM::GetBoxExtentSum(cur.boxL) >= IGM::GetBoxExtentSum(cur.boxR)))
+            if (!lLeaf && (rLeaf || FloatGA::GetBoxExtentSum(cur.boxL) >= FloatGA::GetBoxExtentSum(cur.boxR)))
             {
               for (NodeIDCR cid : chL)
               {
                 auto const cv = leftTree.Core::GetNodeValue(cid);
                 auto const cb = GetCollisionNodeBoxSafe(leftTree, cv);
-                if (IGM::template AreNodeBoxesOverlappingForCollision<EA::GEOMETRY_TYPE>(cb, cur.boxR, tolerance))
+                if (AreNodeBoxesOverlappingForCollision(cb, cur.boxR, tolerance))
                   probeQ.push({ cv, cb, cur.nodeR, cur.boxR });
               }
             }
@@ -11266,7 +12458,7 @@ namespace OrthoTree
               {
                 auto const cv = rightTree.Core::GetNodeValue(cid);
                 auto const cb = GetCollisionNodeBoxSafe(rightTree, cv);
-                if (IGM::template AreNodeBoxesOverlappingForCollision<EA::GEOMETRY_TYPE>(cur.boxL, cb, tolerance))
+                if (AreNodeBoxesOverlappingForCollision(cur.boxL, cb, tolerance))
                   probeQ.push({ cur.nodeL, cur.boxL, cv, cb });
               }
             }
@@ -11278,7 +12470,7 @@ namespace OrthoTree
             auto const flatR = BuildFlatCollisionTree(rightTree, rightEntities, tolerance, execMode);
             if (flatL.nodes.empty() || flatR.nodes.empty() || flatL.nodes[0].subtreeEntityCount == 0 || flatR.nodes[0].subtreeEntityCount == 0)
               return {};
-            if (!IGM::template AreNodeBoxesOverlappingForCollision<EA::GEOMETRY_TYPE>(flatL.nodes[0].box, flatR.nodes[0].box, tolerance))
+            if (!AreNodeBoxesOverlappingForCollision(flatL.nodes[0].box, flatR.nodes[0].box, tolerance))
               return {};
 
             auto const targetTasks = std::max<std::size_t>(16, static_cast<std::size_t>(hwThreads) * 8);
@@ -11451,13 +12643,26 @@ namespace OrthoTree
         toleranceIncrement <= std::max<TFloatScalar>(tolerance * 10, TFloatScalar(0.1)) &&
         "toleranceIncrement seems to be large. Probably maxExaminationDistance is used.");
 
-      const auto rayHitTester = IGM::RayHitTester::Make(rayBasePoint, rayHeading, tolerance, toleranceIncrement);
+      if (Core::GetNodeCount() == 0 || maxExaminationDistance < TScalar(0))
+        return {};
+      if constexpr (std::is_floating_point_v<TScalar>)
+      {
+        if (detail::isnan(maxExaminationDistance))
+          return {};
+      }
+
+      const auto rayHitTester = FloatGA::RayHitTester::Make(
+        detail::ConvertPoint<FloatGA, GA>(rayBasePoint), detail::ConvertPoint<FloatGA, GA>(rayHeading), tolerance, toleranceIncrement);
       if (!rayHitTester)
         return {};
 
+      auto const maxExaminationDistanceF = maxExaminationDistance == std::numeric_limits<TScalar>::max()
+                                           ? std::numeric_limits<TFloatScalar>::max()
+                                           : static_cast<TFloatScalar>(maxExaminationDistance);
+
       struct ItemDistance
       {
-        IGM_Geometry distance;
+        TFloatScalar distance;
         auto operator<=>(ItemDistance const& rhs) const = default;
       };
 
@@ -11474,16 +12679,24 @@ namespace OrthoTree
 
       TraverseNodesDepthFirst([&, this](auto const nodeValue) {
         auto const nodeHit = rayHitTester->Hit(Core::GetNodeMinPoint(nodeValue), Core::GetNodeSize(nodeValue));
-        if (!nodeHit)
+        if (!nodeHit || nodeHit->enterDistance > maxExaminationDistanceF)
           return TraverseControl::SkipChildren;
 
         for (auto const entityID : Core::GetNodeEntities(nodeValue))
         {
-          auto const entityDistance = rayHitTester->Hit(EA::GetGeometry(entities, entityID));
+          auto const& entityGeom = EA::GetGeometry(entities, entityID);
+          auto const entityDistance = [&]() noexcept {
+            if constexpr (EA::GEOMETRY_TYPE == GeometryType::Point)
+              return rayHitTester->Hit(detail::ConvertPoint<FloatGA, GA>(entityGeom));
+            else if constexpr (EA::GEOMETRY_TYPE == GeometryType::Box)
+              return rayHitTester->Hit(detail::ConvertBox<FloatGA, GA>(entityGeom));
+            else
+              static_assert(sizeof(EA) == 0, "Unsupported geometry type!");
+          }();
           if (!entityDistance)
             continue;
 
-          if (!((maxExaminationDistance == 0 || entityDistance->enterDistance <= maxExaminationDistance)))
+          if (entityDistance->enterDistance > maxExaminationDistanceF)
             continue;
 
           auto closestEntityDistance = entityDistance->enterDistance;
@@ -11514,7 +12727,7 @@ namespace OrthoTree
       }
       else
       {
-        std::ranges::sort(foundEntities);
+        std::ranges::stable_sort(foundEntities);
 
         auto foundEntityIDs = std::vector<EntityID>(foundEntities.size());
         std::ranges::transform(foundEntities, foundEntityIDs.begin(), [](auto const& entityDistance) { return entityDistance.entityID; });
@@ -11522,15 +12735,24 @@ namespace OrthoTree
       }
     }
 
-    // Get all box which is intersected by the ray in order
+    // Get all entities which are intersected by the ray in order
+    template<bool SHOULD_SORT_ENTITIES_BY_DISTANCE = true, typename TEntityRayHitTester = std::monostate>
     std::vector<EntityID> RayIntersectedAll(
       TRay const& ray,
       EntityContainerView entities,
       TFloatScalar tolerance = GA::BASE_TOLERANCE,
       TFloatScalar toleranceIncrement = {},
-      TScalar maxExaminationDistance = std::numeric_limits<TScalar>::max()) const noexcept
+      TScalar maxExaminationDistance = std::numeric_limits<TScalar>::max(),
+      TEntityRayHitTester&& entityRayHitTester = {}) const noexcept
     {
-      return RayIntersectedAll(GA::GetRayOrigin(ray), GA::GetRayDirection(ray), entities, tolerance, toleranceIncrement, maxExaminationDistance);
+      return RayIntersectedAll<SHOULD_SORT_ENTITIES_BY_DISTANCE>(
+        GA::GetRayOrigin(ray),
+        GA::GetRayDirection(ray),
+        entities,
+        tolerance,
+        toleranceIncrement,
+        maxExaminationDistance,
+        std::forward<TEntityRayHitTester>(entityRayHitTester));
     }
 
     // Get first entities that hit by the ray
@@ -11554,7 +12776,16 @@ namespace OrthoTree
       TScalar maxDistance = std::numeric_limits<TScalar>::max(),
       TEntityRayHitTester&& entityRayHitTester = {}) const noexcept
     {
-      const auto rayHitTester = IGM::RayHitTester::Make(rayBasePoint, rayHeading, tolerance, toleranceIncrement);
+      if (Core::GetNodeCount() == 0 || maxDistance < TScalar(0))
+        return {};
+      if constexpr (std::is_floating_point_v<TScalar>)
+      {
+        if (detail::isnan(maxDistance))
+          return {};
+      }
+
+      const auto rayHitTester = FloatGA::RayHitTester::Make(
+        detail::ConvertPoint<FloatGA, GA>(rayBasePoint), detail::ConvertPoint<FloatGA, GA>(rayHeading), tolerance, toleranceIncrement);
       if (!rayHitTester)
         return {};
 
@@ -11570,7 +12801,8 @@ namespace OrthoTree
 
       // max-heap by enterDistance (largest enterDistance at top)
       auto maxDistanceHeap = std::priority_queue<Candidate, std::vector<Candidate>>{};
-      auto maxExaminationDistance = TFloatScalar(maxDistance);
+      auto maxExaminationDistance =
+        maxDistance == std::numeric_limits<TScalar>::max() ? std::numeric_limits<TFloatScalar>::max() : static_cast<TFloatScalar>(maxDistance);
       TraverseNodesByPriority(
         [&, this, rayHitTester = *rayHitTester](auto const nodeValue, TFloatScalar nodeEnterDistance) {
           if (nodeEnterDistance > maxExaminationDistance)
@@ -11578,7 +12810,15 @@ namespace OrthoTree
 
           for (auto const entityID : Core::GetNodeEntities(nodeValue))
           {
-            auto pickDomain = rayHitTester.Hit(EA::GetGeometry(entities, entityID));
+            auto const& entityGeom = EA::GetGeometry(entities, entityID);
+            auto pickDomain = [&]() noexcept {
+              if constexpr (EA::GEOMETRY_TYPE == GeometryType::Point)
+                return rayHitTester.Hit(detail::ConvertPoint<FloatGA, GA>(entityGeom));
+              else if constexpr (EA::GEOMETRY_TYPE == GeometryType::Box)
+                return rayHitTester.Hit(detail::ConvertBox<FloatGA, GA>(entityGeom));
+              else
+                static_assert(sizeof(EA) == 0, "Unsupported geometry type!");
+            }();
             if (!pickDomain)
               continue;
 
@@ -11608,7 +12848,7 @@ namespace OrthoTree
             if (furthestPossibleHitDistance >= maxExaminationDistance)
               continue;
 
-            maxExaminationDistance = (TScalar(1) + toleranceIncrement) * furthestPossibleHitDistance + appliedTolerance;
+            maxExaminationDistance = (TFloatScalar(1) + toleranceIncrement) * furthestPossibleHitDistance + appliedTolerance;
 
             // drop any candidates whose enterDistance > new maxExaminationDistance
             while (!maxDistanceHeap.empty() && maxDistanceHeap.top().enterDistance > maxExaminationDistance)
@@ -11625,12 +12865,13 @@ namespace OrthoTree
           return result->enterDistance;
         });
 
-      std::vector<EntityID> resulEntityIDs;
-      resulEntityIDs.reserve(maxDistanceHeap.size());
+      // Max-heap pops yield candidates in descending enter-distance order (preserved for API compatibility).
+      std::vector<EntityID> resultEntityIDs;
+      resultEntityIDs.reserve(maxDistanceHeap.size());
       for (; !maxDistanceHeap.empty(); maxDistanceHeap.pop())
-        resulEntityIDs.push_back(maxDistanceHeap.top().entityID);
+        resultEntityIDs.push_back(maxDistanceHeap.top().entityID);
 
-      return resulEntityIDs;
+      return resultEntityIDs;
     }
 
     // Get first entities that hit by the ray
@@ -11667,6 +12908,9 @@ namespace OrthoTree
       if (Core::GetNodeCount() != otherTree.GetNodeCount())
         return false;
 
+      if (Core::GetNodeCount() == 0)
+        return true;
+
       return AreNodesEqual(otherTree, Core::GetRootNodeID(), otherTree.GetRootNodeID(), tolerance);
     }
 
@@ -11695,86 +12939,92 @@ namespace OrthoTree
       }
 
       // 2. Geometry Check: node boxes must be equal (not just overlapping)
+      using OtherFloatGA = typename TOtherCore::FloatGA;
       auto const boxL = Core::GetNodeBox(nodeL);
-      auto const boxR = otherTree.GetNodeBox(nodeR);
-      for (dim_t d = 0; d < GA::DIMENSION_NO; ++d)
-      {
-        if (std::abs(boxL.Min[d] - boxR.Min[d]) > tolerance || std::abs(boxL.Max[d] - boxR.Max[d]) > tolerance)
-          return false;
-      }
+      auto const boxR = otherTree.TOtherCore::GetNodeBox(nodeR);
+      auto const areBoxesEqualWithinTol = [tolerance](auto const& bL, auto const& bR) noexcept {
+        for (dim_t d = 0; d < GA::DIMENSION_NO; ++d)
+        {
+          if (
+            std::abs(FloatGA::GetBoxMinC(bL, d) - static_cast<TFloatScalar>(OtherFloatGA::GetBoxMinC(bR, d))) > tolerance ||
+            std::abs(FloatGA::GetBoxMaxC(bL, d) - static_cast<TFloatScalar>(OtherFloatGA::GetBoxMaxC(bR, d))) > tolerance)
+            return false;
+        }
+        return true;
+      };
+      if (!areBoxesEqualWithinTol(boxL, boxR))
+        return false;
 
-      // 3. Children Check
+      // 3. Children Check: pair children by bounding box + subtree isomorphism (bitshift-free for 1D-63D, safe under MBR/BVH)
       auto const& childrenL = Core::GetNodeChildren(nodeL);
-      auto const& childrenR = otherTree.GetNodeChildren(nodeR);
+      auto const& childrenR = otherTree.TOtherCore::GetNodeChildren(nodeR);
       if (childrenL.size() != childrenR.size())
         return false;
 
-      if (childrenL.size() == 0)
+      auto const childCount = static_cast<std::size_t>(childrenL.size());
+      if (childCount == 0)
         return true;
 
-      // Map octants to children via Geometry
-      auto mapL = std::map<ChildID, NodeID>();
-      auto mapR = std::map<ChildID, typename TOtherCore::NodeID>();
-
-      auto const parentMinL = Core::GetNodeMinPoint(nodeL);
-      auto const parentSizeL = Core::GetNodeSize(nodeL);
-      auto parentCenterL = parentMinL;
-      for (dim_t d = 0; d < GA::DIMENSION_NO; ++d)
-        parentCenterL[d] += parentSizeL[d] * 0.5;
-
-      auto const parentMinR = otherTree.GetNodeMinPoint(nodeR);
-      auto const parentSizeR = otherTree.GetNodeSize(nodeR);
-      auto parentCenterR = parentMinR;
-      for (dim_t d = 0; d < GA::DIMENSION_NO; ++d)
-        parentCenterR[d] += parentSizeR[d] * 0.5;
-
-      for (auto const childNodeID : childrenL)
+      struct ChildInfoL
       {
-        auto const childNode = Core::GetNodeValue(childNodeID);
-        auto const childMin = Core::GetNodeMinPoint(childNode);
-        auto const childSize = Core::GetNodeSize(childNode);
-        auto childCenter = childMin;
-        for (dim_t d = 0; d < GA::DIMENSION_NO; ++d)
-          childCenter[d] += childSize[d] * 0.5;
+        NodeID id;
+        NodeBox box;
+        std::size_t entityCount;
+        std::size_t subChildCount;
+      };
+      struct ChildInfoR
+      {
+        typename TOtherCore::NodeID id;
+        typename OtherFloatGA::Box box;
+        std::size_t entityCount;
+        std::size_t subChildCount;
+      };
 
-        ChildID octant = 0;
-        for (dim_t d = 0; d < GA::DIMENSION_NO; ++d)
-          if (childCenter[d] > parentCenterL[d])
-            octant |= (ChildID(1) << d);
-        mapL[octant] = childNodeID;
+      std::vector<ChildInfoL> infoL;
+      infoL.reserve(childCount);
+      for (auto const cid : childrenL)
+      {
+        auto const cnode = Core::GetNodeValue(cid);
+        infoL.push_back({ cid, Core::GetNodeBox(cnode), Core::GetNodeEntities(cnode).size(), Core::GetNodeChildren(cnode).size() });
       }
 
-      for (auto const childNodeID : childrenR)
+      std::vector<ChildInfoR> infoR;
+      infoR.reserve(childCount);
+      for (auto const cid : childrenR)
       {
-        auto const childNode = otherTree.GetNodeValue(childNodeID);
-        auto const childMin = otherTree.GetNodeMinPoint(childNode);
-        auto const childSize = otherTree.GetNodeSize(childNode);
-        auto childCenter = childMin;
-        for (dim_t d = 0; d < GA::DIMENSION_NO; ++d)
-          childCenter[d] += childSize[d] * 0.5;
-
-        ChildID octant = 0;
-        for (dim_t d = 0; d < GA::DIMENSION_NO; ++d)
-          if (childCenter[d] > parentCenterR[d]) // Use parentCenterR for the right tree
-            octant |= (ChildID(1) << d);
-        mapR[octant] = childNodeID;
+        auto const cnode = otherTree.TOtherCore::GetNodeValue(cid);
+        infoR.push_back(
+          { cid, otherTree.TOtherCore::GetNodeBox(cnode), otherTree.GetNodeEntities(cnode).size(), otherTree.TOtherCore::GetNodeChildren(cnode).size() });
       }
 
-      if (mapL.size() != mapR.size())
+      std::vector<bool> usedR(childCount, false);
+      auto matchChild = [&](auto& self, std::size_t idxL) noexcept -> bool {
+        if (idxL == childCount)
+          return true;
+
+        auto const& cL = infoL[idxL];
+        for (std::size_t idxR = 0; idxR < childCount; ++idxR)
+        {
+          if (usedR[idxR])
+            continue;
+
+          auto const& cR = infoR[idxR];
+          if (cL.entityCount != cR.entityCount || cL.subChildCount != cR.subChildCount)
+            continue;
+          if (!areBoxesEqualWithinTol(cL.box, cR.box))
+            continue;
+          if (!AreNodesEqual(otherTree, cL.id, cR.id, tolerance))
+            continue;
+
+          usedR[idxR] = true;
+          if (self(self, idxL + 1))
+            return true;
+          usedR[idxR] = false;
+        }
         return false;
+      };
 
-      for (auto const& [octant, keyChildL] : mapL)
-      {
-        auto itR = mapR.find(octant);
-        if (itR == mapR.end())
-          return false;
-
-        auto const keyChildR = itR->second;
-        if (!AreNodesEqual(otherTree, keyChildL, keyChildR, tolerance))
-          return false;
-      }
-
-      return true;
+      return matchChild(matchChild, 0);
     }
   };
 
@@ -11784,370 +13034,6 @@ namespace OrthoTree
 //////////////////////////////////////////////////////////////////////////
 // Container type to make easier the OrthoTree usage
 //////////////////////////////////////////////////////////////////////////
-
-
-namespace OrthoTree
-{
-  // Adapters
-
-  // Provides basic accessor and mutator methods for generic geometric types (points, boxes, rays, planes).
-  template<dim_t DIMENSION_NO_, typename TVector, typename TBox, typename TRay, typename TPlane, typename TScalar = double, typename TFloatScalar = double>
-  struct GeneralBaseGeometryAdapter
-  {
-    using Scalar = TScalar;
-    using FloatScalar = TFloatScalar;
-    using Vector = TVector;
-    using Box = TBox;
-    using Ray = TRay;
-    using Plane = TPlane;
-
-    static constexpr dim_t DIMENSION_NO = DIMENSION_NO_;
-    static constexpr FloatScalar BASE_TOLERANCE = std::numeric_limits<FloatScalar>::epsilon() * FloatScalar(100);
-
-    static constexpr Vector MakePoint() noexcept { return {}; };
-    static constexpr Scalar GetPointC(Vector const& point, dim_t dimensionID) noexcept { return point[dimensionID]; }
-    static constexpr void SetPointC(Vector& point, dim_t dimensionID, TScalar value) noexcept { point[dimensionID] = value; }
-
-    static constexpr Box MakeBox() noexcept { return {}; };
-    static constexpr Scalar GetBoxMinC(Box const& box, dim_t dimensionID) noexcept { return box.Min[dimensionID]; }
-    static constexpr Scalar GetBoxMaxC(Box const& box, dim_t dimensionID) noexcept { return box.Max[dimensionID]; }
-    static constexpr void SetBoxMinC(Box& box, dim_t dimensionID, TScalar value) noexcept { box.Min[dimensionID] = value; }
-    static constexpr void SetBoxMaxC(Box& box, dim_t dimensionID, TScalar value) noexcept { box.Max[dimensionID] = value; }
-
-    static constexpr Vector const& GetRayDirection(Ray const& ray) noexcept { return ray.Direction; }
-    static constexpr Vector const& GetRayOrigin(Ray const& ray) noexcept { return ray.Origin; }
-
-    static constexpr Vector const& GetPlaneNormal(Plane const& plane) noexcept { return plane.Normal; }
-    static constexpr Scalar GetPlaneOrigoDistance(Plane const& plane) noexcept { return plane.OrigoDistance; }
-  };
-
-  // Provides general vector/box/ray/plane operations based on a basic adapter interface. If the geometric types are connected to a BLAS, it is
-  // recommended to implement a custom GeneralGeometryAdapterTemplate.
-  template<typename TBaseGeometryAdapter>
-  struct GeneralGeometryAdapter : TBaseGeometryAdapter
-  {
-    using Base = TBaseGeometryAdapter;
-
-    using Scalar = Base::Scalar;
-    using FloatScalar = Base::FloatScalar;
-    using Vector = Base::Vector;
-    using Box = Base::Box;
-    using Ray = Base::Ray;
-    using Plane = Base::Plane;
-
-    static constexpr dim_t DIMENSION_NO = Base::DIMENSION_NO;
-
-    static_assert(BaseGeometryAdapterConcept<Base, DIMENSION_NO, Vector, Box, Ray, Plane, Scalar, FloatScalar>);
-
-    static constexpr Vector Add(Vector const& ptL, Vector const& ptR) noexcept
-    {
-      auto point = Vector{};
-      for (dim_t dimensionID = 0; dimensionID < DIMENSION_NO; ++dimensionID)
-        Base::SetPointC(point, dimensionID, Base::GetPointC(ptL, dimensionID) + Base::GetPointC(ptR, dimensionID));
-
-      return point;
-    }
-
-    static void MoveBox(Box& box, Vector const& moveVector) noexcept
-    {
-      ORTHOTREE_LOOPIVDEP
-      for (dim_t dimensionID = 0; dimensionID < DIMENSION_NO; ++dimensionID)
-      {
-        Base::SetBoxMinC(box, dimensionID, Base::GetBoxMinC(box, dimensionID) + Base::GetPointC(moveVector, dimensionID));
-        Base::SetBoxMaxC(box, dimensionID, Base::GetBoxMaxC(box, dimensionID) + Base::GetPointC(moveVector, dimensionID));
-      }
-    }
-
-    static constexpr Scalar Size2(Vector const& point) noexcept
-    {
-      auto d2 = Scalar{ 0 };
-      for (dim_t dimensionID = 0; dimensionID < DIMENSION_NO; ++dimensionID)
-      {
-        auto const d = Base::GetPointC(point, dimensionID);
-        d2 += d * d;
-      }
-      return d2;
-    }
-
-    // FloatScalar: the length of an integer vector is generally not an integer
-    static constexpr FloatScalar Size(Vector const& point) noexcept { return std::sqrt(static_cast<FloatScalar>(Size2(point))); }
-
-    static constexpr Scalar Dot(Vector const& ptL, Vector const& ptR) noexcept
-    {
-      auto value = Scalar{};
-      for (dim_t dimensionID = 0; dimensionID < DIMENSION_NO; ++dimensionID)
-        value += Base::GetPointC(ptL, dimensionID) * Base::GetPointC(ptR, dimensionID);
-
-      return value;
-    }
-
-    static constexpr Scalar Distance2(Vector const& ptL, Vector const& ptR) noexcept
-    {
-      auto d2 = Scalar{ 0 };
-      for (dim_t dimensionID = 0; dimensionID < DIMENSION_NO; ++dimensionID)
-      {
-        auto const d = Base::GetPointC(ptL, dimensionID) - Base::GetPointC(ptR, dimensionID);
-        d2 += d * d;
-      }
-      return d2;
-    }
-
-    // FloatScalar: the distance of integer points is generally not an integer
-    static constexpr FloatScalar Distance(Vector const& ptL, Vector const& ptR) noexcept
-    {
-      return std::sqrt(static_cast<FloatScalar>(Distance2(ptL, ptR)));
-    }
-
-    struct PointBoxMinMaxDistance
-    {
-      // Minimum possible distance from the query point to any object contained in the box.
-      // If the point lies inside the box, this value is zero.
-      FloatScalar min = {};
-
-      // Maximum possible nearest-distance in the worst case.
-      // Assumes an object inside the box is placed adversarially so as to maximize
-      // its minimum distance to the query point (i.e. the worst-case nearest object).
-      FloatScalar minMax = {};
-    };
-    static constexpr PointBoxMinMaxDistance MinMaxDistance2(Vector const& pt, Box const& box, FloatScalar tolerance) noexcept
-    {
-      // N. Roussopoulos, S. Kelley, F. Vincent - Nearest Neighbor Queries (1995) DOI.10.1145 / 223784.223794
-      // MINMAXDIST
-
-      // Squared distances are accumulated in Scalar, which is exact for integer scalars
-      Scalar min2 = {};
-      Scalar minMax2 = {};
-      Scalar farthestInsideDistance2 = std::numeric_limits<Scalar>::max();
-      Scalar largestMinMax2Difference = {};
-      auto isInside = true;
-      for (dim_t dimensionID = 0; dimensionID < DIMENSION_NO; ++dimensionID)
-      {
-        const auto v = Base::GetPointC(pt, dimensionID);
-        const auto minC = Base::GetBoxMinC(box, dimensionID);
-        const auto maxC = Base::GetBoxMaxC(box, dimensionID);
-
-        const auto minDist = v - minC;
-        const auto maxDist = maxC - v;
-
-        bool isInsideInComponent = (-tolerance <= minDist && -tolerance <= maxDist);
-        isInside &= isInsideInComponent;
-
-        auto minDist2 = minDist * minDist;
-        auto maxDist2 = maxDist * maxDist;
-
-        if (maxDist2 < minDist2)
-          std::swap(minDist2, maxDist2);
-
-        if (isInside)
-          farthestInsideDistance2 = std::min(farthestInsideDistance2, maxDist2);
-
-        if (!isInsideInComponent)
-          min2 += minDist2;
-
-        largestMinMax2Difference = std::max(largestMinMax2Difference, maxDist2 - minDist2);
-        minMax2 += maxDist2;
-      }
-
-      if (isInside)
-        return { FloatScalar{}, static_cast<FloatScalar>(farthestInsideDistance2) };
-
-      return { static_cast<FloatScalar>(min2), static_cast<FloatScalar>(minMax2 - largestMinMax2Difference) };
-    }
-
-    static constexpr PointBoxMinMaxDistance MinMaxDistance(Vector const& pt, Box const& box, FloatScalar tolerance) noexcept
-    {
-      auto dist = MinMaxDistance2(pt, box, tolerance);
-      dist.min = std::sqrt(dist.min);
-      dist.minMax = std::sqrt(dist.minMax);
-      return dist;
-    }
-
-    static constexpr bool ArePointsEqual(Vector const& ptL, Vector const& ptR, FloatScalar tolerance) noexcept
-    {
-      return Distance2(ptL, ptR) <= tolerance * tolerance;
-    }
-
-    static constexpr bool IsNormalizedVector(Vector const& normal) noexcept { return std::abs(Size2(normal) - 1.0) < 0.000001; }
-
-    static constexpr bool DoesBoxContainPoint(Box const& box, Vector const& point, FloatScalar tolerance) noexcept
-    {
-      if (tolerance != 0.0)
-      {
-        assert(tolerance > 0);
-        for (dim_t dimensionID = 0; dimensionID < DIMENSION_NO; ++dimensionID)
-          if (!(Base::GetBoxMinC(box, dimensionID) - tolerance < Base::GetPointC(point, dimensionID) &&
-                Base::GetPointC(point, dimensionID) < Base::GetBoxMaxC(box, dimensionID) + tolerance))
-            return false;
-      }
-      else
-      {
-        for (dim_t dimensionID = 0; dimensionID < DIMENSION_NO; ++dimensionID)
-          if (!(Base::GetBoxMinC(box, dimensionID) <= Base::GetPointC(point, dimensionID) &&
-                Base::GetPointC(point, dimensionID) <= Base::GetBoxMaxC(box, dimensionID)))
-            return false;
-      }
-      return true;
-    }
-
-    static constexpr bool IsAlmostEqual(FloatScalar lhs, FloatScalar rhs, FloatScalar tolerance) noexcept { return std::abs(lhs - rhs) <= tolerance; }
-    static constexpr bool IsLess(FloatScalar lhs, FloatScalar rhs, FloatScalar tolerance) noexcept { return lhs + tolerance < rhs; }
-    static constexpr bool IsAlmostEqualS(Scalar lhs, Scalar rhs, FloatScalar tolerance) noexcept
-    {
-      return IsAlmostEqual(FloatScalar(lhs), FloatScalar(rhs), tolerance);
-    }
-    static constexpr bool IsLessS(Scalar lhs, Scalar rhs, FloatScalar tolerance) noexcept
-    {
-      return IsLess(FloatScalar(lhs), FloatScalar(rhs), tolerance);
-    }
-
-    enum class EBoxRelation
-    {
-      Overlapped = -1,
-      Adjecent = 0,
-      Separated = 1
-    };
-    static constexpr EBoxRelation GetBoxRelation(Box const& e1, Box const& e2, FloatScalar tolerance) noexcept
-    {
-      enum EBoxRelationCandidate : uint8_t
-      {
-        OverlappedC = 0x1,
-        AdjecentC = 0x2,
-        SeparatedC = 0x4
-      };
-      uint8_t rel = 0;
-
-      for (dim_t dimensionID = 0; dimensionID < DIMENSION_NO; ++dimensionID)
-      {
-        if (
-          IsLessS(Base::GetBoxMinC(e1, dimensionID), Base::GetBoxMaxC(e2, dimensionID), tolerance) &&
-          IsLessS(Base::GetBoxMinC(e2, dimensionID), Base::GetBoxMaxC(e1, dimensionID), tolerance))
-          rel |= EBoxRelationCandidate::OverlappedC;
-        else if (
-          IsAlmostEqualS(Base::GetBoxMinC(e1, dimensionID), Base::GetBoxMaxC(e2, dimensionID), tolerance) ||
-          IsAlmostEqualS(Base::GetBoxMaxC(e1, dimensionID), Base::GetBoxMinC(e2, dimensionID), tolerance))
-          rel |= EBoxRelationCandidate::AdjecentC;
-        else if (
-          IsLessS(Base::GetBoxMaxC(e2, dimensionID), Base::GetBoxMinC(e1, dimensionID), tolerance) ||
-          IsLessS(Base::GetBoxMaxC(e1, dimensionID), Base::GetBoxMinC(e2, dimensionID), tolerance))
-          return EBoxRelation::Separated;
-      }
-
-      return (rel & EBoxRelationCandidate::AdjecentC) ? EBoxRelation::Adjecent : EBoxRelation::Overlapped;
-    }
-
-    static constexpr bool AreBoxesOverlappedStrict(Box const& e1, Box const& e2, FloatScalar tolerance) noexcept
-    {
-      for (dim_t dimensionID = 0; dimensionID < DIMENSION_NO; ++dimensionID)
-      {
-        if (
-          !IsLessS(Base::GetBoxMinC(e1, dimensionID), Base::GetBoxMaxC(e2, dimensionID), tolerance) ||
-          !IsLessS(Base::GetBoxMinC(e2, dimensionID), Base::GetBoxMaxC(e1, dimensionID), tolerance))
-          return false;
-      }
-
-      return true;
-    }
-
-    static constexpr bool AreBoxesOverlapped(
-      Box const& e1, Box const& e2, bool e1_must_contain_e2 = true, bool fOverlapPtTouchAllowed = false, FloatScalar tolerance = Base::BASE_TOLERANCE) noexcept
-    {
-      if (e1_must_contain_e2)
-      {
-        for (dim_t dimensionID = 0; dimensionID < DIMENSION_NO; ++dimensionID)
-        {
-          if (Base::GetBoxMinC(e1, dimensionID) > Base::GetBoxMinC(e2, dimensionID) || Base::GetBoxMinC(e2, dimensionID) > Base::GetBoxMaxC(e1, dimensionID))
-            return false;
-
-          if (Base::GetBoxMinC(e1, dimensionID) > Base::GetBoxMaxC(e2, dimensionID) || Base::GetBoxMaxC(e2, dimensionID) > Base::GetBoxMaxC(e1, dimensionID))
-            return false;
-        }
-        return true;
-      }
-      else
-      {
-        if (!fOverlapPtTouchAllowed)
-          return AreBoxesOverlappedStrict(e1, e2, tolerance);
-
-        auto const rel = GetBoxRelation(e1, e2, tolerance);
-        return rel == EBoxRelation::Adjecent || rel == EBoxRelation::Overlapped;
-      }
-    }
-
-    // Get point-Hyperplane relation (Plane equation: dotProduct(planeNormal, point) = distanceOfOrigo)
-    static constexpr PlaneRelation GetPointPlaneRelation(Vector const& point, Scalar distanceOfOrigo, Vector const& planeNormal, FloatScalar tolerance) noexcept
-    {
-      assert(IsNormalizedVector(planeNormal));
-
-      auto const pointProjected = Dot(planeNormal, point);
-
-      if (pointProjected < distanceOfOrigo - tolerance)
-        return PlaneRelation::Negative;
-
-      if (pointProjected > distanceOfOrigo + tolerance)
-        return PlaneRelation::Positive;
-
-      return PlaneRelation::Hit;
-    }
-  };
-
-
-  template<dim_t DIMENSION_NO, typename TVector, typename TBox, typename TRay, typename TPlane, typename TScalar = double>
-  using GeneralGeometryAdapterTemplate = GeneralGeometryAdapter<
-    GeneralBaseGeometryAdapter<DIMENSION_NO, TVector, TBox, TRay, TPlane, TScalar, std::conditional_t<std::is_integral_v<TScalar>, float, TScalar>>>;
-
-  template<dim_t DIMENSION_NO, typename TScalar = double>
-  using VectorND = std::array<TScalar, DIMENSION_NO>;
-
-  template<dim_t DIMENSION_NO, typename TScalar = double>
-  using PointND = VectorND<DIMENSION_NO, TScalar>;
-
-  template<dim_t DIMENSION_NO, typename TScalar = double>
-  struct BoundingBoxND
-  {
-    VectorND<DIMENSION_NO, TScalar> Min;
-    VectorND<DIMENSION_NO, TScalar> Max;
-  };
-
-  template<dim_t DIMENSION_NO, typename TScalar = double>
-  struct RayND
-  {
-    VectorND<DIMENSION_NO, TScalar> Origin;
-    VectorND<DIMENSION_NO, TScalar> Direction;
-  };
-
-  template<dim_t DIMENSION_NO, typename TScalar = double>
-  struct PlaneND
-  {
-    TScalar OrigoDistance;
-    VectorND<DIMENSION_NO, TScalar> Normal;
-  };
-
-
-  // Geometry aliases
-  using BaseGeometryType = double;
-  using Vector1D = OrthoTree::VectorND<1, BaseGeometryType>;
-  using Vector2D = OrthoTree::VectorND<2, BaseGeometryType>;
-  using Vector3D = OrthoTree::VectorND<3, BaseGeometryType>;
-  using Point1D = OrthoTree::PointND<1, BaseGeometryType>;
-  using Point2D = OrthoTree::PointND<2, BaseGeometryType>;
-  using Point3D = OrthoTree::PointND<3, BaseGeometryType>;
-  using BoundingBox1D = OrthoTree::BoundingBoxND<1, BaseGeometryType>;
-  using BoundingBox2D = OrthoTree::BoundingBoxND<2, BaseGeometryType>;
-  using BoundingBox3D = OrthoTree::BoundingBoxND<3, BaseGeometryType>;
-  using Ray2D = OrthoTree::RayND<2, BaseGeometryType>;
-  using Ray3D = OrthoTree::RayND<3, BaseGeometryType>;
-  using Plane2D = OrthoTree::PlaneND<2, BaseGeometryType>;
-  using Plane3D = OrthoTree::PlaneND<3, BaseGeometryType>;
-
-  template<dim_t DIMENSION_NO, typename TScalar = BaseGeometryType>
-  using GeneralGeometryAdapterND = GeneralGeometryAdapterTemplate<
-    DIMENSION_NO,
-    OrthoTree::VectorND<DIMENSION_NO, TScalar>,
-    OrthoTree::BoundingBoxND<DIMENSION_NO, TScalar>,
-    OrthoTree::RayND<DIMENSION_NO, TScalar>,
-    OrthoTree::PlaneND<DIMENSION_NO, TScalar>,
-    TScalar>;
-} // namespace OrthoTree
 
 
 namespace OrthoTree
@@ -12184,6 +13070,65 @@ namespace OrthoTree
 
     template<typename TArchive, typename TOrthoTreeCore_>
     friend void serialize(TArchive& ar, OrthoTreeManaged<TOrthoTreeCore_>& core);
+
+  protected:
+    template<typename TExecMode>
+    constexpr void FinalizeCreateWithBoxSpace(
+      bool isAllCreated, std::optional<depth_t> maxDepthID, std::optional<TBox> boxSpace, std::size_t maxElementNoInNode, TExecMode execMode) noexcept
+    {
+      if (isAllCreated)
+        return;
+
+      auto keptIDs = m_tree.GetEntitiesBreadthFirst();
+      if constexpr (EA::ENTITY_ID_STRATEGY == EntityIdStrategy::EntityKeyed)
+      {
+        auto keptSet = std::unordered_set<EntityID, typename EA::Hash>(keptIDs.begin(), keptIDs.end());
+        std::vector<EntityID> toRemove;
+        for (auto const& item : m_entities)
+        {
+          auto const id = EA::GetEntityID(m_entities, item);
+          if (!keptSet.contains(id))
+            toRemove.push_back(id);
+        }
+        for (auto const& id : toRemove)
+          EA::Erase(m_entities, id);
+      }
+      else if constexpr (EA::ENTITY_ID_STRATEGY == EntityIdStrategy::ContiguousIndex && requires(EntityContainer& c) {
+                           c.resize(std::size_t{});
+                           c[std::size_t{}];
+                         })
+      {
+        std::sort(keptIDs.begin(), keptIDs.end());
+        std::size_t writeIdx = 0;
+        for (auto const id : keptIDs)
+        {
+          auto const readIdx = static_cast<std::size_t>(id);
+          if (writeIdx != readIdx)
+            m_entities[writeIdx] = std::move(m_entities[readIdx]);
+          ++writeIdx;
+        }
+        m_entities.resize(writeIdx);
+
+        if constexpr (requires { m_tree.Reset(); })
+          m_tree.Reset();
+        else
+          m_tree = TOrthoTreeCore{};
+
+        TOrthoTreeCore::Create(m_tree, m_entities, maxDepthID, std::move(boxSpace), maxElementNoInNode, execMode);
+      }
+    }
+
+  private:
+    template<typename TCandidate>
+    constexpr EntityID GetEntityIDForCandidate(TCandidate const& candidate) const noexcept
+    {
+      if constexpr (std::same_as<std::remove_cvref_t<TCandidate>, Entity>)
+        return EA::GetEntityID(m_entities, candidate);
+      else if constexpr (detail::HasFirst<Entity> && detail::HasFirst<TCandidate>)
+        return static_cast<EntityID>(candidate.first);
+      else
+        return EA::GetEntityID(m_entities, candidate);
+    }
 
   public: // Constructors
     constexpr explicit OrthoTreeManaged() noexcept = default;
@@ -12280,7 +13225,7 @@ namespace OrthoTree
       requires(EA::ENTITY_ID_STRATEGY != EntityIdStrategy::EntityKeyed && detail::HasCreateSimple<TOrthoTreeCore>)
     {
       auto otc = OrthoTreeManaged();
-      otc.m_entities = std::vector(entities.begin(), entities.end());
+      otc.m_entities = EntityContainer(entities.begin(), entities.end());
       TOrthoTreeCore::Create(otc.m_tree, otc.m_entities, maxElementNoInNode, execMode);
       return otc;
     }
@@ -12315,7 +13260,13 @@ namespace OrthoTree
       std::size_t maxElementNoInNode = CONFIG::DEFAULT_TARGET_ELEMENT_NUM_IN_NODES) noexcept
       requires(detail::HasCreateWithBoxSpaceV<TOrthoTreeCore>)
     {
-      m_tree.Init(boxSpace, maxDepthID.value_or(CONFIG::MAX_ALLOWED_DEPTH_ID), maxElementNoInNode);
+      constexpr depth_t defaultMaxDepth = []() consteval {
+        if constexpr (requires { TOrthoTreeCore::SI::MAX_THEORETICAL_DEPTH_ID; })
+          return std::min(CONFIG::MAX_ALLOWED_DEPTH_ID, TOrthoTreeCore::SI::MAX_THEORETICAL_DEPTH_ID);
+        else
+          return CONFIG::MAX_ALLOWED_DEPTH_ID;
+      }();
+      m_tree.Init(boxSpace, maxDepthID.value_or(defaultMaxDepth), maxElementNoInNode);
     }
 
     // Constructor for any contiguous container with runtime parallel parameter
@@ -12332,7 +13283,8 @@ namespace OrthoTree
 #ifndef __cpp_lib_execution
       static_assert(!std::is_same_v<TExecMode, ExecutionTags::Parallel>, "Parallel creation is based on execution policies. __cpp_lib_execution is required.");
 #endif
-      TOrthoTreeCore::Create(m_tree, m_entities, maxDepthID, std::move(boxSpace), maxElementNoInNode, execMode);
+      bool const isAllCreated = TOrthoTreeCore::Create(m_tree, m_entities, maxDepthID, boxSpace, maxElementNoInNode, execMode);
+      FinalizeCreateWithBoxSpace(isAllCreated, maxDepthID, std::move(boxSpace), maxElementNoInNode, execMode);
     }
 
     // Constructor for any copyable container with runtime parallel parameter
@@ -12349,7 +13301,8 @@ namespace OrthoTree
 #ifndef __cpp_lib_execution
       static_assert(!std::is_same_v<TExecMode, ExecutionTags::Parallel>, "Parallel creation is based on execution policies. __cpp_lib_execution is required.");
 #endif
-      TOrthoTreeCore::Create(m_tree, m_entities, maxDepthID, std::move(boxSpace), maxElementNoInNode, execMode);
+      bool const isAllCreated = TOrthoTreeCore::Create(m_tree, m_entities, maxDepthID, boxSpace, maxElementNoInNode, execMode);
+      FinalizeCreateWithBoxSpace(isAllCreated, maxDepthID, std::move(boxSpace), maxElementNoInNode, execMode);
     }
 
     // Constructor for any movable container with runtime parallel parameter
@@ -12366,7 +13319,8 @@ namespace OrthoTree
 #ifndef __cpp_lib_execution
       static_assert(!std::is_same_v<TExecMode, ExecutionTags::Parallel>, "Parallel creation is based on execution policies. __cpp_lib_execution is required.");
 #endif
-      TOrthoTreeCore::Create(m_tree, m_entities, maxDepthID, std::move(boxSpace), maxElementNoInNode, execMode);
+      bool const isAllCreated = TOrthoTreeCore::Create(m_tree, m_entities, maxDepthID, boxSpace, maxElementNoInNode, execMode);
+      FinalizeCreateWithBoxSpace(isAllCreated, maxDepthID, std::move(boxSpace), maxElementNoInNode, execMode);
     }
 
     // Constructor for any contiguous container with compile-time parallel parameter
@@ -12384,7 +13338,8 @@ namespace OrthoTree
 #else
       static_assert(!std::is_same_v<TExecMode, ExecutionTags::Parallel>, "Parallel creation is based on execution policies. __cpp_lib_execution is required.");
 #endif
-      TOrthoTreeCore::Create(m_tree, m_entities, maxDepthID, std::move(boxSpace), maxElementNoInNode, execMode);
+      bool const isAllCreated = TOrthoTreeCore::Create(m_tree, m_entities, maxDepthID, boxSpace, maxElementNoInNode, execMode);
+      FinalizeCreateWithBoxSpace(isAllCreated, maxDepthID, std::move(boxSpace), maxElementNoInNode, execMode);
     }
 
     // Constructor for any copyable container compile-time parallel parameter
@@ -12402,7 +13357,8 @@ namespace OrthoTree
 #else
       static_assert(!std::is_same_v<TExecMode, ExecutionTags::Parallel>, "Parallel creation is based on execution policies. __cpp_lib_execution is required.");
 #endif
-      TOrthoTreeCore::Create(m_tree, m_entities, maxDepthID, std::move(boxSpace), maxElementNoInNode, execMode);
+      bool const isAllCreated = TOrthoTreeCore::Create(m_tree, m_entities, maxDepthID, boxSpace, maxElementNoInNode, execMode);
+      FinalizeCreateWithBoxSpace(isAllCreated, maxDepthID, std::move(boxSpace), maxElementNoInNode, execMode);
     }
 
     // Constructor for any movable container with compile-time parallel parameter
@@ -12420,7 +13376,8 @@ namespace OrthoTree
 #else
       static_assert(!std::is_same_v<TExecMode, ExecutionTags::Parallel>, "Parallel creation is based on execution policies. __cpp_lib_execution is required.");
 #endif
-      TOrthoTreeCore::Create(m_tree, m_entities, maxDepthID, std::move(boxSpace), maxElementNoInNode, execMode);
+      bool const isAllCreated = TOrthoTreeCore::Create(m_tree, m_entities, maxDepthID, boxSpace, maxElementNoInNode, execMode);
+      FinalizeCreateWithBoxSpace(isAllCreated, maxDepthID, std::move(boxSpace), maxElementNoInNode, execMode);
     }
 
     template<typename TExecMode = SeqExec>
@@ -12433,8 +13390,9 @@ namespace OrthoTree
       requires(EA::ENTITY_ID_STRATEGY != EntityIdStrategy::EntityKeyed && detail::HasCreateWithBoxSpaceV<TOrthoTreeCore>)
     {
       auto otc = OrthoTreeManaged();
-      otc.m_entities = std::vector(entities.begin(), entities.end());
-      TOrthoTreeCore::Create(otc.m_tree, otc.m_entities, maxDepthID, std::move(boxSpace), maxElementNoInNode, execMode);
+      otc.m_entities = EntityContainer(entities.begin(), entities.end());
+      bool const isAllCreated = TOrthoTreeCore::Create(otc.m_tree, otc.m_entities, maxDepthID, boxSpace, maxElementNoInNode, execMode);
+      otc.FinalizeCreateWithBoxSpace(isAllCreated, maxDepthID, std::move(boxSpace), maxElementNoInNode, execMode);
       return otc;
     }
 
@@ -12449,7 +13407,8 @@ namespace OrthoTree
     {
       auto otc = OrthoTreeManaged();
       otc.m_entities = entities;
-      TOrthoTreeCore::Create(otc.m_tree, otc.m_entities, maxDepthID, std::move(boxSpace), maxElementNoInNode, execMode);
+      bool const isAllCreated = TOrthoTreeCore::Create(otc.m_tree, otc.m_entities, maxDepthID, boxSpace, maxElementNoInNode, execMode);
+      otc.FinalizeCreateWithBoxSpace(isAllCreated, maxDepthID, std::move(boxSpace), maxElementNoInNode, execMode);
       return otc;
     }
 
@@ -12464,7 +13423,8 @@ namespace OrthoTree
     {
       auto otc = OrthoTreeManaged();
       otc.m_entities = std::move(entities);
-      TOrthoTreeCore::Create(otc.m_tree, otc.m_entities, maxDepthID, std::move(boxSpace), maxElementNoInNode, execMode);
+      bool const isAllCreated = TOrthoTreeCore::Create(otc.m_tree, otc.m_entities, maxDepthID, boxSpace, maxElementNoInNode, execMode);
+      otc.FinalizeCreateWithBoxSpace(isAllCreated, maxDepthID, std::move(boxSpace), maxElementNoInNode, execMode);
       return otc;
     }
 
@@ -12480,14 +13440,21 @@ namespace OrthoTree
     }
 
     // Get entity by ID
-    constexpr Entity const& Get(EntityID entityID) const noexcept { return EA::GetEntity(m_entities, entityID); }
+    constexpr decltype(auto) Get(EntityID entityID) const noexcept { return EA::GetEntity(m_entities, entityID); }
 
     // Add entity with tree rebalancing
     template<typename TEntity = Entity>
     constexpr std::optional<EntityID> Add(TEntity&& newEntity, InsertionMode insertionMode = InsertionMode::Balanced) noexcept
       requires(std::is_convertible_v<TEntity, Entity>)
     {
-      auto const newEntityID = EA::Insert(m_entities, std::forward<decltype(newEntity)>(newEntity));
+      if constexpr (EA::ENTITY_ID_STRATEGY == EntityIdStrategy::EntityKeyed)
+      {
+        auto const entityID = GetEntityIDForCandidate(newEntity);
+        if (EA::Contains(m_entities, entityID))
+          return std::nullopt;
+      }
+
+      auto const newEntityID = EA::Insert(m_entities, std::forward<TEntity>(newEntity));
       bool isInserted = false;
       switch (insertionMode)
       {
@@ -12511,15 +13478,37 @@ namespace OrthoTree
     template<typename TEntity = Entity>
     constexpr std::optional<EntityID> AddUnique(
       TEntity&& newEntity, TFloatScalar tolerance = GA::BASE_TOLERANCE, InsertionMode insertionMode = InsertionMode::Balanced) noexcept
+      requires(std::is_convertible_v<TEntity, Entity>)
     {
-      auto const newEntityID = EA::Insert(m_entities, std::forward<decltype(newEntity)>(newEntity));
-      if (!m_tree.InsertUnique(newEntityID, EA::GetGeometry(m_entities, newEntityID), m_entities, tolerance, insertionMode))
+      if constexpr (std::same_as<std::remove_cvref_t<TEntity>, Entity>)
       {
-        EA::Erase(m_entities, newEntityID);
-        return std::nullopt;
-      }
+        if constexpr (EA::ENTITY_ID_STRATEGY == EntityIdStrategy::EntityKeyed)
+        {
+          auto const entityID = EA::GetEntityID(m_entities, newEntity);
+          if (EA::Contains(m_entities, entityID))
+            return std::nullopt;
+        }
 
-      return newEntityID;
+        if (m_tree.Contains(EA::GetGeometry(newEntity), m_entities, tolerance))
+          return std::nullopt;
+
+        return Add(std::forward<TEntity>(newEntity), insertionMode);
+      }
+      else
+      {
+        if constexpr (EA::ENTITY_ID_STRATEGY == EntityIdStrategy::EntityKeyed)
+        {
+          auto const entityID = GetEntityIDForCandidate(newEntity);
+          if (EA::Contains(m_entities, entityID))
+            return std::nullopt;
+        }
+
+        Entity convertedEntity(std::forward<TEntity>(newEntity));
+        if (m_tree.Contains(EA::GetGeometry(convertedEntity), m_entities, tolerance))
+          return std::nullopt;
+
+        return Add(std::move(convertedEntity), insertionMode);
+      }
     }
 
     // Add multiple entities (Bulk Insertion)
@@ -12535,32 +13524,68 @@ namespace OrthoTree
       if (newEntities.empty())
         return true;
 
-      auto failedEntities = std::unordered_set<EntityID>{};
-      auto const isAllEntitiesInserted = m_tree.Insert(newEntities, m_entities, execMode, &failedEntities);
-      if constexpr (EA::ENTITY_ID_STRATEGY != EntityIdStrategy::EntityKeyed)
+      if constexpr (EA::ENTITY_ID_STRATEGY == EntityIdStrategy::EntityKeyed)
       {
-        // For non-keyed entities, we MUST insert everything to keep indices sync with tree IDs
-        if (!isAllEntitiesInserted)
-          return false;
-      }
+        using EntityGeometry = typename EA::Geometry;
+        auto seenIDs = std::unordered_set<EntityID, typename EA::Hash>{};
+        auto uniqueTreeInputs = std::vector<std::pair<EntityID, EntityGeometry>>{};
+        uniqueTreeInputs.reserve(newEntities.size());
 
-      // Now add to the physical container
-      if constexpr (requires { m_entities.reserve(0); })
-        m_entities.reserve(m_entities.size() + newEntities.size());
-
-      for (auto&& entity : newEntities)
-      {
-        if constexpr (EA::ENTITY_ID_STRATEGY == EntityIdStrategy::EntityKeyed)
+        bool hasDuplicateKey = false;
+        for (auto const& entity : newEntities)
         {
-          bool isFailed = std::erase(failedEntities, EA::GetEntityID(entity));
-          if (isFailed)
+          auto const id = GetEntityIDForCandidate(entity);
+          if (EA::Contains(m_entities, id) || !seenIDs.insert(id).second)
+          {
+            hasDuplicateKey = true;
             continue;
+          }
+          uniqueTreeInputs.emplace_back(id, EA::GetGeometry(entity));
         }
 
-        EA::Insert(m_entities, std::forward<decltype(entity)>(entity));
-      }
+        if (uniqueTreeInputs.empty())
+          return !hasDuplicateKey;
 
-      return isAllEntitiesInserted;
+        auto failedEntities = std::unordered_set<EntityID, typename EA::Hash>{};
+        auto const isAllEntitiesInserted = m_tree.Insert(uniqueTreeInputs, m_entities, execMode, &failedEntities);
+
+        if constexpr (requires { m_entities.reserve(0); })
+          m_entities.reserve(m_entities.size() + uniqueTreeInputs.size() - failedEntities.size());
+
+        for (auto&& entity : newEntities)
+        {
+          auto const id = GetEntityIDForCandidate(entity);
+          if (EA::Contains(m_entities, id) || failedEntities.contains(id))
+            continue;
+
+          if constexpr (!std::is_lvalue_reference_v<TEntityRange> && !std::ranges::view<std::remove_cvref_t<TEntityRange>>)
+            EA::Insert(m_entities, std::move(entity));
+          else
+            EA::Insert(m_entities, entity);
+        }
+
+        return isAllEntitiesInserted && !hasDuplicateKey;
+      }
+      else
+      {
+        auto failedEntities = std::unordered_set<EntityID, typename EA::Hash>{};
+        auto const isAllEntitiesInserted = m_tree.Insert(newEntities, m_entities, execMode, &failedEntities);
+        if (!isAllEntitiesInserted)
+          return false;
+
+        if constexpr (requires { m_entities.reserve(0); })
+          m_entities.reserve(m_entities.size() + newEntities.size());
+
+        for (auto&& entity : newEntities)
+        {
+          if constexpr (!std::is_lvalue_reference_v<TEntityRange> && !std::ranges::view<std::remove_cvref_t<TEntityRange>>)
+            EA::Insert(m_entities, std::move(entity));
+          else
+            EA::Insert(m_entities, entity);
+        }
+
+        return true;
+      }
     }
 
     // Replace entity to the changedEntity
@@ -12568,6 +13593,9 @@ namespace OrthoTree
     constexpr bool Update(EntityID entityID, TEntity&& changedEntity, InsertionMode insertionMode = InsertionMode::Balanced) noexcept
       requires(EA::ENTITY_ID_STRATEGY != EntityIdStrategy::EntityKeyed && std::is_convertible_v<TEntity, Entity>)
     {
+      if (!EA::Contains(m_entities, entityID))
+        return false;
+
       auto oldEntity = EA::Exchange(m_entities, entityID, std::forward<decltype(changedEntity)>(changedEntity));
       bool isInserted = false;
       switch (insertionMode)
@@ -12579,7 +13607,11 @@ namespace OrthoTree
       case InsertionMode::ExistingLeaf:
       case InsertionMode::LowestLeaf:
         isInserted = m_tree.Update(entityID, EA::GetGeometry(oldEntity), EA::GetGeometry(m_entities, entityID), insertionMode);
+        break;
       }
+
+      if (!isInserted)
+        EA::Exchange(m_entities, entityID, std::move(oldEntity));
 
       return isInserted;
     }
@@ -12587,10 +13619,13 @@ namespace OrthoTree
     // Replace entity to the changedEntity
     template<typename TEntity = Entity>
     constexpr bool Update(TEntity&& changedEntity, InsertionMode insertionMode = InsertionMode::Balanced) noexcept
-      requires(EA::ENTITY_ID_STRATEGY == EntityIdStrategy::EntityKeyed)
+      requires(EA::ENTITY_ID_STRATEGY == EntityIdStrategy::EntityKeyed && std::is_convertible_v<TEntity, Entity>)
     {
-      auto const entityID = EA::GetEntityID(changedEntity);
-      auto oldEntity = EA::Exchange(m_entities, entityID, std::forward<decltype(changedEntity)>(changedEntity));
+      auto const entityID = GetEntityIDForCandidate(changedEntity);
+      if (!EA::Contains(m_entities, entityID))
+        return false;
+
+      auto oldEntity = EA::Exchange(m_entities, entityID, std::forward<TEntity>(changedEntity));
 
       bool isInserted = false;
       switch (insertionMode)
@@ -12602,9 +13637,11 @@ namespace OrthoTree
       case InsertionMode::ExistingLeaf:
       case InsertionMode::LowestLeaf:
         isInserted = m_tree.Update(entityID, EA::GetGeometry(oldEntity), EA::GetGeometry(m_entities, entityID), insertionMode);
+        break;
       }
 
-      // failed core update: the original element is not in the tree anymore, therefore restoration would cause data inconsistency between the tree and m_entities.
+      if (!isInserted)
+        EA::Exchange(m_entities, entityID, std::move(oldEntity));
 
       return isInserted;
     }
@@ -12615,7 +13652,13 @@ namespace OrthoTree
       if (!EA::Contains(m_entities, entityID))
         return false;
 
-      if (!m_tree.Erase(entityID, EA::GetGeometry(m_entities, entityID)))
+      bool const isErased = [&]() noexcept {
+        if constexpr (CONFIG::USE_REVERSE_MAPPING)
+          return m_tree.Erase(entityID);
+        else
+          return m_tree.Erase(entityID, EA::GetGeometry(m_entities, entityID));
+      }();
+      if (!isErased)
         return false;
 
       EA::Erase(m_entities, entityID);
@@ -12625,14 +13668,20 @@ namespace OrthoTree
     // Clear the tree: remove all node and entity.
     void Clear() noexcept
     {
-      m_tree.Clear();
+      if constexpr (requires { m_tree.Clear(); })
+        m_tree.Clear();
+      else
+        m_tree = TOrthoTreeCore{};
       EA::Clear(m_entities);
     }
 
     // Reset the tree: Same as clear but also reset the handled domain
     void Reset() noexcept
     {
-      m_tree.Reset();
+      if constexpr (requires { m_tree.Reset(); })
+        m_tree.Reset();
+      else
+        m_tree = TOrthoTreeCore{};
       EA::Clear(m_entities);
     }
 
@@ -12641,8 +13690,8 @@ namespace OrthoTree
     {
       m_tree.Move(moveVector, execMode);
 
-      EXEC_POL_DEF(ep); // GCC 11.3
-      std::for_each(EXEC_POL_ADD(ep) m_entities.begin(), m_entities.end(), [&moveVector](EA::Entity& entity) {
+      ORTHOTREE_EXEC_POL_DEF(ep); // GCC 11.3
+      std::for_each(ORTHOTREE_EXEC_POL_ADD(ep) m_entities.begin(), m_entities.end(), [&moveVector](auto& entity) {
         if constexpr (EA::GEOMETRY_TYPE == GeometryType::Point)
         {
           EA::SetGeometry(entity, GA::Add(EA::GetGeometry(entity), moveVector));
@@ -12759,7 +13808,7 @@ namespace OrthoTree
 
     static constexpr QueryCondition ByWithin(TBox const& range) noexcept { return TOrthoTreeCore::ByWithin(range); }
     static constexpr QueryCondition ByOverlaps(TBox const& range) noexcept { return TOrthoTreeCore::ByOverlaps(range); }
-    static constexpr QueryCondition ByInFrustum(std::vector<std::pair<TPlane, bool>> boundaryPlanes) noexcept
+    static QueryCondition ByInFrustum(std::vector<std::pair<TPlane, bool>> boundaryPlanes) noexcept
     {
       return TOrthoTreeCore::ByInFrustum(std::move(boundaryPlanes));
     }
@@ -12767,8 +13816,12 @@ namespace OrthoTree
     {
       return TOrthoTreeCore::ByIntersecting(plane, tolerance);
     }
-    static constexpr QueryCondition BySatisfies(EntityIDCondition condition) noexcept { return TOrthoTreeCore::BySatisfies(std::move(condition)); }
-    static constexpr QueryCondition BySatisfies(EntityCondition condition) noexcept { return TOrthoTreeCore::BySatisfies(std::move(condition)); }
+    template<typename TPredicate>
+      requires requires(TPredicate&& pred) { TOrthoTreeCore::BySatisfies(std::forward<TPredicate>(pred)); }
+    static QueryCondition BySatisfies(TPredicate&& condition) noexcept
+    {
+      return TOrthoTreeCore::BySatisfies(std::forward<TPredicate>(condition));
+    }
 
     // Complex query with multiple conditions. The conditions are combined with logical AND by default, but can be switched to OR by template parameter.
     // See the By* functions and the `FrustumCondition`/ `RangeCondition` / `PlaneIntersectionCondition`/ `EntityIDCondition`/ `EntityCondition` for the accepted condition signatures.
@@ -13042,15 +14095,15 @@ namespace OrthoTree
 
   // Tree aliases
 
-  template<dim_t DIMENSION_NO, typename TScalar = BaseGeometryType, bool IS_CONTIOGUOS_CONTAINER = true, NodeGeometryStorage NODE_GEOMETRY_STORAGE = NodeGeometryStorage::MinPoint>
+  template<dim_t DIMENSION_NO, typename TScalar = BaseGeometryType, bool IS_CONTIGUOUS_CONTAINER = true, NodeGeometryStorage NODE_GEOMETRY_STORAGE = NodeGeometryStorage::MinPoint>
   using OrthoTreePointND = OrthoTree::OrthoTreeBase<
-    std::conditional_t<IS_CONTIOGUOS_CONTAINER, PointEntitySpanAdapter<PointND<DIMENSION_NO, TScalar>>, PointEntityMapAdapter<PointND<DIMENSION_NO, TScalar>>>,
+    std::conditional_t<IS_CONTIGUOUS_CONTAINER, PointEntitySpanAdapter<PointND<DIMENSION_NO, TScalar>>, PointEntityMapAdapter<PointND<DIMENSION_NO, TScalar>>>,
     GeneralGeometryAdapterND<DIMENSION_NO, TScalar>,
     PointConfiguration<NODE_GEOMETRY_STORAGE>>;
 
-  template<dim_t DIMENSION_NO, bool IS_LOOSE_TREE = true, typename TScalar = BaseGeometryType, bool IS_CONTIOGUOS_CONTAINER = true, NodeGeometryStorage NODE_GEOMETRY_STORAGE = NodeGeometryStorage::MBR>
+  template<dim_t DIMENSION_NO, bool IS_LOOSE_TREE = true, typename TScalar = BaseGeometryType, bool IS_CONTIGUOUS_CONTAINER = true, NodeGeometryStorage NODE_GEOMETRY_STORAGE = NodeGeometryStorage::MBR>
   using OrthoTreeBoxND = OrthoTree::OrthoTreeBase<
-    std::conditional_t<IS_CONTIOGUOS_CONTAINER, BoxEntitySpanAdapter<BoundingBoxND<DIMENSION_NO, TScalar>>, BoxEntityMapAdapter<BoundingBoxND<DIMENSION_NO, TScalar>>>,
+    std::conditional_t<IS_CONTIGUOUS_CONTAINER, BoxEntitySpanAdapter<BoundingBoxND<DIMENSION_NO, TScalar>>, BoxEntityMapAdapter<BoundingBoxND<DIMENSION_NO, TScalar>>>,
     GeneralGeometryAdapterND<DIMENSION_NO, TScalar>,
     BoxConfiguration<IS_LOOSE_TREE, NODE_GEOMETRY_STORAGE>>;
 
@@ -13066,15 +14119,15 @@ namespace OrthoTree
     GeneralGeometryAdapterND<DIMENSION_NO, TScalar>,
     BoxConfiguration<IS_LOOSE_TREE, NODE_GEOMETRY_STORAGE>>;
 
-  template<dim_t DIMENSION_NO, typename TScalar = BaseGeometryType, bool IS_CONTIOGUOS_CONTAINER = true, NodeGeometryStorage NODE_GEOMETRY_STORAGE = NodeGeometryStorage::MinPoint>
+  template<dim_t DIMENSION_NO, typename TScalar = BaseGeometryType, bool IS_CONTIGUOUS_CONTAINER = true, NodeGeometryStorage NODE_GEOMETRY_STORAGE = NodeGeometryStorage::MinPoint>
   using StaticOrthoTreePointND = OrthoTree::StaticOrthoTreeBase<
-    std::conditional_t<IS_CONTIOGUOS_CONTAINER, PointEntitySpanAdapter<PointND<DIMENSION_NO, TScalar>>, PointEntityMapAdapter<PointND<DIMENSION_NO, TScalar>>>,
+    std::conditional_t<IS_CONTIGUOUS_CONTAINER, PointEntitySpanAdapter<PointND<DIMENSION_NO, TScalar>>, PointEntityMapAdapter<PointND<DIMENSION_NO, TScalar>>>,
     GeneralGeometryAdapterND<DIMENSION_NO, TScalar>,
     PointConfiguration<NODE_GEOMETRY_STORAGE>>;
 
-  template<dim_t DIMENSION_NO, bool IS_LOOSE_TREE = true, typename TScalar = BaseGeometryType, bool IS_CONTIOGUOS_CONTAINER = true, NodeGeometryStorage NODE_GEOMETRY_STORAGE = NodeGeometryStorage::MBR>
+  template<dim_t DIMENSION_NO, bool IS_LOOSE_TREE = true, typename TScalar = BaseGeometryType, bool IS_CONTIGUOUS_CONTAINER = true, NodeGeometryStorage NODE_GEOMETRY_STORAGE = NodeGeometryStorage::MBR>
   using StaticOrthoTreeBoxND = OrthoTree::StaticOrthoTreeBase<
-    std::conditional_t<IS_CONTIOGUOS_CONTAINER, BoxEntitySpanAdapter<BoundingBoxND<DIMENSION_NO, TScalar>>, BoxEntityMapAdapter<BoundingBoxND<DIMENSION_NO, TScalar>>>,
+    std::conditional_t<IS_CONTIGUOUS_CONTAINER, BoxEntitySpanAdapter<BoundingBoxND<DIMENSION_NO, TScalar>>, BoxEntityMapAdapter<BoundingBoxND<DIMENSION_NO, TScalar>>>,
     GeneralGeometryAdapterND<DIMENSION_NO, TScalar>,
     BoxConfiguration<IS_LOOSE_TREE, NODE_GEOMETRY_STORAGE>>;
 
@@ -13143,22 +14196,25 @@ namespace OrthoTree
 
   // OrthoTrees with std::unordered_map
 
+  // std::unordered_map-based Dualtree for points
+  using DualtreePointMap = OrthoTreePointND<1, BaseGeometryType, false>;
+
   // std::unordered_map-based Quadtree for points
   using QuadtreePointMap = OrthoTreePointND<2, BaseGeometryType, false>;
 
   // std::unordered_map-based Octree for points
   using OctreePointMap = OrthoTreePointND<3, BaseGeometryType, false>;
 
-  // std::unordered_map-based Octree for bounding boxes
-  using QuadreeBoxMap = OrthoTreeBoxND<2, true, BaseGeometryType, false>;
-
-  // std::unordered_map-based Octree for bounding boxes
-  using OctreeBoxMap = OrthoTreeBoxND<3, true, BaseGeometryType, false>;
+  // std::unordered_map-based Dualtree for bounding boxes with split-depth settings
+  template<bool IS_LOOSE_TREE>
+  using DualtreeBoxsMap = OrthoTreeBoxND<1, IS_LOOSE_TREE, BaseGeometryType, false>;
+  using DualtreeBoxMap = OrthoTreeBoxND<1, true, BaseGeometryType, false>;
 
   // std::unordered_map-based Quadtree for bounding boxes with split-depth settings
   template<bool IS_LOOSE_TREE>
   using QuadtreeBoxsMap = OrthoTreeBoxND<2, IS_LOOSE_TREE, BaseGeometryType, false>;
   using QuadtreeBoxMap = OrthoTreeBoxND<2, true, BaseGeometryType, false>;
+  using QuadreeBoxMap = QuadtreeBoxMap;
 
   // std::unordered_map-based Octree for bounding boxes with split-depth settings
   template<bool IS_LOOSE_TREE>
@@ -13192,9 +14248,11 @@ namespace OrthoTree
   template<typename EntityAdapter>
   using OctreePointUDMap = TreePointEAND<3, BaseGeometryType, EntityAdapter>;
 
-  // User-defined container-based Octree for bounding boxes
+  // User-defined container-based Quadtree for bounding boxes
   template<typename EntityAdapter>
-  using QuadreeBoxUDMap = TreeBoxEAND<2, true, BaseGeometryType, EntityAdapter>;
+  using QuadtreeBoxUDMap = TreeBoxEAND<2, true, BaseGeometryType, EntityAdapter>;
+  template<typename EntityAdapter>
+  using QuadreeBoxUDMap = QuadtreeBoxUDMap<EntityAdapter>;
 
   // User-defined container-based Octree for bounding boxes
   template<typename EntityAdapter>
@@ -13251,26 +14309,29 @@ namespace OrthoTree
   using StaticHexatreeBoxs = StaticOrthoTreeBoxND<4, IS_LOOSE_TREE, BaseGeometryType>;
 
 
-  // OrthoTrees with std::unordered_map
+  // Static OrthoTrees with std::unordered_map
 
-  // std::unordered_map-based Quadtree for points
+  // std::unordered_map-based Static Dualtree for points
+  using StaticDualtreePointMap = StaticOrthoTreePointND<1, BaseGeometryType, false>;
+
+  // std::unordered_map-based Static Quadtree for points
   using StaticQuadtreePointMap = StaticOrthoTreePointND<2, BaseGeometryType, false>;
 
-  // std::unordered_map-based Octree for points
+  // std::unordered_map-based Static Octree for points
   using StaticOctreePointMap = StaticOrthoTreePointND<3, BaseGeometryType, false>;
 
-  // std::unordered_map-based Octree for bounding boxes
-  using StaticQuadreeBoxMap = StaticOrthoTreeBoxND<2, true, BaseGeometryType, false>;
+  // std::unordered_map-based Static Dualtree for bounding boxes with split-depth settings
+  template<bool IS_LOOSE_TREE>
+  using StaticDualtreeBoxsMap = StaticOrthoTreeBoxND<1, IS_LOOSE_TREE, BaseGeometryType, false>;
+  using StaticDualtreeBoxMap = StaticOrthoTreeBoxND<1, true, BaseGeometryType, false>;
 
-  // std::unordered_map-based Octree for bounding boxes
-  using StaticOctreeBoxMap = StaticOrthoTreeBoxND<3, true, BaseGeometryType, false>;
-
-  // std::unordered_map-based Quadtree for bounding boxes with split-depth settings
+  // std::unordered_map-based Static Quadtree for bounding boxes with split-depth settings
   template<bool IS_LOOSE_TREE>
   using StaticQuadtreeBoxsMap = StaticOrthoTreeBoxND<2, IS_LOOSE_TREE, BaseGeometryType, false>;
   using StaticQuadtreeBoxMap = StaticOrthoTreeBoxND<2, true, BaseGeometryType, false>;
+  using StaticQuadreeBoxMap = StaticQuadtreeBoxMap;
 
-  // std::unordered_map-based Octree for bounding boxes with split-depth settings
+  // std::unordered_map-based Static Octree for bounding boxes with split-depth settings
   template<bool IS_LOOSE_TREE>
   using StaticOctreeBoxsMap = StaticOrthoTreeBoxND<3, IS_LOOSE_TREE, BaseGeometryType, false>;
   using StaticOctreeBoxMap = StaticOrthoTreeBoxND<3, true, BaseGeometryType, false>;
@@ -13302,9 +14363,11 @@ namespace OrthoTree
   template<typename EntityAdapter>
   using StaticOctreePointUDMap = StaticTreePointEAND<3, BaseGeometryType, EntityAdapter>;
 
-  // User-defined container-based Octree for bounding boxes
+  // User-defined container-based Static Quadtree for bounding boxes
   template<typename EntityAdapter>
-  using StaticQuadreeBoxUDMap = StaticTreeBoxEAND<2, true, BaseGeometryType, EntityAdapter>;
+  using StaticQuadtreeBoxUDMap = StaticTreeBoxEAND<2, true, BaseGeometryType, EntityAdapter>;
+  template<typename EntityAdapter>
+  using StaticQuadreeBoxUDMap = StaticQuadtreeBoxUDMap<EntityAdapter>;
 
   // User-defined container-based Octree for bounding boxes
   template<typename EntityAdapter>
@@ -13320,11 +14383,11 @@ namespace OrthoTree
 
   // Managed types
 
-  template<dim_t DIMENSION_NO, typename TScalar = BaseGeometryType, bool IS_CONTIOGUOS_CONTAINER = true>
-  using OrthoTreePointManagedND = OrthoTreeManaged<OrthoTreePointND<DIMENSION_NO, TScalar, IS_CONTIOGUOS_CONTAINER>>;
+  template<dim_t DIMENSION_NO, typename TScalar = BaseGeometryType, bool IS_CONTIGUOUS_CONTAINER = true>
+  using OrthoTreePointManagedND = OrthoTreeManaged<OrthoTreePointND<DIMENSION_NO, TScalar, IS_CONTIGUOUS_CONTAINER>>;
 
-  template<dim_t DIMENSION_NO, bool IS_LOOSE_TREE = true, typename TScalar = BaseGeometryType, bool IS_CONTIOGUOS_CONTAINER = true>
-  using OrthoTreeBoxManagedND = OrthoTreeManaged<OrthoTreeBoxND<DIMENSION_NO, IS_LOOSE_TREE, TScalar, IS_CONTIOGUOS_CONTAINER>>;
+  template<dim_t DIMENSION_NO, bool IS_LOOSE_TREE = true, typename TScalar = BaseGeometryType, bool IS_CONTIGUOUS_CONTAINER = true>
+  using OrthoTreeBoxManagedND = OrthoTreeManaged<OrthoTreeBoxND<DIMENSION_NO, IS_LOOSE_TREE, TScalar, IS_CONTIGUOUS_CONTAINER>>;
 
   template<dim_t DIMENSION_NO, typename TScalar, typename TEntityContainer>
   using OrthoTreePointManagedNDUD = OrthoTreeManaged<OrthoTreePointNDUD<DIMENSION_NO, TScalar, TEntityContainer>>;
@@ -13356,6 +14419,14 @@ namespace OrthoTree
   using OctreeBoxMs = OrthoTreeBoxManagedND<3, IS_LOOSE_TREE, BaseGeometryType>;
   using OctreeBoxM = OrthoTreeBoxManagedND<3, true, BaseGeometryType>;
 
+  // Hexatree for points
+  using HexatreePointM = OrthoTreePointManagedND<4, BaseGeometryType>;
+
+  // Hexatree for bounding boxes
+  template<bool IS_LOOSE_TREE = true>
+  using HexatreeBoxMs = OrthoTreeBoxManagedND<4, IS_LOOSE_TREE, BaseGeometryType>;
+  using HexatreeBoxM = OrthoTreeBoxManagedND<4, true, BaseGeometryType>;
+
 
   // std::unordered_map-based Dualtree for points
   using DualtreePointMapM = OrthoTreePointManagedND<1, BaseGeometryType, false>;
@@ -13381,6 +14452,14 @@ namespace OrthoTree
   using OctreeBoxMapMs = OrthoTreeBoxManagedND<3, IS_LOOSE_TREE, BaseGeometryType, false>;
   using OctreeBoxMapM = OrthoTreeBoxManagedND<3, true, BaseGeometryType, false>;
 
+  // std::unordered_map-based Hexatree for points
+  using HexatreePointMapM = OrthoTreePointManagedND<4, BaseGeometryType, false>;
+
+  // std::unordered_map-based Hexatree for bounding boxes
+  template<bool IS_LOOSE_TREE = true>
+  using HexatreeBoxMapMs = OrthoTreeBoxManagedND<4, IS_LOOSE_TREE, BaseGeometryType, false>;
+  using HexatreeBoxMapM = OrthoTreeBoxManagedND<4, true, BaseGeometryType, false>;
+
   // User-defined container-based Quadtree for points
   template<typename EntityContainer>
   using QuadtreePointUDMapM = OrthoTreePointManagedNDUD<2, BaseGeometryType, EntityContainer>;
@@ -13404,11 +14483,11 @@ namespace OrthoTree
 
   // Static Managed types
 
-  template<dim_t DIMENSION_NO, typename TScalar = BaseGeometryType, bool IS_CONTIOGUOS_CONTAINER = true>
-  using StaticTreePointManagedND = OrthoTreeManaged<StaticOrthoTreePointND<DIMENSION_NO, TScalar, IS_CONTIOGUOS_CONTAINER>>;
+  template<dim_t DIMENSION_NO, typename TScalar = BaseGeometryType, bool IS_CONTIGUOUS_CONTAINER = true>
+  using StaticTreePointManagedND = OrthoTreeManaged<StaticOrthoTreePointND<DIMENSION_NO, TScalar, IS_CONTIGUOUS_CONTAINER>>;
 
-  template<dim_t DIMENSION_NO, bool IS_LOOSE_TREE = true, typename TScalar = BaseGeometryType, bool IS_CONTIOGUOS_CONTAINER = true>
-  using StaticTreeBoxManagedND = OrthoTreeManaged<StaticOrthoTreeBoxND<DIMENSION_NO, IS_LOOSE_TREE, TScalar, IS_CONTIOGUOS_CONTAINER>>;
+  template<dim_t DIMENSION_NO, bool IS_LOOSE_TREE = true, typename TScalar = BaseGeometryType, bool IS_CONTIGUOUS_CONTAINER = true>
+  using StaticTreeBoxManagedND = OrthoTreeManaged<StaticOrthoTreeBoxND<DIMENSION_NO, IS_LOOSE_TREE, TScalar, IS_CONTIGUOUS_CONTAINER>>;
 
 
   // Static Managed Dualtree for points
@@ -13429,6 +14508,12 @@ namespace OrthoTree
   // Static Managed Octree for bounding boxes
   using StaticOctreeBoxM = StaticTreeBoxManagedND<3, true, BaseGeometryType>;
 
+  // Static Managed Hexatree for points
+  using StaticHexatreePointM = StaticTreePointManagedND<4, BaseGeometryType>;
+
+  // Static Managed Hexatree for bounding boxes
+  using StaticHexatreeBoxM = StaticTreeBoxManagedND<4, true, BaseGeometryType>;
+
 
   // Static Managed std::unordered_map-based Dualtree for points
   using StaticDualtreePointMapM = StaticTreePointManagedND<1, BaseGeometryType, false>;
@@ -13448,12 +14533,18 @@ namespace OrthoTree
   // Static Managed std::unordered_map-based Octree for bounding boxes
   using StaticOctreeBoxMapM = StaticTreeBoxManagedND<3, true, BaseGeometryType, false>;
 
+  // Static Managed std::unordered_map-based Hexatree for points
+  using StaticHexatreePointMapM = StaticTreePointManagedND<4, BaseGeometryType, false>;
+
+  // Static Managed std::unordered_map-based Hexatree for bounding boxes
+  using StaticHexatreeBoxMapM = StaticTreeBoxManagedND<4, true, BaseGeometryType, false>;
+
 } // namespace OrthoTree
+#endif // ORTHOTREE__OCTREE_H_INCLUDED
 
 
 #ifndef ORTHOTREE__BVH_H_INCLUDED
 #define ORTHOTREE__BVH_H_INCLUDED
-#endif
 
 #if defined(ORTHOTREE__USE_PMR) || defined(_MSC_VER)
 #ifndef ORTHOTREE__DISABLE_PMR
@@ -13491,7 +14582,9 @@ namespace OrthoTree
     using EA = TEntityAdapter;
     using GA = TGeometryAdapter;
     using CONFIG = TConfiguration;
-    using IGM = detail::InternalGeometryModule<TGeometryAdapter>;
+    using FloatGA = FloatGeometryAdapterOf<GA>;
+    using NodeVector = typename FloatGA::Vector;
+    using NodeBox = typename FloatGA::Box;
 
     using NodeID = int;
     using NodeIDCR = NodeID;
@@ -13512,7 +14605,7 @@ namespace OrthoTree
     using NodeStorage256 = detail::NodeStorage256;
     using NodeStorage65536 = detail::NodeStorage65536;
     using NodeStorageGeneral = detail::NodeStorageGeneral;
-    using NodeGeometryData = detail::NodeGeometryData<typename IGM::Vector>;
+    using NodeGeometryData = detail::NodeGeometryData<NodeVector>;
 
   private: // Data members
     std::variant<NodeStorage256, NodeStorage65536, NodeStorageGeneral> m_nodes;
@@ -13549,8 +14642,8 @@ namespace OrthoTree
     }
 
   public:
-    constexpr depth_t GetMaxDepthID() const { return m_maxDepthNo - 1; }
-    constexpr depth_t GetDepthNo() const { return m_maxDepthNo; }
+    constexpr depth_t GetMaxDepthID() const noexcept { return m_maxDepthNo == 0 ? INVALID_DEPTH : m_maxDepthNo - 1; }
+    constexpr depth_t GetDepthNo() const noexcept { return m_maxDepthNo; }
     constexpr std::size_t GetMaxElementNum() const noexcept { return m_maxElementNum; }
 
     constexpr TBox GetBox() const noexcept
@@ -13558,13 +14651,10 @@ namespace OrthoTree
       if (GetNodeCount() == 0)
         return GA::MakeBox();
 
-      auto const rootBox = GetNodeBox(GetRootNodeID());
-      auto box = GA::MakeBox();
-      detail::static_for<GA::DIMENSION_NO>([&](auto d) {
-        GA::SetBoxMinC(box, d, rootBox.Min[d]);
-        GA::SetBoxMaxC(box, d, rootBox.Max[d]);
-      });
-      return box;
+      if constexpr (std::is_same_v<GA, FloatGA>)
+        return GetNodeBox(GetRootNodeID());
+      else
+        return detail::ConvertBox<GA, FloatGA>(GetNodeBox(GetRootNodeID()));
     }
 
     // Node API
@@ -13589,14 +14679,14 @@ namespace OrthoTree
       return std::visit([&](auto const& nodes) -> std::size_t { return static_cast<std::size_t>(nodes.nodeEntitySegment[nodeID].length); }, m_nodes);
     }
 
-    constexpr SequenceView<NodeID> GetNodeChildren(NodeValue nodeID) const noexcept
+    constexpr detail::SequenceView<NodeID> GetNodeChildren(NodeValue nodeID) const noexcept
     {
       return std::visit(
         [nodeID](auto const& nodes) {
-          if (nodeID >= NodeValue(nodes.nodeChildSegmentBegins.size()) - 1)
-            return SequenceView<NodeID>(static_cast<NodeID>(0), static_cast<NodeID>(0));
+          if (nodes.nodeChildSegmentBegins.size() <= 1 || nodeID < 0 || static_cast<std::size_t>(nodeID) >= nodes.nodeChildSegmentBegins.size() - 1)
+            return detail::SequenceView<NodeID>(static_cast<NodeID>(0), static_cast<NodeID>(0));
 
-          return SequenceView<NodeID>(
+          return detail::SequenceView<NodeID>(
             static_cast<NodeID>(nodes.nodeChildSegmentBegins[nodeID]), static_cast<NodeID>(nodes.nodeChildSegmentBegins[nodeID + 1]));
         },
         m_nodes);
@@ -13621,10 +14711,10 @@ namespace OrthoTree
 
     constexpr decltype(auto) GetNodeSize(NodeValue nodeID) const noexcept { return m_nodeGeometry[nodeID].size; }
 
-    constexpr typename IGM::Box GetNodeBox(NodeValue nodeID) const noexcept
+    constexpr NodeBox GetNodeBox(NodeValue nodeID) const noexcept
     {
       auto const& [minPoint, size] = m_nodeGeometry[nodeID];
-      return { .Min = minPoint, .Max = IGM::Add(minPoint, size) };
+      return FloatGA::MakeBox(minPoint, FloatGA::Add(minPoint, size));
     }
 
   private:
@@ -13633,28 +14723,28 @@ namespace OrthoTree
     struct EntityBuildData
     {
       EntityID entityID;
-      IGM::Vector center;
-      typename IGM::Box box;
+      NodeVector center;
+      NodeBox box;
     };
 
     // Evaluate SAH cost for splitting along a given axis at a given position
     // Returns the cost = leftArea * leftCount + rightArea * rightCount
     struct SplitCandidate
     {
-      typename IGM::Geometry cost = std::numeric_limits<typename IGM::Geometry>::max();
-      typename IGM::Geometry splitPos = {};
+      TFloatScalar cost = std::numeric_limits<TFloatScalar>::max();
+      TFloatScalar splitPos = {};
       dim_t axis = 0;
     };
 
     template<typename TExecMode = SeqExec>
     static SplitCandidate FindBestSplitAxis(std::span<EntityBuildData const> entities, [[maybe_unused]] TExecMode execMode = {}) noexcept
     {
-      using Geometry = typename IGM::Geometry;
+      using Geometry = TFloatScalar;
 
       struct Bin
       {
         uint32_t count = 0;
-        typename IGM::Box bounds;
+        NodeBox bounds;
       };
 
       SplitCandidate best;
@@ -13666,8 +14756,9 @@ namespace OrthoTree
         Geometry boundsMax = std::numeric_limits<Geometry>::lowest();
         for (auto const& ed : entities)
         {
-          boundsMin = std::min(boundsMin, ed.center[dimID]);
-          boundsMax = std::max(boundsMax, ed.center[dimID]);
+          auto const c = FloatGA::GetPointC(ed.center, dimID);
+          boundsMin = std::min(boundsMin, c);
+          boundsMax = std::max(boundsMax, c);
         }
 
         if (boundsMax - boundsMin < std::numeric_limits<Geometry>::epsilon())
@@ -13678,15 +14769,21 @@ namespace OrthoTree
         for (auto& b : bins)
         {
           b.count = 0;
-          b.bounds = IGM::BoxInvertedInit();
+          b.bounds = FloatGA::MakeBoxInverted();
         }
 
         Geometry const scale = Geometry(CONFIG::SAH_BIN_COUNT) / (boundsMax - boundsMin);
         for (auto const& ed : entities)
         {
-          int binIdx = std::min(CONFIG::SAH_BIN_COUNT - 1, static_cast<int>((ed.center[dimID] - boundsMin) * scale));
+          auto const rawIdx = (FloatGA::GetPointC(ed.center, dimID) - boundsMin) * scale;
+          int binIdx = 0;
+          if (rawIdx >= Geometry(CONFIG::SAH_BIN_COUNT - 1))
+            binIdx = CONFIG::SAH_BIN_COUNT - 1;
+          else if (rawIdx > Geometry(0))
+            binIdx = static_cast<int>(rawIdx);
+
           ++bins[binIdx].count;
-          IGM::UniteInBoxAD(bins[binIdx].bounds, ed.box);
+          FloatGA::UniteBoxes(bins[binIdx].bounds, ed.box);
         }
 
         // Sweep from left and right to compute prefix areas and counts
@@ -13694,27 +14791,27 @@ namespace OrthoTree
         std::array<uint32_t, CONFIG::SAH_BIN_COUNT - 1> leftCount, rightCount;
 
         {
-          typename IGM::Box leftBox = IGM::BoxInvertedInit();
+          NodeBox leftBox = FloatGA::MakeBoxInverted();
           uint32_t leftSum = 0;
           for (int i = 0; i < CONFIG::SAH_BIN_COUNT - 1; ++i)
           {
             leftSum += bins[i].count;
             leftCount[i] = leftSum;
             if (bins[i].count > 0)
-              IGM::UniteInBoxAD(leftBox, bins[i].bounds);
-            leftArea[i] = IGM::GetSurfaceAreaAD(leftBox);
+              FloatGA::UniteBoxes(leftBox, bins[i].bounds);
+            leftArea[i] = leftSum > 0 ? FloatGA::GetBoxSurfaceArea(leftBox) : Geometry(0);
           }
         }
         {
-          typename IGM::Box rightBox = IGM::BoxInvertedInit();
+          NodeBox rightBox = FloatGA::MakeBoxInverted();
           uint32_t rightSum = 0;
           for (int i = CONFIG::SAH_BIN_COUNT - 1; i > 0; --i)
           {
             rightSum += bins[i].count;
             rightCount[i - 1] = rightSum;
             if (bins[i].count > 0)
-              IGM::UniteInBoxAD(rightBox, bins[i].bounds);
-            rightArea[i - 1] = IGM::GetSurfaceAreaAD(rightBox);
+              FloatGA::UniteBoxes(rightBox, bins[i].bounds);
+            rightArea[i - 1] = rightSum > 0 ? FloatGA::GetBoxSurfaceArea(rightBox) : Geometry(0);
           }
         }
 
@@ -13739,7 +14836,7 @@ namespace OrthoTree
     }
 
 
-    constexpr NodeID CreateBVHNode(uint8_t depthID, uint32_t nodeEntityBeginID, uint32_t nodeEntityCount, uint32_t childNodeCount) noexcept
+    constexpr NodeID CreateBVHNode(uint8_t depthID, storage_index_t nodeEntityBeginID, storage_index_t nodeEntityCount, uint32_t childNodeCount) noexcept
     {
       auto const nodeID = static_cast<NodeID>(GetNodeCount());
 
@@ -13779,15 +14876,15 @@ namespace OrthoTree
     {
       struct NodeProcessingData
       {
-        uint32_t beginID;
-        uint32_t length;
+        storage_index_t beginID;
+        storage_index_t length;
         uint8_t depthID;
       };
 
       if constexpr (std::is_same_v<TExecMode, SeqExec>)
       {
         std::queue<NodeProcessingData> q;
-        q.push({ 0, static_cast<uint32_t>(buildData.size()), 0 });
+        q.push({ 0, static_cast<storage_index_t>(buildData.size()), 0 });
 
         while (!q.empty())
         {
@@ -13803,8 +14900,8 @@ namespace OrthoTree
 
           struct SubRange
           {
-            uint32_t beginID;
-            uint32_t length;
+            storage_index_t beginID;
+            storage_index_t length;
           };
           std::array<SubRange, CHILD_NUM> subRanges;
           subRanges[0] = { r.beginID, r.length };
@@ -13823,15 +14920,16 @@ namespace OrthoTree
 
             auto subSpan = std::span<EntityBuildData>(buildData.data() + sub.beginID, sub.length);
             auto split = FindBestSplitAxis(subSpan, SeqExec{});
-            if (split.cost >= std::numeric_limits<typename IGM::Geometry>::max())
+            if (split.cost >= std::numeric_limits<TFloatScalar>::max())
               break;
 
-            auto partIt = std::partition(subSpan.begin(), subSpan.end(), [&](auto const& ed) { return ed.center[split.axis] < split.splitPos; });
-            uint32_t leftCount = static_cast<uint32_t>(partIt - subSpan.begin());
-            leftCount = std::clamp(leftCount, uint32_t(1), sub.length - 1);
+            auto partIt =
+              std::partition(subSpan.begin(), subSpan.end(), [&](auto const& ed) { return FloatGA::GetPointC(ed.center, split.axis) < split.splitPos; });
+            storage_index_t leftCount = static_cast<storage_index_t>(partIt - subSpan.begin());
+            leftCount = std::clamp<storage_index_t>(leftCount, 1, sub.length - 1);
 
-            uint32_t origBegin = sub.beginID;
-            uint32_t origLength = sub.length;
+            storage_index_t origBegin = sub.beginID;
+            storage_index_t origLength = sub.length;
             sub = { origBegin, leftCount };
             subRanges[rangeCount] = { origBegin + leftCount, origLength - leftCount };
             ++rangeCount;
@@ -13855,14 +14953,14 @@ namespace OrthoTree
       else
       {
         std::vector<NodeProcessingData> currentLevel;
-        currentLevel.push_back({ 0, static_cast<uint32_t>(buildData.size()), 0 });
+        currentLevel.push_back({ 0, static_cast<storage_index_t>(buildData.size()), 0 });
 
         while (!currentLevel.empty())
         {
           struct SubRange
           {
-            uint32_t beginID;
-            uint32_t length;
+            storage_index_t beginID;
+            storage_index_t length;
           };
           struct SplitResult
           {
@@ -13873,9 +14971,9 @@ namespace OrthoTree
 
           std::vector<SplitResult> results(currentLevel.size());
 
-          EXEC_POL_DEF(epl);
-          auto const indices = SequenceView<std::size_t>(0, currentLevel.size());
-          std::for_each(EXEC_POL_ADD(epl) indices.begin(), indices.end(), [&](std::size_t i) {
+          ORTHOTREE_EXEC_POL_DEF(epl);
+          auto const indices = detail::SequenceView<std::size_t>(0, currentLevel.size());
+          std::for_each(ORTHOTREE_EXEC_POL_ADD(epl) indices.begin(), indices.end(), [&](std::size_t i) {
             auto const& r = currentLevel[i];
             auto& res = results[i];
 
@@ -13899,15 +14997,17 @@ namespace OrthoTree
 
               auto subSpan = std::span<EntityBuildData>(buildData.data() + sub.beginID, sub.length);
               auto split = FindBestSplitAxis(subSpan, execMode);
-              if (split.cost >= std::numeric_limits<typename IGM::Geometry>::max())
+              if (split.cost >= std::numeric_limits<TFloatScalar>::max())
                 break;
 
-              auto partIt = std::partition(subSpan.begin(), subSpan.end(), [&](auto const& ed) { return ed.center[split.axis] < split.splitPos; });
-              uint32_t leftCount = static_cast<uint32_t>(partIt - subSpan.begin());
-              leftCount = std::clamp(leftCount, uint32_t(1), sub.length - 1);
+              auto partIt = std::partition(subSpan.begin(), subSpan.end(), [&](auto const& ed) {
+                return FloatGA::GetPointC(ed.center, split.axis) < split.splitPos;
+              });
+              storage_index_t leftCount = static_cast<storage_index_t>(partIt - subSpan.begin());
+              leftCount = std::clamp<storage_index_t>(leftCount, 1, sub.length - 1);
 
-              uint32_t origBegin = sub.beginID;
-              uint32_t origLength = sub.length;
+              storage_index_t origBegin = sub.beginID;
+              storage_index_t origLength = sub.length;
               sub = { origBegin, leftCount };
               res.subRanges[res.rangeCount] = { origBegin + leftCount, origLength - leftCount };
               ++res.rangeCount;
@@ -13963,13 +15063,13 @@ namespace OrthoTree
         nodesAtDepth[nodeDepthIDs[i]].push_back(i);
 
       auto const processNode = [&](uint32_t nodeID) {
-        auto nodeBox = IGM::BoxInvertedInit();
+        auto nodeBox = FloatGA::MakeBoxInverted();
 
         std::visit(
           [&](auto const& nodes) {
             auto const [entityBeginID, entityLength] = nodes.nodeEntitySegment[nodeID];
-            for (uint32_t j = entityBeginID, endID = entityBeginID + entityLength; j < endID; ++j)
-              IGM::UniteInBoxAD(nodeBox, EA::GetGeometry(entities, m_entityStorage[j]));
+            for (storage_index_t j = entityBeginID, endID = static_cast<storage_index_t>(entityBeginID) + entityLength; j < endID; ++j)
+              detail::UniteInBox<FloatGA, GA>(nodeBox, EA::GetGeometry(entities, m_entityStorage[j]));
 
             if (nodes.nodeChildSegmentBegins.size() <= static_cast<size_t>(nodeID) + 1)
               return;
@@ -13977,11 +15077,11 @@ namespace OrthoTree
             auto const childBeginNodeID = nodes.nodeChildSegmentBegins[nodeID];
             auto const childEndNodeID = nodes.nodeChildSegmentBegins[nodeID + 1];
             for (auto childID = childBeginNodeID; childID < childEndNodeID; ++childID)
-              IGM::UniteInBoxAD(nodeBox, GetNodeBox(childID));
+              FloatGA::UniteBoxes(nodeBox, GetNodeBox(childID));
           },
           m_nodes);
 
-        m_nodeGeometry[nodeID] = { nodeBox.Min, IGM::Sub(nodeBox.Max, nodeBox.Min) };
+        m_nodeGeometry[nodeID] = { FloatGA::GetBoxMinPoint(nodeBox), FloatGA::GetBoxSize(nodeBox) };
       };
 
       // Process depths bottom-up
@@ -13991,8 +15091,8 @@ namespace OrthoTree
         if (currentLevelNodes.empty())
           continue;
 
-        EXEC_POL_DEF(ep);
-        std::for_each(EXEC_POL_ADD(ep) currentLevelNodes.begin(), currentLevelNodes.end(), processNode);
+        ORTHOTREE_EXEC_POL_DEF(ep);
+        std::for_each(ORTHOTREE_EXEC_POL_ADD(ep) currentLevelNodes.begin(), currentLevelNodes.end(), processNode);
       }
     }
 
@@ -14008,12 +15108,17 @@ namespace OrthoTree
     template<typename TExecMode = SeqExec>
     bool Create(EA::EntityContainerView entities, std::size_t maxElementNoInNode = CONFIG::DEFAULT_TARGET_ELEMENT_NUM_IN_NODES, TExecMode execMode = {}) noexcept
     {
+      ORTHOTREE_CRASH_IF(maxElementNoInNode == 0, "maxElementNoInNode must be larger than 0.");
+
+      m_nodes = NodeStorage256{};
+      m_entityStorage.clear();
+      m_nodeGeometry.clear();
+      m_maxElementNum = maxElementNoInNode;
+      m_maxDepthNo = 0;
+
       auto const entityCount = entities.size();
       if (entityCount == 0)
         return true;
-
-      m_maxElementNum = maxElementNoInNode;
-      m_maxDepthNo = 0;
 
       // Estimate max depth: log_{CHILD_NUM}(entityCount / maxElementNoInNode)
       auto const maxDepthID = [&]() -> uint8_t {
@@ -14028,35 +15133,28 @@ namespace OrthoTree
       auto buildData = std::vector<EntityBuildData>(entityCount);
       m_entityStorage.resize(entityCount);
 
-      EXEC_POL_DEF(epb);
+      ORTHOTREE_EXEC_POL_DEF(epb);
       detail::zip_view buildDataAndStorageZip(buildData, m_entityStorage);
-      std::transform(EXEC_POL_ADD(epb) entities.begin(), entities.end(), buildDataAndStorageZip.begin(), [&](auto const& entity) {
+      std::transform(ORTHOTREE_EXEC_POL_ADD(epb) entities.begin(), entities.end(), buildDataAndStorageZip.begin(), [&](auto const& entity) {
         auto const entityID = EA::GetEntityID(entities, entity);
         auto const& geometry = EA::GetGeometry(entity);
 
-        typename IGM::Vector center;
-        auto const entityBox = IGM::GetBoxAD(geometry);
-
+        auto const entityBox = detail::ConvertEntityToBox<FloatGA, GA>(geometry);
+        NodeVector center = FloatGA::MakePoint();
         if constexpr (EA::GEOMETRY_TYPE == GeometryType::Box)
-        {
-          for (dim_t d = 0; d < GA::DIMENSION_NO; ++d)
-            center[d] = (typename IGM::Geometry(GA::GetBoxMinC(geometry, d)) + typename IGM::Geometry(GA::GetBoxMaxC(geometry, d))) *
-                        typename IGM::Geometry(0.5);
-        }
+          center = FloatGA::GetBoxCenter(entityBox);
         else // Point
-        {
-          for (dim_t d = 0; d < GA::DIMENSION_NO; ++d)
-            center[d] = typename IGM::Geometry(GA::GetPointC(geometry, d));
-        }
+          center = detail::ConvertPoint<FloatGA, GA>(geometry);
 
         return std::make_pair(EntityBuildData{ entityID, center, entityBox }, entityID);
       });
 
-      // Initialize node storage variant
+      // Initialize node storage variant using worst-case node bound
+      auto const maxNodeCount = entityCount * 2;
       auto const estimatedNodeCount = std::max<std::size_t>(16, entityCount / std::max<std::size_t>(1, maxElementNoInNode) * 4);
-      if (IsFit<NodeStorage256>(entityCount, estimatedNodeCount))
+      if (IsFit<NodeStorage256>(entityCount, maxNodeCount))
         m_nodes = NodeStorage256{ .nodeChildSegmentBegins = { 1 }, .nodeEntitySegment = {} };
-      else if (IsFit<NodeStorage65536>(entityCount, estimatedNodeCount))
+      else if (IsFit<NodeStorage65536>(entityCount, maxNodeCount))
         m_nodes = NodeStorage65536{ .nodeChildSegmentBegins = { 1 }, .nodeEntitySegment = {} };
       else
         m_nodes = NodeStorageGeneral{ .nodeChildSegmentBegins = { 1 }, .nodeEntitySegment = {} };
@@ -14077,8 +15175,10 @@ namespace OrthoTree
       BuildBVH(buildData, entities, maxDepthID, maxElementNoInNode, nodeDepthIDs, execMode);
 
       // Write back entity IDs in the final sorted order
-      EXEC_POL_DEF(epw);
-      std::transform(EXEC_POL_ADD(epw) buildData.begin(), buildData.end(), m_entityStorage.begin(), [](auto const& ed) { return ed.entityID; });
+      ORTHOTREE_EXEC_POL_DEF(epw);
+      std::transform(ORTHOTREE_EXEC_POL_ADD(epw) buildData.begin(), buildData.end(), m_entityStorage.begin(), [](auto const& ed) {
+        return ed.entityID;
+      });
 
       // Initialize node geometry (MBR) bottom-up
       InitializeNodeGeometryBVH(entities, nodeDepthIDs, execMode);
@@ -14098,24 +15198,27 @@ namespace OrthoTree
 
 
     static constexpr bool AreChildNodesOverlapping() noexcept { return true; }
-  };
 
-  template<typename TEntityAdapter, typename TGeometryAdapter, typename TConfiguration>
-  using StaticBVHLinearBase = OrthoTreeQueryBase<StaticBVHLinearCore<TEntityAdapter, TGeometryAdapter, TConfiguration>>;
+  protected:
+    auto const& GetEntityStorage() const noexcept { return m_entityStorage; }
+  };
 } // namespace OrthoTree
 
 
 namespace OrthoTree
 {
-  template<dim_t DIMENSION_NO, typename TScalar = BaseGeometryType, bool IS_CONTIOGUOS_CONTAINER = true, int CHILD_NUM = 2>
+  template<typename TEntityAdapter, typename TGeometryAdapter, typename TConfiguration>
+  using StaticBVHLinearBase = OrthoTreeQueryBase<StaticBVHLinearCore<TEntityAdapter, TGeometryAdapter, TConfiguration>>;
+
+  template<dim_t DIMENSION_NO, typename TScalar = BaseGeometryType, bool IS_CONTIGUOUS_CONTAINER = true, int CHILD_NUM = 2>
   using StaticBVHPointND = StaticBVHLinearBase<
-    std::conditional_t<IS_CONTIOGUOS_CONTAINER, PointEntitySpanAdapter<PointND<DIMENSION_NO, TScalar>>, PointEntityMapAdapter<PointND<DIMENSION_NO, TScalar>>>,
+    std::conditional_t<IS_CONTIGUOUS_CONTAINER, PointEntitySpanAdapter<PointND<DIMENSION_NO, TScalar>>, PointEntityMapAdapter<PointND<DIMENSION_NO, TScalar>>>,
     GeneralGeometryAdapterND<DIMENSION_NO, TScalar>,
     BVHConfiguration<CHILD_NUM>>;
 
-  template<dim_t DIMENSION_NO, typename TScalar = BaseGeometryType, bool IS_CONTIOGUOS_CONTAINER = true, int CHILD_NUM = 2>
+  template<dim_t DIMENSION_NO, typename TScalar = BaseGeometryType, bool IS_CONTIGUOUS_CONTAINER = true, int CHILD_NUM = 2>
   using StaticBVHBoxND = StaticBVHLinearBase<
-    std::conditional_t<IS_CONTIOGUOS_CONTAINER, BoxEntitySpanAdapter<BoundingBoxND<DIMENSION_NO, TScalar>>, BoxEntityMapAdapter<BoundingBoxND<DIMENSION_NO, TScalar>>>,
+    std::conditional_t<IS_CONTIGUOUS_CONTAINER, BoxEntitySpanAdapter<BoundingBoxND<DIMENSION_NO, TScalar>>, BoxEntityMapAdapter<BoundingBoxND<DIMENSION_NO, TScalar>>>,
     GeneralGeometryAdapterND<DIMENSION_NO, TScalar>,
     BVHConfiguration<CHILD_NUM>>;
 
@@ -14153,11 +15256,11 @@ namespace OrthoTree
 
   // Managed types
 
-  template<dim_t DIMENSION_NO, typename TScalar = BaseGeometryType, bool IS_CONTIOGUOS_CONTAINER = true, int CHILD_NUM = 2>
-  using StaticBVHPointManagedND = OrthoTreeManaged<StaticBVHPointND<DIMENSION_NO, TScalar, IS_CONTIOGUOS_CONTAINER, CHILD_NUM>>;
+  template<dim_t DIMENSION_NO, typename TScalar = BaseGeometryType, bool IS_CONTIGUOUS_CONTAINER = true, int CHILD_NUM = 2>
+  using StaticBVHPointManagedND = OrthoTreeManaged<StaticBVHPointND<DIMENSION_NO, TScalar, IS_CONTIGUOUS_CONTAINER, CHILD_NUM>>;
 
-  template<dim_t DIMENSION_NO, typename TScalar = BaseGeometryType, bool IS_CONTIOGUOS_CONTAINER = true, int CHILD_NUM = 2>
-  using StaticBVHBoxManagedND = OrthoTreeManaged<StaticBVHBoxND<DIMENSION_NO, TScalar, IS_CONTIOGUOS_CONTAINER, CHILD_NUM>>;
+  template<dim_t DIMENSION_NO, typename TScalar = BaseGeometryType, bool IS_CONTIGUOUS_CONTAINER = true, int CHILD_NUM = 2>
+  using StaticBVHBoxManagedND = OrthoTreeManaged<StaticBVHBoxND<DIMENSION_NO, TScalar, IS_CONTIGUOUS_CONTAINER, CHILD_NUM>>;
 
   // BVH for points
   using StaticBVHPoint1DM = StaticBVHPointManagedND<1, BaseGeometryType>;
@@ -14192,10 +15295,16 @@ namespace OrthoTree
   template<dim_t DIMENSION_NO, int CHILD_NUM = 8>
   using StaticBVHNBoxMapManagedND = StaticBVHBoxManagedND<DIMENSION_NO, BaseGeometryType, false, CHILD_NUM>;
 } // namespace OrthoTree
+#endif // ORTHOTREE__BVH_H_INCLUDED
 
 
 #ifndef ORTHOTREE_SERIALIZATION_H
 #define ORTHOTREE_SERIALIZATION_H
+
+#if defined(ORTHOTREE__USE_PMR) || defined(_MSC_VER)
+#ifndef ORTHOTREE__DISABLE_PMR
+#define ORTHOTREE_IS_PMR_USED
+#endif // !ORTHOTREE__DISABLE_PMR
 #endif
 
 
@@ -14283,6 +15392,8 @@ namespace OrthoTree
       ar& OrthoTree::make_size_tag(size);
       if (OrthoTree::is_loading_archive(ar))
       {
+        if (size > N)
+          throw std::runtime_error("detail::inplace_vector capacity exceeded during deserialization");
         val.clear();
         for (std::size_t i = 0; i < size; ++i)
         {
@@ -14304,13 +15415,168 @@ namespace OrthoTree
       ar& ORTHOTREE_NVP_M(si, m_maxDepthID);
     }
 
+    template<typename TFloatGA>
+    inline constexpr bool IsCanonicalVectorV =
+      std::is_same_v<typename TFloatGA::Vector, std::array<typename TFloatGA::FloatScalar, TFloatGA::DIMENSION_NO>>;
+
+    template<typename TFloatGA>
+    inline constexpr bool IsCanonicalBoxV =
+      std::is_same_v<typename TFloatGA::Box, BoundingBoxND<TFloatGA::DIMENSION_NO, typename TFloatGA::FloatScalar>>;
+
+    template<typename TFloatGA>
+    constexpr std::array<typename TFloatGA::FloatScalar, TFloatGA::DIMENSION_NO> ConvertVectorToCanonical(typename TFloatGA::Vector const& point) noexcept
+    {
+      std::array<typename TFloatGA::FloatScalar, TFloatGA::DIMENSION_NO> out{};
+      for (dim_t d = 0; d < TFloatGA::DIMENSION_NO; ++d)
+        out[d] = TFloatGA::GetPointC(point, d);
+      return out;
+    }
+
+    template<typename TFloatGA>
+    constexpr typename TFloatGA::Vector ConvertCanonicalToVector(std::array<typename TFloatGA::FloatScalar, TFloatGA::DIMENSION_NO> const& arr) noexcept
+    {
+      auto out = TFloatGA::MakePoint();
+      for (dim_t d = 0; d < TFloatGA::DIMENSION_NO; ++d)
+        TFloatGA::SetPointC(out, d, arr[d]);
+      return out;
+    }
+
+    template<typename TFloatGA>
+    constexpr BoundingBoxND<TFloatGA::DIMENSION_NO, typename TFloatGA::FloatScalar> ConvertBoxToCanonical(typename TFloatGA::Box const& box) noexcept
+    {
+      BoundingBoxND<TFloatGA::DIMENSION_NO, typename TFloatGA::FloatScalar> out{};
+      for (dim_t d = 0; d < TFloatGA::DIMENSION_NO; ++d)
+      {
+        out.Min[d] = TFloatGA::GetBoxMinC(box, d);
+        out.Max[d] = TFloatGA::GetBoxMaxC(box, d);
+      }
+      return out;
+    }
+
+    template<typename TFloatGA>
+    constexpr typename TFloatGA::Box ConvertCanonicalToBox(BoundingBoxND<TFloatGA::DIMENSION_NO, typename TFloatGA::FloatScalar> const& box) noexcept
+    {
+      auto out = TFloatGA::MakeBox();
+      for (dim_t d = 0; d < TFloatGA::DIMENSION_NO; ++d)
+      {
+        TFloatGA::SetBoxMinC(out, d, box.Min[d]);
+        TFloatGA::SetBoxMaxC(out, d, box.Max[d]);
+      }
+      return out;
+    }
+
+    template<typename TFloatGA, template<typename> class TBoxMinSize>
+    constexpr TBoxMinSize<std::array<typename TFloatGA::FloatScalar, TFloatGA::DIMENSION_NO>> ConvertMinSizeToCanonical(
+      TBoxMinSize<typename TFloatGA::Vector> const& geom) noexcept
+    {
+      return { ConvertVectorToCanonical<TFloatGA>(geom.minPoint), ConvertVectorToCanonical<TFloatGA>(geom.size) };
+    }
+
+    template<typename TFloatGA, template<typename> class TBoxMinSize>
+    constexpr TBoxMinSize<typename TFloatGA::Vector> ConvertCanonicalToMinSize(
+      TBoxMinSize<std::array<typename TFloatGA::FloatScalar, TFloatGA::DIMENSION_NO>> const& geom) noexcept
+    {
+      return { ConvertCanonicalToVector<TFloatGA>(geom.minPoint), ConvertCanonicalToVector<TFloatGA>(geom.size) };
+    }
+
+    template<typename TFloatGA, typename TArchive, typename TBox>
+    void serializeAdapterBox(TArchive& ar, char const* name, TBox& box)
+    {
+      if constexpr (IsCanonicalBoxV<TFloatGA>)
+      {
+        ar& OrthoTree::make_nvp(name, box);
+      }
+      else
+      {
+        auto canonical = OrthoTree::is_loading_archive(ar) ? BoundingBoxND<TFloatGA::DIMENSION_NO, typename TFloatGA::FloatScalar>{}
+                                                           : ConvertBoxToCanonical<TFloatGA>(box);
+        ar& OrthoTree::make_nvp(name, canonical);
+        if (OrthoTree::is_loading_archive(ar))
+          box = ConvertCanonicalToBox<TFloatGA>(canonical);
+      }
+    }
+
+    template<typename TFloatGA, typename TArchive, typename TGeom>
+    void serializeAdapterGeometry(TArchive& ar, char const* name, TGeom& geom)
+    {
+      if constexpr (std::is_same_v<TGeom, std::monostate> || IsCanonicalVectorV<TFloatGA>)
+      {
+        ar& OrthoTree::make_nvp(name, geom);
+      }
+      else if constexpr (std::is_same_v<TGeom, typename TFloatGA::Vector>)
+      {
+        auto canonical = OrthoTree::is_loading_archive(ar) ? std::array<typename TFloatGA::FloatScalar, TFloatGA::DIMENSION_NO>{}
+                                                           : ConvertVectorToCanonical<TFloatGA>(geom);
+        ar& OrthoTree::make_nvp(name, canonical);
+        if (OrthoTree::is_loading_archive(ar))
+          geom = ConvertCanonicalToVector<TFloatGA>(canonical);
+      }
+      else
+      {
+        auto canonical =
+          OrthoTree::is_loading_archive(ar) ? decltype(ConvertMinSizeToCanonical<TFloatGA>(geom)){} : ConvertMinSizeToCanonical<TFloatGA>(geom);
+        ar& OrthoTree::make_nvp(name, canonical);
+        if (OrthoTree::is_loading_archive(ar))
+          geom = ConvertCanonicalToMinSize<TFloatGA>(canonical);
+      }
+    }
+
+    template<typename TFloatGA, typename TArchive, typename TContainer>
+    void serializeAdapterGeometryVector(TArchive& ar, char const* name, TContainer& vec)
+    {
+      if constexpr (std::is_same_v<TContainer, std::monostate> || IsCanonicalVectorV<TFloatGA>)
+      {
+        ar& OrthoTree::make_nvp(name, vec);
+      }
+      else if constexpr (std::is_same_v<typename TContainer::value_type, typename TFloatGA::Vector>)
+      {
+        using Canonical = std::array<typename TFloatGA::FloatScalar, TFloatGA::DIMENSION_NO>;
+        std::vector<Canonical> canonical;
+        if (!OrthoTree::is_loading_archive(ar))
+        {
+          canonical.reserve(vec.size());
+          for (auto const& item : vec)
+            canonical.push_back(ConvertVectorToCanonical<TFloatGA>(item));
+        }
+        ar& OrthoTree::make_nvp(name, canonical);
+        if (OrthoTree::is_loading_archive(ar))
+        {
+          vec.resize(canonical.size(), TFloatGA::MakePoint());
+          for (std::size_t i = 0; i < canonical.size(); ++i)
+            vec[i] = ConvertCanonicalToVector<TFloatGA>(canonical[i]);
+        }
+      }
+      else
+      {
+        using TGeom = typename TContainer::value_type;
+        using Canonical = decltype(ConvertMinSizeToCanonical<TFloatGA>(std::declval<TGeom const&>()));
+        std::vector<Canonical> canonical;
+        if (!OrthoTree::is_loading_archive(ar))
+        {
+          canonical.reserve(vec.size());
+          for (auto const& item : vec)
+            canonical.push_back(ConvertMinSizeToCanonical<TFloatGA>(item));
+        }
+        ar& OrthoTree::make_nvp(name, canonical);
+        if (OrthoTree::is_loading_archive(ar))
+        {
+          vec.clear();
+          vec.reserve(canonical.size());
+          for (auto const& item : canonical)
+            vec.push_back(ConvertCanonicalToMinSize<TFloatGA>(item));
+        }
+      }
+    }
+
     template<typename TArchive, typename TGeometryAdapter>
     void serialize(TArchive& ar, GridSpaceIndexing<TGeometryAdapter>& grid)
     {
+      using FloatGA = FloatGeometryAdapterOf<TGeometryAdapter>;
+
       ar& ORTHOTREE_NVP_M(grid, m_maxRasterResolution);
       ar& ORTHOTREE_NVP_M(grid, m_maxRasterID);
-      ar& ORTHOTREE_NVP_M(grid, m_boxSpace);
-      ar& ORTHOTREE_NVP_M(grid, m_sizeInDimensions);
+      serializeAdapterBox<FloatGA>(ar, "m_boxSpace", grid.m_boxSpace);
+      serializeAdapterGeometry<FloatGA>(ar, "m_sizeInDimensions", grid.m_sizeInDimensions);
       ar& ORTHOTREE_NVP_M(grid, m_volumeOfOverallSpace);
       ar& ORTHOTREE_NVP_M(grid, m_rasterization);
     }
@@ -14331,18 +15597,25 @@ namespace OrthoTree
       ar& ORTHOTREE_NVP_M(factors, derasterizerFactors);
     }
 
-    template<typename TArchive, std::size_t C, typename NID, typename CID, typename EID, typename NG>
-    void serialize(TArchive& ar, OrthoTreeNodeData<C, NID, CID, EID, NG>& node)
+    template<typename TArchive, std::size_t C, typename NID, typename CID, typename EID, typename NG, typename TFloatGA>
+    void serialize(TArchive& ar, OrthoTreeNodeData<C, NID, CID, EID, NG, TFloatGA>& node)
     {
-      using Node = OrthoTreeNodeData<C, NID, CID, EID, NG>;
+      using Node = OrthoTreeNodeData<C, NID, CID, EID, NG, TFloatGA>;
 
       auto serializedVersionID = Node::SERIALIZED_VERSION_ID;
       ar& ORTHOTREE_NVP(serializedVersionID);
+      if (OrthoTree::is_loading_archive(ar) && serializedVersionID > Node::SERIALIZED_VERSION_ID)
+        throw std::runtime_error("Unsupported OrthoTreeNodeData serialized version");
 
       ar& ORTHOTREE_NVP_M(node, m_children);
       ar& ORTHOTREE_NVP_M(node, m_childIndex);
       if constexpr (!std::is_same_v<NG, std::monostate>)
-        ar& ORTHOTREE_NVP_M(node, m_geometry);
+      {
+        if constexpr (std::is_void_v<TFloatGA>)
+          ar& ORTHOTREE_NVP_M(node, m_geometry);
+        else
+          serializeAdapterGeometry<TFloatGA>(ar, "m_geometry", node.m_geometry);
+      }
     }
 
 
@@ -14388,6 +15661,8 @@ namespace OrthoTree
       {
         ar& ORTHOTREE_NVP(m_nodeID);
         auto m_entityStorage = StdSpanSerializerProxy<T>(m_segment.segment, [&](std::size_t size) {
+          if (size == 0)
+            throw std::runtime_error("Invalid empty node segment during deserialization");
           m_segment = m_memoryResource.Allocate(size);
           return m_segment.segment;
         });
@@ -14410,6 +15685,8 @@ namespace OrthoTree
       if (OrthoTree::is_loading_archive(ar))
       {
         ar& make_size_tag(nodeCount);
+        if (nodeCount > nodes.size())
+          throw std::runtime_error("MemoryResource nodeCount exceeds node map size");
         for (std::size_t i = 0; i < nodeCount; ++i)
         {
           NodeID nodeID = {};
@@ -14418,7 +15695,12 @@ namespace OrthoTree
 
           ar & m_segment;
 
-          nodes.at(nodeID).GetEntitySegment() = std::move(segment);
+          auto it = nodes.find(nodeID);
+          if (it == nodes.end())
+            throw std::runtime_error("Invalid nodeID in serialized memory resource");
+          if (!it->second.GetEntitySegment().segment.empty())
+            throw std::runtime_error("Duplicate nodeID in serialized memory resource");
+          it->second.GetEntitySegment() = std::move(segment);
         }
       }
       else
@@ -14475,6 +15757,8 @@ namespace OrthoTree
       {
         auto serializedVersionID = MemoryResource<TData>::SERIALIZED_VERSION_ID;
         ar& ORTHOTREE_NVP(serializedVersionID);
+        if (OrthoTree::is_loading_archive(ar) && serializedVersionID > MemoryResource<TData>::SERIALIZED_VERSION_ID)
+          throw std::runtime_error("Unsupported MemoryResource serialized version");
 
         serialized_size_t m_memorySize = 0;
         if (!OrthoTree::is_loading_archive(ar))
@@ -14498,7 +15782,12 @@ namespace OrthoTree
             ar& ORTHOTREE_NVP(m_memorySize);
           }
 
-          m_memoryResource.Init(m_memorySize);
+          constexpr std::size_t kMinPreallocCap = 65536;
+          std::size_t const maxReasonableInit = m_nodes.size() > ((std::numeric_limits<std::size_t>::max)() / 64)
+                                                ? (std::numeric_limits<std::size_t>::max)()
+                                                : (std::max)(kMinPreallocCap, m_nodes.size() * 64);
+          m_memoryResource.Reset();
+          m_memoryResource.Init((std::min<std::size_t>)(m_memorySize, maxReasonableInit));
         }
 
         auto m_content = MemoryResourceContentSerializerProxy(m_memoryResource, m_nodes);
@@ -14513,6 +15802,22 @@ namespace OrthoTree
   } // namespace detail
 
 
+  template<typename TArchive, std::size_t N>
+  auto serialize(TArchive& ar, std::bitset<N>& val) -> std::enable_if_t<is_stl_serialization_enabled_v<TArchive>>
+  {
+    std::string bits;
+    if (!OrthoTree::is_loading_archive(ar))
+      bits = val.to_string();
+    ar& OrthoTree::make_nvp("bits", bits);
+    if (OrthoTree::is_loading_archive(ar))
+    {
+      if (bits.size() != N)
+        throw std::runtime_error("std::bitset size mismatch during deserialization");
+      val = std::bitset<N>(bits);
+    }
+  }
+
+
   // --- Core Serialization ---
 
   // OrthoTreeCoreBase
@@ -14520,13 +15825,19 @@ namespace OrthoTree
   void serialize(TArchive& ar, OrthoTreeCoreBase<TEntityAdapter, TGeometryAdapter, TConfiguration>& core)
   {
     using TCore = OrthoTreeCoreBase<TEntityAdapter, TGeometryAdapter, TConfiguration>;
+    using FloatGA = FloatGeometryAdapterOf<TGeometryAdapter>;
     auto serializedVersionID = TCore::SERIALIZED_VERSION_ID;
     ar& ORTHOTREE_NVP(serializedVersionID);
-    ar& ORTHOTREE_NVP_M(core, m_maxElementNum);
+    if (OrthoTree::is_loading_archive(ar) && serializedVersionID > TCore::SERIALIZED_VERSION_ID)
+      throw std::runtime_error("Unsupported OrthoTreeCoreBase serialized version");
+    std::uint64_t m_maxElementNum = static_cast<std::uint64_t>(core.m_maxElementNum);
+    ar& ORTHOTREE_NVP(m_maxElementNum);
+    if (OrthoTree::is_loading_archive(ar))
+      core.m_maxElementNum = static_cast<std::size_t>(m_maxElementNum);
     ar& ORTHOTREE_NVP_M(core, m_maxDepthID);
-    ar& ORTHOTREE_NVP_M(core, m_nominalTreeBox);
-    ar& ORTHOTREE_NVP_M(core, m_realTreeBox);
-    ar& ORTHOTREE_NVP_M(core, m_nodeSize);
+    detail::serializeAdapterGeometry<FloatGA>(ar, "m_nominalTreeBox", core.m_nominalTreeBox);
+    detail::serializeAdapterGeometry<FloatGA>(ar, "m_realTreeBox", core.m_realTreeBox);
+    detail::serializeAdapterGeometryVector<FloatGA>(ar, "m_nodeSize", core.m_nodeSize);
   }
 
   // StaticLinearOrthoTreeCore
@@ -14534,14 +15845,61 @@ namespace OrthoTree
   void serialize(TArchive& ar, StaticLinearOrthoTreeCore<TEntityAdapter, TGeometryAdapter, TConfiguration>& core)
   {
     using TCore = StaticLinearOrthoTreeCore<TEntityAdapter, TGeometryAdapter, TConfiguration>;
+    using FloatGA = FloatGeometryAdapterOf<TGeometryAdapter>;
     auto serializedVersionID = TCore::SERIALIZED_VERSION_ID;
     ar& ORTHOTREE_NVP(serializedVersionID);
+    if (OrthoTree::is_loading_archive(ar) && serializedVersionID > TCore::SERIALIZED_VERSION_ID)
+      throw std::runtime_error("Unsupported StaticLinearOrthoTreeCore serialized version");
 
     ar& make_nvp("base", static_cast<OrthoTreeCoreBase<TEntityAdapter, TGeometryAdapter, TConfiguration>&>(core));
     ar& ORTHOTREE_NVP_M(core, m_nodes);
     ar& ORTHOTREE_NVP_M(core, m_nodeDepthIDs);
     ar& ORTHOTREE_NVP_M(core, m_entityStorage);
-    ar& ORTHOTREE_NVP_M(core, m_nodeGeometry);
+    detail::serializeAdapterGeometryVector<FloatGA>(ar, "m_nodeGeometry", core.m_nodeGeometry);
+    if (OrthoTree::is_loading_archive(ar))
+    {
+      std::visit(
+        [&](auto const& storage) {
+          auto const nodeCount = storage.nodeEntitySegment.size();
+          if (core.m_nodeDepthIDs.size() != nodeCount || storage.nodeChildSegmentBegins.size() > (nodeCount == 0 ? std::size_t{ 1 } : nodeCount + 1))
+            throw std::runtime_error("StaticLinearOrthoTreeCore: node/depth size mismatch");
+
+          if constexpr (TConfiguration::NODE_GEOMETRY_STORAGE != NodeGeometryStorage::None)
+          {
+            if (core.m_nodeGeometry.size() != nodeCount)
+              throw std::runtime_error("StaticLinearOrthoTreeCore: node/geometry size mismatch");
+          }
+
+          if (nodeCount > 0)
+          {
+            std::size_t prevBegin = 0;
+            for (auto const begin : storage.nodeChildSegmentBegins)
+            {
+              if (begin > nodeCount || begin < prevBegin)
+                throw std::runtime_error("StaticLinearOrthoTreeCore: nodeChildSegmentBegins out of range");
+              prevBegin = begin;
+            }
+          }
+
+          auto const maxDepthID = core.GetMaxDepthID();
+          if (maxDepthID != INVALID_DEPTH)
+          {
+            for (auto const depthID : core.m_nodeDepthIDs)
+            {
+              if (depthID > maxDepthID)
+                throw std::runtime_error("StaticLinearOrthoTreeCore: node depth out of range");
+            }
+          }
+
+          auto const entityCount = core.m_entityStorage.size();
+          for (auto const& seg : storage.nodeEntitySegment)
+          {
+            if (seg.begin > entityCount || seg.length > entityCount - seg.begin)
+              throw std::runtime_error("StaticLinearOrthoTreeCore: node entity segment out of range");
+          }
+        },
+        core.m_nodes);
+    }
   }
 
 
@@ -14555,6 +15913,8 @@ namespace OrthoTree
 
     auto serializedVersionID = TCore::SERIALIZED_VERSION_ID;
     ar& ORTHOTREE_NVP(serializedVersionID);
+    if (OrthoTree::is_loading_archive(ar) && serializedVersionID > TCore::SERIALIZED_VERSION_ID)
+      throw std::runtime_error("Unsupported DynamicHashOrthoTreeCore serialized version");
 
     ar& ORTHOTREE_NVP_M(core, m_nodes);
     ar& ORTHOTREE_NVP_M(core, m_reverseMap);
@@ -14570,15 +15930,47 @@ namespace OrthoTree
   void serialize(TArchive& ar, StaticBVHLinearCore<TEntityAdapter, TGeometryAdapter, TConfiguration>& core)
   {
     using TCore = StaticBVHLinearCore<TEntityAdapter, TGeometryAdapter, TConfiguration>;
+    using FloatGA = FloatGeometryAdapterOf<TGeometryAdapter>;
 
     auto serializedVersionID = TCore::SERIALIZED_VERSION_ID;
     ar& ORTHOTREE_NVP(serializedVersionID);
+    if (OrthoTree::is_loading_archive(ar) && serializedVersionID > TCore::SERIALIZED_VERSION_ID)
+      throw std::runtime_error("Unsupported StaticBVHLinearCore serialized version");
 
     ar& ORTHOTREE_NVP_M(core, m_maxDepthNo);
-    ar& ORTHOTREE_NVP_M(core, m_maxElementNum);
+    std::uint64_t m_maxElementNum = static_cast<std::uint64_t>(core.m_maxElementNum);
+    ar& ORTHOTREE_NVP(m_maxElementNum);
+    if (OrthoTree::is_loading_archive(ar))
+      core.m_maxElementNum = static_cast<std::size_t>(m_maxElementNum);
     ar& ORTHOTREE_NVP_M(core, m_entityStorage);
-    ar& ORTHOTREE_NVP_M(core, m_nodeGeometry);
+    detail::serializeAdapterGeometryVector<FloatGA>(ar, "m_nodeGeometry", core.m_nodeGeometry);
     ar& ORTHOTREE_NVP_M(core, m_nodes);
+    if (OrthoTree::is_loading_archive(ar))
+    {
+      std::visit(
+        [&](auto const& storage) {
+          auto const nodeCount = storage.nodeEntitySegment.size();
+          if (core.m_nodeGeometry.size() != nodeCount || storage.nodeChildSegmentBegins.size() > (nodeCount == 0 ? std::size_t{ 1 } : nodeCount + 1))
+            throw std::runtime_error("StaticBVHLinearCore: node/geometry size mismatch");
+          if (nodeCount > 0)
+          {
+            std::size_t prevBegin = 0;
+            for (auto const begin : storage.nodeChildSegmentBegins)
+            {
+              if (begin > nodeCount || begin < prevBegin)
+                throw std::runtime_error("StaticBVHLinearCore: nodeChildSegmentBegins out of range");
+              prevBegin = begin;
+            }
+          }
+          auto const entityCount = core.m_entityStorage.size();
+          for (auto const& seg : storage.nodeEntitySegment)
+          {
+            if (seg.begin > entityCount || seg.length > entityCount - seg.begin)
+              throw std::runtime_error("StaticBVHLinearCore: node entity segment out of range");
+          }
+        },
+        core.m_nodes);
+    }
   }
 
 
@@ -14619,6 +16011,7 @@ namespace OrthoTree
   }
 #endif
 } // namespace OrthoTree
+#endif // ORTHOTREE_SERIALIZATION_H
 
 
 namespace OrthoTree
@@ -14648,6 +16041,8 @@ namespace OrthoTree
   {
     serialized_size_t size = static_cast<serialized_size_t>(N);
     ar& make_size_tag(size);
+    if (OrthoTree::is_loading_archive(ar) && size != static_cast<serialized_size_t>(N))
+      throw std::runtime_error("std::array size mismatch during deserialization");
     for (auto& item : val)
       ar & item;
   }
@@ -14751,7 +16146,8 @@ namespace OrthoTree
 {
   // std::unique_ptr
   template<typename TArchive, typename T, typename D>
-  auto serialize(TArchive& ar, std::unique_ptr<T, D>& val) -> std::enable_if_t<is_stl_serialization_enabled_v<TArchive>>
+  auto serialize(TArchive& ar, std::unique_ptr<T, D>& val)
+    -> std::enable_if_t<is_stl_serialization_enabled_v<TArchive> && !std::is_unbounded_array_v<T>>
   {
     bool has_value = (val != nullptr);
     ar& make_nvp("has_value", has_value);
@@ -14760,9 +16156,9 @@ namespace OrthoTree
     {
       if (has_value)
       {
-        T item;
+        T item{};
         ar& make_nvp("value", item);
-        val = std::unique_ptr<T, D>(new T(std::move(item)));
+        val.reset(new T(std::move(item)));
       }
       else
         val.reset();
@@ -14776,7 +16172,7 @@ namespace OrthoTree
 
   // std::shared_ptr
   template<typename TArchive, typename T>
-  auto serialize(TArchive& ar, std::shared_ptr<T>& val) -> std::enable_if_t<is_stl_serialization_enabled_v<TArchive>>
+  auto serialize(TArchive& ar, std::shared_ptr<T>& val) -> std::enable_if_t<is_stl_serialization_enabled_v<TArchive> && !std::is_unbounded_array_v<T>>
   {
     bool has_value = (val != nullptr);
     ar& make_nvp("has_value", has_value);
@@ -14785,7 +16181,7 @@ namespace OrthoTree
     {
       if (has_value)
       {
-        T item;
+        T item{};
         ar& make_nvp("value", item);
         val = std::make_shared<T>(std::move(item));
       }
@@ -14837,16 +16233,22 @@ namespace OrthoTree
   template<typename TArchive, typename... Types>
   auto serialize(TArchive& ar, std::variant<Types...>& val) -> std::enable_if_t<is_stl_serialization_enabled_v<TArchive>>
   {
+    if (!ar.is_loading() && val.valueless_by_exception())
+      throw std::runtime_error("Cannot serialize valueless std::variant");
+
     serialized_size_t index = static_cast<serialized_size_t>(val.index());
     ar& make_nvp("index", index);
 
     if (ar.is_loading())
     {
+      if (index >= sizeof...(Types))
+        throw std::runtime_error("std::variant index out of range during deserialization");
+
       auto load_variant_index = [&]<std::size_t I>(std::integral_constant<std::size_t, I>) {
         if (I == index)
         {
           using T = std::variant_alternative_t<I, std::variant<Types...>>;
-          T item;
+          T item{};
           ar& make_nvp("value", item);
           val = std::move(item);
           return true;
@@ -14883,14 +16285,27 @@ namespace OrthoTree
     ar& make_size_tag(size);
     if (ar.is_loading())
     {
-      val.resize(size);
-      for (auto& item : val)
+      val.clear();
+      val.reserve((std::min<std::size_t>)(size, 1024));
+      for (serialized_size_t i = 0; i < size; ++i)
+      {
+        T item{};
         ar & item;
+        val.push_back(std::move(item));
+      }
     }
     else
     {
-      for (auto& item : val)
-        ar & item;
+      if constexpr (std::is_same_v<T, bool>)
+      {
+        for (bool item : val)
+          ar & item;
+      }
+      else
+      {
+        for (auto& item : val)
+          ar & item;
+      }
     }
   }
 
@@ -14903,6 +16318,8 @@ namespace OrthoTree
     ar& make_size_tag(size);
     if (ar.is_loading())
     {
+      if (size > N)
+        throw std::runtime_error("std::inplace_vector capacity exceeded during deserialization");
       val.clear();
       for (std::size_t i = 0; i < size; ++i)
       {
@@ -14922,7 +16339,6 @@ namespace OrthoTree
 
 #ifndef ORTHOTREE_SERIALIZATION_BINARY_ARCHIVE_H
 #define ORTHOTREE_SERIALIZATION_BINARY_ARCHIVE_H
-#endif
 
 
 namespace OrthoTree
@@ -14954,14 +16370,40 @@ namespace OrthoTree
   class BinaryArchive
   {
   protected:
-    std::iostream& m_stream;
+    std::istream* m_istream = nullptr;
+    std::ostream* m_ostream = nullptr;
     bool m_is_loading;
     Endianness m_target_endian;
 
+    void read_bytes(char* dst, std::size_t count)
+    {
+      if (!m_istream || !m_istream->read(dst, static_cast<std::streamsize>(count)))
+        throw std::runtime_error("BinaryArchive: stream read failed");
+    }
+
+    void write_bytes(char const* src, std::size_t count)
+    {
+      if (!m_ostream || !m_ostream->write(src, static_cast<std::streamsize>(count)))
+        throw std::runtime_error("BinaryArchive: stream write failed");
+    }
+
   public:
     BinaryArchive(std::iostream& stream, bool is_loading, Endianness target_endian = Endianness::Little)
-    : m_stream(stream)
+    : m_istream(&stream)
+    , m_ostream(&stream)
     , m_is_loading(is_loading)
+    , m_target_endian(target_endian)
+    {}
+
+    BinaryArchive(std::istream& stream, Endianness target_endian = Endianness::Little)
+    : m_istream(&stream)
+    , m_is_loading(true)
+    , m_target_endian(target_endian)
+    {}
+
+    BinaryArchive(std::ostream& stream, Endianness target_endian = Endianness::Little)
+    : m_ostream(&stream)
+    , m_is_loading(false)
     , m_target_endian(target_endian)
     {}
 
@@ -14971,36 +16413,71 @@ namespace OrthoTree
     template<typename T>
     BinaryArchive& operator&(T& val)
     {
-      if constexpr (std::is_arithmetic_v<T>)
+      if constexpr (std::is_same_v<T, bool>)
       {
         if (m_is_loading)
         {
-          m_stream.read(reinterpret_cast<char*>(&val), sizeof(T));
+          uint8_t raw = 0;
+          read_bytes(reinterpret_cast<char*>(&raw), sizeof(raw));
+          val = (raw != 0);
+        }
+        else
+        {
+          uint8_t raw = val ? 1 : 0;
+          write_bytes(reinterpret_cast<char const*>(&raw), sizeof(raw));
+        }
+      }
+      else if constexpr (std::is_arithmetic_v<T>)
+      {
+        if (m_is_loading)
+        {
+          T tmp{};
+          read_bytes(reinterpret_cast<char*>(&tmp), sizeof(T));
           if (m_target_endian != native_endian)
-            val = swap_endian(val);
+            tmp = swap_endian(tmp);
+          val = tmp;
         }
         else
         {
           T out = val;
           if (m_target_endian != native_endian)
             out = swap_endian(val);
-          m_stream.write(reinterpret_cast<const char*>(&out), sizeof(T));
+          write_bytes(reinterpret_cast<const char*>(&out), sizeof(T));
         }
       }
       else if constexpr (std::is_same_v<T, std::string>)
       {
         if (m_is_loading)
         {
-          serialized_size_t size;
+          serialized_size_t size = 0;
           (*this)(size);
-          val.resize(size);
-          m_stream.read(val.data(), size);
+          val.clear();
+          constexpr std::size_t chunkCap = 65536;
+          if (size <= chunkCap)
+          {
+            val.resize(size);
+            if (size > 0)
+              read_bytes(val.data(), size);
+          }
+          else
+          {
+            std::size_t remaining = size;
+            std::string chunk(chunkCap, '\0');
+            while (remaining > 0)
+            {
+              std::size_t const step = remaining < chunkCap ? remaining : chunkCap;
+              read_bytes(chunk.data(), step);
+              val.append(chunk.data(), step);
+              remaining -= step;
+            }
+          }
         }
         else
         {
           serialized_size_t size = static_cast<serialized_size_t>(val.size());
           (*this)(size);
-          m_stream.write(val.data(), size);
+          if (size > 0)
+            write_bytes(val.data(), size);
         }
       }
       else if constexpr (requires { val.serialize(*this); })
@@ -15024,18 +16501,24 @@ namespace OrthoTree
         throw std::runtime_error("Cannot load into const object");
       }
 
-      if constexpr (std::is_arithmetic_v<T>)
+      if constexpr (std::is_same_v<T, bool>)
+      {
+        uint8_t raw = val ? 1 : 0;
+        write_bytes(reinterpret_cast<char const*>(&raw), sizeof(raw));
+      }
+      else if constexpr (std::is_arithmetic_v<T>)
       {
         T out = val;
         if (m_target_endian != native_endian)
           out = swap_endian(val);
-        m_stream.write(reinterpret_cast<const char*>(&out), sizeof(T));
+        write_bytes(reinterpret_cast<const char*>(&out), sizeof(T));
       }
       else if constexpr (std::is_same_v<T, std::string>)
       {
         serialized_size_t size = static_cast<serialized_size_t>(val.size());
         (*this)(size);
-        m_stream.write(val.data(), size);
+        if (size > 0)
+          write_bytes(val.data(), size);
       }
       else if constexpr (requires { val.serialize(*this); })
       {
@@ -15074,16 +16557,16 @@ namespace OrthoTree
   class BinaryOutputArchive : public BinaryArchive
   {
   public:
-    BinaryOutputArchive(std::iostream& stream, Endianness target_endian = Endianness::Little)
-    : BinaryArchive(stream, false, target_endian)
+    BinaryOutputArchive(std::ostream& stream, Endianness target_endian = Endianness::Little)
+    : BinaryArchive(stream, target_endian)
     {}
   };
 
   class BinaryInputArchive : public BinaryArchive
   {
   public:
-    BinaryInputArchive(std::iostream& stream, Endianness target_endian = Endianness::Little)
-    : BinaryArchive(stream, true, target_endian)
+    BinaryInputArchive(std::istream& stream, Endianness target_endian = Endianness::Little)
+    : BinaryArchive(stream, target_endian)
     {}
   };
 
@@ -15109,6 +16592,7 @@ namespace OrthoTree
   {};
 
 } // namespace OrthoTree
+#endif // ORTHOTREE_SERIALIZATION_BINARY_ARCHIVE_H
 
 // --- Start of Guarded Adapter: MSGPACK ---
 #if defined(ORTHOTREE_SERIALIZATION_MSGPACK_SUPPORT) || defined(MSGPACK_HPP)
@@ -15116,7 +16600,6 @@ namespace OrthoTree
 
 #ifndef ORTHOTREE_SERIALIZATION_MSGPACK_ARCHIVE_H
 #define ORTHOTREE_SERIALIZATION_MSGPACK_ARCHIVE_H
-#endif
 
 
 #ifndef ORTHOTREE_SERIALIZATION_MSGPACK_INCLUDE
@@ -15182,7 +16665,14 @@ namespace OrthoTree
     }
 
     template<typename T>
-    auto operator&(T& val) -> std::enable_if_t<!is_size_tag_v<std::remove_cv_t<T>>, MsgPackArchive&>
+    auto operator&(T& val) -> std::enable_if_t<!is_size_tag_v<std::remove_cv_t<T>> && !is_nvp_v<std::remove_cv_t<T>>, MsgPackArchive&>
+    {
+      serialize_value(val);
+      return *this;
+    }
+
+    template<typename T>
+    auto operator&(T const& val) -> std::enable_if_t<!is_size_tag_v<std::remove_cv_t<T>> && !is_nvp_v<std::remove_cv_t<T>>, MsgPackArchive&>
     {
       serialize_value(val);
       return *this;
@@ -15197,7 +16687,7 @@ namespace OrthoTree
 
   protected:
     template<typename T>
-    void serialize_value(T& val)
+    void serialize_value(T const& val)
     {
       if constexpr (std::is_arithmetic_v<T>)
       {
@@ -15215,13 +16705,13 @@ namespace OrthoTree
       {
         m_packer.pack_nil();
       }
-      else if constexpr (requires { val.serialize(*this); })
+      else if constexpr (requires { const_cast<T&>(val).serialize(*this); })
       {
-        val.serialize(*this);
+        const_cast<T&>(val).serialize(*this);
       }
       else if constexpr (is_stl_serialization_enabled_v<MsgPackArchive>)
       {
-        serialize(*this, val);
+        serialize(*this, const_cast<T&>(val));
       }
       else
       {
@@ -15230,6 +16720,7 @@ namespace OrthoTree
     }
   };
 } // namespace OrthoTree
+#endif // ORTHOTREE_SERIALIZATION_MSGPACK_ARCHIVE_H
 
 #endif
 // --- End of Guarded Adapter: MSGPACK ---
@@ -15439,6 +16930,7 @@ namespace XYZ
 
 
   using OcreePointC = OrthoTreeManaged<OctreePoint>;
+  using OctreePointM = OcreePointC;
 
   template<bool IS_LOOSE_TREE = true>
   using OctreeBoxCs = OrthoTreeManaged<OctreeBox<IS_LOOSE_TREE>>;
@@ -15466,13 +16958,14 @@ namespace XYZ
   using OctreeBoxMap = OrthoTreeBase<BoxEntityMapAdapter<XYZBoundingBox3D>, XYZGeometryAdapter, BoxConfiguration<IS_LOOSE_TREE>>;
 
   using OcreePointMapC = OrthoTreeManaged<OctreePointMap>;
+  using OctreePointMapM = OcreePointMapC;
 
   template<bool IS_LOOSE_TREE = true>
   using OctreeBoxMapCs = OrthoTreeManaged<OctreeBoxMap<IS_LOOSE_TREE>>;
   using OctreeBoxMapM = OctreeBoxMapCs<true>;
 } // namespace XYZ
 
-namespace OrthoTree
+namespace BasicTypesXYZ
 {
   // BasicTypesXYZ::Point2D
   template<typename TArchive>
@@ -15538,7 +17031,16 @@ namespace OrthoTree
     ar& ORTHOTREE_NVP_M(plane, OrigoDistance);
     ar& ORTHOTREE_NVP_M(plane, Normal);
   }
-} // namespace OrthoTree
+
+#if defined(ORTHOTREE_SERIALIZATION_BOOST_ARCHIVE_AVAILABLE)
+  template<typename TArchive, typename T>
+    requires(!OrthoTree::detail::is_cereal_archive_v<TArchive> && requires(TArchive& a, T& v) { serialize(a, v); })
+  inline void serialize(TArchive& ar, T& t, const unsigned int /*version*/)
+  {
+    serialize(ar, t);
+  }
+#endif
+} // namespace BasicTypesXYZ
 
 // --- Start of Guarded Adapter: EIGEN ---
 #if defined(ORTHOTREE_EIGEN_SUPPORT) || defined(EIGEN_GEOMETRY_MODULE_H)
@@ -15551,6 +17053,7 @@ namespace OrthoTree
 #ifdef _MSC_VER
 // Warning: std::optional + Eigen::AlignedBox: "structure was padded due to alignment specifier"
 // Disable: This value will be immediately converted to another type, there is no alignment relevant instructions.
+#pragma warning(push)
 #pragma warning(disable : 4324)
 #endif
 
@@ -15582,16 +17085,16 @@ namespace OrthoTree
       static constexpr dim_t DIMENSION_NO = AmbientDim;
       static constexpr FloatScalar BASE_TOLERANCE = std::numeric_limits<FloatScalar>::epsilon() * FloatScalar(10);
 
-      static constexpr Vector MakePoint() noexcept { return {}; };
-      static constexpr Box MakeBox() noexcept { return {}; };
+      static Vector MakePoint() noexcept { return Vector::Zero(); }
+      static Box MakeBox() noexcept { return Box(Vector::Zero(), Vector::Zero()); }
 
       static constexpr Scalar GetPointC(Vector const& point, dim_t dimensionID) noexcept { return point(dimensionID); }
       static constexpr void SetPointC(Vector& point, dim_t dimensionID, Scalar value) noexcept { point(dimensionID) = value; }
 
-      static constexpr Scalar GetBoxMinC(Box const& box, dim_t dimensionID) { return box.min()(dimensionID); }
-      static constexpr Scalar GetBoxMaxC(Box const& box, dim_t dimensionID) { return box.max()(dimensionID); }
-      static constexpr void SetBoxMinC(Box& box, dim_t dimensionID, Scalar value) { box.min()(dimensionID) = value; }
-      static constexpr void SetBoxMaxC(Box& box, dim_t dimensionID, Scalar value) { box.max()(dimensionID) = value; }
+      static constexpr Scalar GetBoxMinC(Box const& box, dim_t dimensionID) noexcept { return box.min()(dimensionID); }
+      static constexpr Scalar GetBoxMaxC(Box const& box, dim_t dimensionID) noexcept { return box.max()(dimensionID); }
+      static constexpr void SetBoxMinC(Box& box, dim_t dimensionID, Scalar value) noexcept { box.min()(dimensionID) = value; }
+      static constexpr void SetBoxMaxC(Box& box, dim_t dimensionID, Scalar value) noexcept { box.max()(dimensionID) = value; }
 
       static constexpr Vector const& GetRayDirection(Ray const& ray) noexcept { return ray.direction(); }
       static constexpr Vector const& GetRayOrigin(Ray const& ray) noexcept { return ray.origin(); }
@@ -15601,7 +17104,7 @@ namespace OrthoTree
     };
 
     template<typename TScalar, int AmbientDim>
-    struct EigenGeometryAdapter : GeneralGeometryAdapter<EigenBaseGeometryAdapter<TScalar, AmbientDim>>
+    struct EigenGeometryAdapter : GeneralGeometryAdapter<EigenBaseGeometryAdapter<TScalar, AmbientDim>, EigenGeometryAdapter<TScalar, AmbientDim>>
     {
       using Base = EigenBaseGeometryAdapter<TScalar, AmbientDim>;
 
@@ -15616,26 +17119,50 @@ namespace OrthoTree
 
       static constexpr Scalar Size2(Vector const& v) noexcept { return v.squaredNorm(); }
 
-      static constexpr Scalar Size(Vector const& v) noexcept { return v.norm(); }
+      static constexpr FloatScalar Size(Vector const& v) noexcept
+      {
+        if constexpr (std::is_same_v<Scalar, FloatScalar>)
+          return v.norm();
+        else
+          return v.template cast<FloatScalar>().norm();
+      }
 
       static constexpr Vector Add(Vector const& v1, Vector const& v2) noexcept { return v1 + v2; }
 
       static constexpr Vector Subtract(Vector const& v1, Vector const& v2) noexcept { return v1 - v2; }
 
-      static constexpr Vector Multiply(Vector const& v, FloatScalar scalarFactor) noexcept { return v * scalarFactor; }
+      static constexpr Vector Multiply(Vector const& v, FloatScalar scalarFactor) noexcept
+      {
+        if constexpr (std::is_same_v<Scalar, FloatScalar>)
+          return v * scalarFactor;
+        else
+          return (v.template cast<FloatScalar>() * scalarFactor).template cast<Scalar>();
+      }
 
       static constexpr Scalar Dot(Vector const& v1, Vector const& v2) noexcept { return v1.dot(v2); }
 
-      static constexpr Scalar Distance(Vector const& v1, Vector const& v2) noexcept { return Size(v1 - v2); }
+      static constexpr FloatScalar Distance(Vector const& v1, Vector const& v2) noexcept { return Size(v1 - v2); }
 
       static constexpr Scalar Distance2(Vector const& v1, Vector const& v2) noexcept { return Size2(v1 - v2); }
 
       static constexpr bool ArePointsEqual(Vector const& v1, Vector const& v2, FloatScalar tolerance) noexcept
       {
-        return Distance2(v1, v2) <= tolerance * tolerance;
+        if (!(tolerance >= FloatScalar(0)))
+          return false;
+
+        return static_cast<FloatScalar>(Distance2(v1, v2)) <= tolerance * tolerance;
       }
 
-      static constexpr bool IsNormalizedVector(Vector const& normal) noexcept { return std::abs(Size2(normal) - 1.0) < 0.000001; }
+      static bool AreBoxesEqual(Box const& boxL, Box const& boxR, FloatScalar tolerance) noexcept
+      {
+        return ((boxL.min().template cast<FloatScalar>() - boxR.min().template cast<FloatScalar>()).cwiseAbs().array() <= tolerance).all() &&
+               ((boxL.max().template cast<FloatScalar>() - boxR.max().template cast<FloatScalar>()).cwiseAbs().array() <= tolerance).all();
+      }
+
+      static constexpr bool IsNormalizedVector(Vector const& normal) noexcept
+      {
+        return std::abs(static_cast<FloatScalar>(Size2(normal)) - FloatScalar(1)) < FloatScalar(0.000001);
+      }
 
       static Box GetBoxOfPoints(std::span<Vector const> const& points) noexcept
       {
@@ -15691,7 +17218,7 @@ namespace Eigen
   using EigenOrthoTreeBoxSpan =
     OrthoTree::OrthoTreeBase<OrthoTree::BoxEntitySpanAdapter<AlignedBox<TScalar, AmbientDim>>, EigenGeometryAdapter<TScalar, AmbientDim>, OrthoTree::BoxConfiguration<IS_LOOSE_TREE>>;
 
-  template<typename TScalar, int AmbientDim, typename TContainer = std::unordered_map<OrthoTree::index_t, AlignedBox<TScalar, AmbientDim>>>
+  template<typename TScalar, int AmbientDim, typename TContainer = std::unordered_map<OrthoTree::index_t, Matrix<TScalar, AmbientDim, 1>>>
   using EigenOrthoTreePointMap =
     OrthoTree::OrthoTreeBase<OrthoTree::PointEntityMapAdapter<Matrix<TScalar, AmbientDim, 1>, TContainer>, EigenGeometryAdapter<TScalar, AmbientDim>, OrthoTree::PointConfiguration<>>;
 
@@ -15708,7 +17235,7 @@ namespace Eigen
   template<typename TScalar, int AmbientDim, bool IS_LOOSE_TREE = true>
   using OrthoTreeManagedBox = OrthoTree::OrthoTreeManaged<EigenOrthoTreeBoxSpan<TScalar, AmbientDim, IS_LOOSE_TREE>>;
 
-  template<typename TScalar, int AmbientDim, bool IS_LOOSE_TREE = true, typename TContainer = std::unordered_map<OrthoTree::index_t, AlignedBox<TScalar, AmbientDim>>>
+  template<typename TScalar, int AmbientDim, bool IS_LOOSE_TREE = true, typename TContainer = std::unordered_map<OrthoTree::index_t, Matrix<TScalar, AmbientDim, 1>>>
   using OrthoTreeManagedPointMap = OrthoTree::OrthoTreeManaged<EigenOrthoTreePointMap<TScalar, AmbientDim, TContainer>>;
 
   template<typename TScalar, int AmbientDim, bool IS_LOOSE_TREE = true, typename TContainer = std::unordered_map<OrthoTree::index_t, AlignedBox<TScalar, AmbientDim>>>
@@ -15740,7 +17267,8 @@ namespace Eigen
   using OctreeBox3d = OctreeBox3ds<true>;
 
   // Container types
-  using QuadtreePointMd2f = OrthoTreeManagedPoint<float, 2>;
+  using QuadtreePointM2f = OrthoTreeManagedPoint<float, 2>;
+  using QuadtreePointMd2f = QuadtreePointM2f;
 
   using QuadtreePointM2d = OrthoTreeManagedPoint<double, 2>;
 
@@ -15818,17 +17346,76 @@ namespace Eigen
   using OctreeBoxManagedMap3d = OctreeBoxManagedMap3ds<true>;
 } // namespace Eigen
 
+#ifdef _MSC_VER
+#pragma warning(pop)
+#endif
+
 #endif
 // --- End of Guarded Adapter: EIGEN ---
 
 
-namespace OrthoTree
+namespace Eigen
 {
-  // Eigen::Matrix (Vector2d, Vector3d, etc.)
+  // Eigen::Matrix (Vector2d, Vector3d, MatrixXd, etc.)
   template<typename TArchive, typename Scalar, int Rows, int Cols, int Options, int MaxRows, int MaxCols>
   void serialize(TArchive& ar, Eigen::Matrix<Scalar, Rows, Cols, Options, MaxRows, MaxCols>& m)
   {
-    for (int i = 0; i < m.size(); ++i)
+    if constexpr (Rows == Eigen::Dynamic || Cols == Eigen::Dynamic)
+    {
+      std::int64_t rows = static_cast<std::int64_t>(m.rows());
+      std::int64_t cols = static_cast<std::int64_t>(m.cols());
+      ar& OrthoTree::make_nvp("rows", rows);
+      ar& OrthoTree::make_nvp("cols", cols);
+      if (OrthoTree::is_loading_archive(ar))
+      {
+        if (rows < 0 || cols < 0)
+          throw std::runtime_error("Negative Eigen::Matrix dimensions during deserialization");
+        if constexpr (Rows != Eigen::Dynamic)
+        {
+          if (rows != Rows)
+            throw std::runtime_error("Eigen::Matrix row count mismatch during deserialization");
+        }
+        if constexpr (Cols != Eigen::Dynamic)
+        {
+          if (cols != Cols)
+            throw std::runtime_error("Eigen::Matrix col count mismatch during deserialization");
+        }
+        auto const uRows = static_cast<std::uint64_t>(rows);
+        auto const uCols = static_cast<std::uint64_t>(cols);
+        if (uRows != 0 && uCols > (std::numeric_limits<std::uint64_t>::max)() / uRows)
+          throw std::runtime_error("Eigen::Matrix size overflow during deserialization");
+        auto const expectedSize = uRows * uCols;
+        if (
+          expectedSize > static_cast<std::uint64_t>((std::numeric_limits<Eigen::Index>::max)()) ||
+          expectedSize > static_cast<std::uint64_t>((std::numeric_limits<OrthoTree::serialized_size_t>::max)()))
+          throw std::runtime_error("Eigen::Matrix size exceeds index limits during deserialization");
+
+        OrthoTree::serialized_size_t size = 0;
+        ar& OrthoTree::make_size_tag(size);
+        if (static_cast<std::uint64_t>(size) != expectedSize)
+          throw std::runtime_error("Eigen::Matrix size mismatch during deserialization");
+
+        std::vector<Scalar> tmp;
+        tmp.reserve((std::min<std::size_t>)(static_cast<std::size_t>(size), 1024));
+        for (OrthoTree::serialized_size_t i = 0; i < size; ++i)
+        {
+          Scalar item{};
+          ar & item;
+          tmp.push_back(std::move(item));
+        }
+        m.resize(static_cast<Eigen::Index>(rows), static_cast<Eigen::Index>(cols));
+        for (Eigen::Index i = 0; i < m.size(); ++i)
+          m.data()[i] = std::move(tmp[static_cast<std::size_t>(i)]);
+        return;
+      }
+    }
+
+    OrthoTree::serialized_size_t size = static_cast<OrthoTree::serialized_size_t>(m.size());
+    ar& OrthoTree::make_size_tag(size);
+    if (OrthoTree::is_loading_archive(ar) && size != static_cast<OrthoTree::serialized_size_t>(m.size()))
+      throw std::runtime_error("Eigen::Matrix size mismatch during deserialization");
+
+    for (Eigen::Index i = 0; i < m.size(); ++i)
       ar & m.data()[i];
   }
 
@@ -15836,10 +17423,35 @@ namespace OrthoTree
   template<typename TArchive, typename Scalar, int Dim>
   void serialize(TArchive& ar, Eigen::AlignedBox<Scalar, Dim>& box)
   {
-    ar& make_nvp("min", box.min());
-    ar& make_nvp("max", box.max());
+    ar& OrthoTree::make_nvp("min", box.min());
+    ar& OrthoTree::make_nvp("max", box.max());
   }
-} // namespace OrthoTree
+
+  // Eigen::ParametrizedLine (Ray)
+  template<typename TArchive, typename Scalar, int Dim>
+  void serialize(TArchive& ar, Eigen::ParametrizedLine<Scalar, Dim>& ray)
+  {
+    ar& OrthoTree::make_nvp("origin", ray.origin());
+    ar& OrthoTree::make_nvp("direction", ray.direction());
+  }
+
+  // Eigen::Hyperplane (Plane)
+  template<typename TArchive, typename Scalar, int Dim>
+  void serialize(TArchive& ar, Eigen::Hyperplane<Scalar, Dim>& plane)
+  {
+    ar& OrthoTree::make_nvp("normal", plane.normal());
+    ar& OrthoTree::make_nvp("offset", plane.offset());
+  }
+
+#if defined(ORTHOTREE_SERIALIZATION_BOOST_ARCHIVE_AVAILABLE)
+  template<typename TArchive, typename T>
+    requires(!OrthoTree::detail::is_cereal_archive_v<TArchive> && requires(TArchive& a, T& v) { serialize(a, v); })
+  inline void serialize(TArchive& ar, T& t, const unsigned int /*version*/)
+  {
+    serialize(ar, t);
+  }
+#endif
+} // namespace Eigen
 
 #endif
 // --- End of Guarded Adapter: EIGEN ---
@@ -16015,7 +17627,7 @@ namespace glm
   using quadtree_point_c_d = orthotree_point_c_t<2, double>;
   using quadtree_point_c_f = orthotree_point_c_t<2, float>;
   using quadtree_point_c_i = orthotree_point_c_t<2, int>;
-  using quadtree_point_c = quadtree_point_c_d;
+  using quadtree_point_c = quadtree_point_c_f;
 
   using octree_point_c_d = orthotree_point_c_t<3, double>;
   using octree_point_c_f = orthotree_point_c_t<3, float>;
@@ -16111,7 +17723,7 @@ namespace glm
   using quadtree_point_map_c_d = orthotree_point_map_c_t<2, double>;
   using quadtree_point_map_c_f = orthotree_point_map_c_t<2, float>;
   using quadtree_point_map_c_i = orthotree_point_map_c_t<2, int>;
-  using quadtree_point_map_c = quadtree_point_map_c_d;
+  using quadtree_point_map_c = quadtree_point_map_c_f;
 
   using octree_point_map_c_d = orthotree_point_map_c_t<3, double>;
   using octree_point_map_c_f = orthotree_point_map_c_t<3, float>;
@@ -16155,18 +17767,23 @@ namespace glm
 // --- End of Guarded Adapter: GLM ---
 
 
-namespace OrthoTree
+namespace glm
 {
   // glm::vec
   template<typename TArchive, glm::length_t L, typename T, glm::qualifier Q>
   void serialize(TArchive& ar, glm::vec<L, T, Q>& v)
   {
+    OrthoTree::serialized_size_t size = static_cast<OrthoTree::serialized_size_t>(L);
+    ar& OrthoTree::make_size_tag(size);
+    if (OrthoTree::is_loading_archive(ar) && size != static_cast<OrthoTree::serialized_size_t>(L))
+      throw std::runtime_error("glm::vec size mismatch during deserialization");
+
     for (glm::length_t i = 0; i < L; ++i)
       ar& v[i];
   }
 
   // glm::boxNd_t
-  template<typename TArchive, dim_t DIM, typename T>
+  template<typename TArchive, OrthoTree::dim_t DIM, typename T>
   void serialize(TArchive& ar, glm::boxNd_t<DIM, T>& box)
   {
     ar& ORTHOTREE_NVP_M(box, min);
@@ -16174,7 +17791,7 @@ namespace OrthoTree
   }
 
   // glm::rayNd_t
-  template<typename TArchive, dim_t DIM, typename T>
+  template<typename TArchive, OrthoTree::dim_t DIM, typename T>
   void serialize(TArchive& ar, glm::rayNd_t<DIM, T>& ray)
   {
     ar& ORTHOTREE_NVP_M(ray, origin);
@@ -16182,24 +17799,33 @@ namespace OrthoTree
   }
 
   // glm::planeNd_t
-  template<typename TArchive, dim_t DIM, typename T>
+  template<typename TArchive, OrthoTree::dim_t DIM, typename T>
   void serialize(TArchive& ar, glm::planeNd_t<DIM, T>& plane)
   {
     ar& ORTHOTREE_NVP_M(plane, origo_distance);
     ar& ORTHOTREE_NVP_M(plane, normal);
   }
-} // namespace OrthoTree
+
+#if defined(ORTHOTREE_SERIALIZATION_BOOST_ARCHIVE_AVAILABLE)
+  template<typename TArchive, typename T>
+    requires(!OrthoTree::detail::is_cereal_archive_v<TArchive> && requires(TArchive& a, T& v) { serialize(a, v); })
+  inline void serialize(TArchive& ar, T& t, const unsigned int /*version*/)
+  {
+    serialize(ar, t);
+  }
+#endif
+} // namespace glm
 
 #endif
 // --- End of Guarded Adapter: GLM ---
 
 
 // --- Start of Guarded Adapter: BOOST ---
-#if defined(ORTHOTREE_BOOST_SUPPORT) || defined(BOOST_GEOMETRY_HPP) || defined(BOOST_VERSION)
+#if defined(ORTHOTREE_BOOST_SUPPORT) || defined(BOOST_GEOMETRY_HPP)
 
 
 // --- Start of Guarded Adapter: BOOST ---
-#if defined(ORTHOTREE_BOOST_SUPPORT) || defined(BOOST_GEOMETRY_HPP) || defined(BOOST_VERSION)
+#if defined(ORTHOTREE_BOOST_SUPPORT) || defined(BOOST_GEOMETRY_HPP)
 
 
 // Override the Boost Geometry include if your Boost installation is in a non-standard location.
@@ -16315,7 +17941,7 @@ namespace OrthoTree
 
         if constexpr (DIMENSION_NO == 1)
         {
-          point.set<0>(value);
+          point.template set<0>(value);
         }
         else if constexpr (DIMENSION_NO == 2)
         {
@@ -16549,7 +18175,7 @@ namespace OrthoTree
       if constexpr (0 <= I && I < 64)
         name = point_dimension_names[I];
 
-      ar& make_nvp(name, val);
+      ar& OrthoTree::make_nvp(name, val);
 
       if (OrthoTree::is_loading_archive(ar))
         boost::geometry::set<I>(pt, val);
@@ -16561,24 +18187,27 @@ namespace OrthoTree
       (serialize_point_dimension<Is>(ar, pt), ...);
     }
   } // namespace detail
+} // namespace OrthoTree
 
+namespace boost::geometry::model
+{
   // boost::geometry::model::point
   template<typename TArchive, typename T, std::size_t D, typename CS>
   void serialize(TArchive& ar, boost::geometry::model::point<T, D, CS>& pt)
   {
-    detail::serialize_point_internal(ar, pt, std::make_index_sequence<D>{});
+    OrthoTree::detail::serialize_point_internal(ar, pt, std::make_index_sequence<D>{});
   }
 
   // boost::geometry::model::box
   template<typename TArchive, typename Point>
   void serialize(TArchive& ar, boost::geometry::model::box<Point>& box)
   {
-    ar& make_nvp("min_corner", box.min_corner());
-    ar& make_nvp("max_corner", box.max_corner());
+    ar& OrthoTree::make_nvp("min_corner", box.min_corner());
+    ar& OrthoTree::make_nvp("max_corner", box.max_corner());
   }
 
   // boost::geometry::model::rayNd_t
-  template<typename TArchive, dim_t DIM, typename T>
+  template<typename TArchive, OrthoTree::dim_t DIM, typename T>
   void serialize(TArchive& ar, boost::geometry::model::rayNd_t<DIM, T>& ray)
   {
     ar& ORTHOTREE_NVP_M(ray, origin);
@@ -16586,24 +18215,33 @@ namespace OrthoTree
   }
 
   // boost::geometry::model::planeNd_t
-  template<typename TArchive, dim_t DIM, typename T>
+  template<typename TArchive, OrthoTree::dim_t DIM, typename T>
   void serialize(TArchive& ar, boost::geometry::model::planeNd_t<DIM, T>& plane)
   {
     ar& ORTHOTREE_NVP_M(plane, origo_distance);
     ar& ORTHOTREE_NVP_M(plane, normal);
   }
-} // namespace OrthoTree
+
+#if defined(ORTHOTREE_SERIALIZATION_BOOST_ARCHIVE_AVAILABLE)
+  template<typename TArchive, typename T>
+    requires(!OrthoTree::detail::is_cereal_archive_v<TArchive> && requires(TArchive& a, T& v) { serialize(a, v); })
+  inline void serialize(TArchive& ar, T& t, const unsigned int /*version*/)
+  {
+    serialize(ar, t);
+  }
+#endif
+} // namespace boost::geometry::model
 
 #endif
 // --- End of Guarded Adapter: BOOST ---
 
 
 // --- Start of Guarded Adapter: CGAL ---
-#if defined(ORTHOTREE_CGAL_SUPPORT) || defined(CGAL_VERSION) || defined(CGAL_OCTREE_H)
+#if defined(ORTHOTREE_CGAL_SUPPORT) || defined(CGAL_VERSION_NR) || defined(CGAL_OCTREE_H)
 
 
 // --- Start of Guarded Adapter: CGAL ---
-#if defined(ORTHOTREE_CGAL_SUPPORT) || defined(CGAL_VERSION) || defined(CGAL_OCTREE_H)
+#if defined(ORTHOTREE_CGAL_SUPPORT) || defined(CGAL_VERSION_NR) || defined(CGAL_OCTREE_H)
 
 
 // Define ORTHOTREE_CGAL_INCLUDE if your CGAL installation is in a non-standard location and include the following headers manually.
@@ -16619,7 +18257,6 @@ namespace OrthoTree
 #include <CGAL/Ray_2.h>
 #include <CGAL/Ray_3.h>
 #include <CGAL/basic.h>
-#include <CGAL/cartesian.h>
 #endif
 
 namespace CGAL
@@ -16816,7 +18453,7 @@ namespace CGAL
   using QuadtreeBoxsMap =
     OrthoTree::OrthoTreeBase<OrthoTree::BoxEntityMapAdapter<CGAL::Bbox_2>, CGALGeometryAdapter2D, OrthoTree::BoxConfiguration<IS_LOOSE_TREE>>;
 
-  using QuadtreeBoxMap = QuadtreeBoxs<true>;
+  using QuadtreeBoxMap = QuadtreeBoxsMap<true>;
 
   template<bool IS_LOOSE_TREE>
   using OctreeBoxsMap =
@@ -16842,7 +18479,7 @@ namespace CGAL
 // --- End of Guarded Adapter: CGAL ---
 
 
-namespace OrthoTree
+namespace CGAL
 {
   // CGAL Point_2
   template<typename TArchive, typename R>
@@ -16850,10 +18487,22 @@ namespace OrthoTree
   {
     auto x = pt.x();
     auto y = pt.y();
-    ar& make_nvp("x", x);
-    ar& make_nvp("y", y);
+    ar& OrthoTree::make_nvp("x", x);
+    ar& OrthoTree::make_nvp("y", y);
     if (OrthoTree::is_loading_archive(ar))
       pt = CGAL::Point_2<R>(x, y);
+  }
+
+  // CGAL Vector_2
+  template<typename TArchive, typename R>
+  void serialize(TArchive& ar, CGAL::Vector_2<R>& vec)
+  {
+    auto x = vec.x();
+    auto y = vec.y();
+    ar& OrthoTree::make_nvp("x", x);
+    ar& OrthoTree::make_nvp("y", y);
+    if (OrthoTree::is_loading_archive(ar))
+      vec = CGAL::Vector_2<R>(x, y);
   }
 
   // CGAL Point_3
@@ -16863,11 +18512,25 @@ namespace OrthoTree
     auto x = pt.x();
     auto y = pt.y();
     auto z = pt.z();
-    ar& make_nvp("x", x);
-    ar& make_nvp("y", y);
-    ar& make_nvp("z", z);
+    ar& OrthoTree::make_nvp("x", x);
+    ar& OrthoTree::make_nvp("y", y);
+    ar& OrthoTree::make_nvp("z", z);
     if (OrthoTree::is_loading_archive(ar))
       pt = CGAL::Point_3<R>(x, y, z);
+  }
+
+  // CGAL Vector_3
+  template<typename TArchive, typename R>
+  void serialize(TArchive& ar, CGAL::Vector_3<R>& vec)
+  {
+    auto x = vec.x();
+    auto y = vec.y();
+    auto z = vec.z();
+    ar& OrthoTree::make_nvp("x", x);
+    ar& OrthoTree::make_nvp("y", y);
+    ar& OrthoTree::make_nvp("z", z);
+    if (OrthoTree::is_loading_archive(ar))
+      vec = CGAL::Vector_3<R>(x, y, z);
   }
 
   // CGAL Bbox_2
@@ -16878,10 +18541,10 @@ namespace OrthoTree
     auto ymin = box.ymin();
     auto xmax = box.xmax();
     auto ymax = box.ymax();
-    ar& make_nvp("xmin", xmin);
-    ar& make_nvp("ymin", ymin);
-    ar& make_nvp("xmax", xmax);
-    ar& make_nvp("ymax", ymax);
+    ar& OrthoTree::make_nvp("xmin", xmin);
+    ar& OrthoTree::make_nvp("ymin", ymin);
+    ar& OrthoTree::make_nvp("xmax", xmax);
+    ar& OrthoTree::make_nvp("ymax", ymax);
     if (OrthoTree::is_loading_archive(ar))
       box = CGAL::Bbox_2(xmin, ymin, xmax, ymax);
   }
@@ -16896,12 +18559,12 @@ namespace OrthoTree
     auto xmax = box.xmax();
     auto ymax = box.ymax();
     auto zmax = box.zmax();
-    ar& make_nvp("xmin", xmin);
-    ar& make_nvp("ymin", ymin);
-    ar& make_nvp("zmin", zmin);
-    ar& make_nvp("xmax", xmax);
-    ar& make_nvp("ymax", ymax);
-    ar& make_nvp("zmax", zmax);
+    ar& OrthoTree::make_nvp("xmin", xmin);
+    ar& OrthoTree::make_nvp("ymin", ymin);
+    ar& OrthoTree::make_nvp("zmin", zmin);
+    ar& OrthoTree::make_nvp("xmax", xmax);
+    ar& OrthoTree::make_nvp("ymax", ymax);
+    ar& OrthoTree::make_nvp("zmax", zmax);
     if (OrthoTree::is_loading_archive(ar))
       box = CGAL::Bbox_3(xmin, ymin, zmin, xmax, ymax, zmax);
   }
@@ -16912,8 +18575,8 @@ namespace OrthoTree
   {
     auto source = ray.source();
     auto direction = ray.to_vector();
-    ar& make_nvp("source", source);
-    ar& make_nvp("direction", direction);
+    ar& OrthoTree::make_nvp("source", source);
+    ar& OrthoTree::make_nvp("direction", direction);
     if (OrthoTree::is_loading_archive(ar))
       ray = CGAL::Ray_2<R>(source, direction);
   }
@@ -16924,8 +18587,8 @@ namespace OrthoTree
   {
     auto source = ray.source();
     auto direction = ray.to_vector();
-    ar& make_nvp("source", source);
-    ar& make_nvp("direction", direction);
+    ar& OrthoTree::make_nvp("source", source);
+    ar& OrthoTree::make_nvp("direction", direction);
     if (OrthoTree::is_loading_archive(ar))
       ray = CGAL::Ray_3<R>(source, direction);
   }
@@ -16946,14 +18609,23 @@ namespace OrthoTree
     auto b = plane.b();
     auto c = plane.c();
     auto d = plane.d();
-    ar& make_nvp("a", a);
-    ar& make_nvp("b", b);
-    ar& make_nvp("c", c);
-    ar& make_nvp("d", d);
+    ar& OrthoTree::make_nvp("a", a);
+    ar& OrthoTree::make_nvp("b", b);
+    ar& OrthoTree::make_nvp("c", c);
+    ar& OrthoTree::make_nvp("d", d);
     if (OrthoTree::is_loading_archive(ar))
       plane = CGAL::Plane_3<R>(a, b, c, d);
   }
-} // namespace OrthoTree
+
+#if defined(ORTHOTREE_SERIALIZATION_BOOST_ARCHIVE_AVAILABLE)
+  template<typename TArchive, typename T>
+    requires(!OrthoTree::detail::is_cereal_archive_v<TArchive> && requires(TArchive& a, T& v) { serialize(a, v); })
+  inline void serialize(TArchive& ar, T& t, const unsigned int /*version*/)
+  {
+    serialize(ar, t);
+  }
+#endif
+} // namespace CGAL
 
 #endif
 // --- End of Guarded Adapter: CGAL ---
@@ -16969,9 +18641,9 @@ namespace OrthoTree
 #ifdef UNREAL_DUMMY_TYPES
 
 #ifdef UNREAL_DUMMY_TYPES__SUPPRESS_ASSERTS
-#define NOT_IMPLEMENTED
+#define ORTHOTREE_UNREAL_NOT_IMPLEMENTED
 #else
-#define NOT_IMPLEMENTED assert(false)
+#define ORTHOTREE_UNREAL_NOT_IMPLEMENTED assert(false)
 #endif
 
 namespace UnrealDummyTypes
@@ -16983,73 +18655,75 @@ namespace UnrealDummyTypes
   {
     float Size() const
     {
-      NOT_IMPLEMENTED;
+      ORTHOTREE_UNREAL_NOT_IMPLEMENTED;
       return {};
     }
 
     float SizeSquared() const
     {
-      NOT_IMPLEMENTED;
+      ORTHOTREE_UNREAL_NOT_IMPLEMENTED;
       return {};
     }
 
     bool IsUnit(float) const
     {
-      NOT_IMPLEMENTED;
+      ORTHOTREE_UNREAL_NOT_IMPLEMENTED;
       return true;
     }
 
     static float Dist(FVector_ const&, FVector_ const&)
     {
-      NOT_IMPLEMENTED;
+      ORTHOTREE_UNREAL_NOT_IMPLEMENTED;
       return {};
     }
 
     static float DistSquared(FVector_ const&, FVector_ const&)
     {
-      NOT_IMPLEMENTED;
+      ORTHOTREE_UNREAL_NOT_IMPLEMENTED;
       return {};
     }
 
     static float DotProduct(FVector_ const&, FVector_ const&)
     {
-      NOT_IMPLEMENTED;
+      ORTHOTREE_UNREAL_NOT_IMPLEMENTED;
       return {};
     }
 
     FVector_ operator+=(FVector_ const&) const
     {
-      NOT_IMPLEMENTED;
+      ORTHOTREE_UNREAL_NOT_IMPLEMENTED;
       return {};
     }
 
     FVector_ operator+(FVector_ const&) const
     {
-      NOT_IMPLEMENTED;
+      ORTHOTREE_UNREAL_NOT_IMPLEMENTED;
       return {};
     }
 
     FVector_ operator-=(FVector_ const&) const
     {
-      NOT_IMPLEMENTED;
+      ORTHOTREE_UNREAL_NOT_IMPLEMENTED;
       return {};
     }
 
     FVector_ operator-(FVector_ const&) const
     {
-      NOT_IMPLEMENTED;
+      ORTHOTREE_UNREAL_NOT_IMPLEMENTED;
       return {};
     }
 
-    FVector_ operator*=(float) const
+    template<typename TScalar>
+    FVector_ operator*=(TScalar) const
     {
-      NOT_IMPLEMENTED;
+      ORTHOTREE_UNREAL_NOT_IMPLEMENTED;
       return {};
     }
 
-    FVector_ operator*(float) const
+    template<typename TScalar>
+    FVector_ operator*(TScalar) const
     {
-      NOT_IMPLEMENTED;
+      ORTHOTREE_UNREAL_NOT_IMPLEMENTED;
       return {};
     }
   };
@@ -17060,8 +18734,8 @@ namespace UnrealDummyTypes
     geometry_type X;
     geometry_type Y;
 
-    FVectorTemplate2() = default;
-    FVectorTemplate2(geometry_type X, geometry_type Y)
+    constexpr FVectorTemplate2() = default;
+    constexpr FVectorTemplate2(geometry_type X, geometry_type Y)
     : X(X)
     , Y(Y)
     {}
@@ -17074,8 +18748,8 @@ namespace UnrealDummyTypes
     geometry_type Y;
     geometry_type Z;
 
-    FVectorTemplate3() = default;
-    FVectorTemplate3(geometry_type X, geometry_type Y, geometry_type Z)
+    constexpr FVectorTemplate3() = default;
+    constexpr FVectorTemplate3(geometry_type X, geometry_type Y, geometry_type Z)
     : X(X)
     , Y(Y)
     , Z(Z)
@@ -17087,76 +18761,78 @@ namespace UnrealDummyTypes
   {
     FVector_ Min;
     FVector_ Max;
-    bool IsValid;
+    bool IsValid = false;
 
-    FBoxTemplate() = default;
-    FBoxTemplate(FVector_&& Min, FVector_&& Max)
+    constexpr FBoxTemplate() = default;
+    constexpr FBoxTemplate(FVector_&& Min, FVector_&& Max)
     : Min(Min)
     , Max(Max)
+    , IsValid(true)
     {}
 
-    FBoxTemplate(FVector_ const& Min, FVector_ const& Max)
+    constexpr FBoxTemplate(FVector_ const& Min, FVector_ const& Max)
     : Min(Min)
     , Max(Max)
+    , IsValid(true)
     {}
 
     FVector_ GetCenter() const
     {
-      NOT_IMPLEMENTED;
+      ORTHOTREE_UNREAL_NOT_IMPLEMENTED;
       return FVector_{};
     }
 
     FVector_ GetSize() const
     {
-      NOT_IMPLEMENTED;
+      ORTHOTREE_UNREAL_NOT_IMPLEMENTED;
       return FVector_{};
     }
 
     float GetVolume() const
     {
-      NOT_IMPLEMENTED;
+      ORTHOTREE_UNREAL_NOT_IMPLEMENTED;
       return 0.0f;
     }
 
     bool Intersect(FBoxTemplate const&) const
     {
-      NOT_IMPLEMENTED;
+      ORTHOTREE_UNREAL_NOT_IMPLEMENTED;
       return false;
     }
 
     bool IsInside(FBoxTemplate const&) const
     {
-      NOT_IMPLEMENTED;
+      ORTHOTREE_UNREAL_NOT_IMPLEMENTED;
       return false;
     }
 
     bool IsInside(FVector_ const&) const
     {
-      NOT_IMPLEMENTED;
+      ORTHOTREE_UNREAL_NOT_IMPLEMENTED;
       return false;
     }
 
     bool IsInsideOrOn(FVector_ const&) const
     {
-      NOT_IMPLEMENTED;
+      ORTHOTREE_UNREAL_NOT_IMPLEMENTED;
       return false;
     }
 
     FBoxTemplate Overlap(FBoxTemplate const&)
     {
-      NOT_IMPLEMENTED;
+      ORTHOTREE_UNREAL_NOT_IMPLEMENTED;
       return {};
     }
 
     FBoxTemplate ExpandBy(FVector_ const& v) const
     {
-      NOT_IMPLEMENTED;
+      ORTHOTREE_UNREAL_NOT_IMPLEMENTED;
       return {};
     }
 
     FBoxTemplate ShiftBy(FVector_ const& v) const
     {
-      NOT_IMPLEMENTED;
+      ORTHOTREE_UNREAL_NOT_IMPLEMENTED;
       return {};
     }
   };
@@ -17201,6 +18877,7 @@ namespace UnrealDummyTypes
   using FPlane2D = FPlaneTemplate<FVector2D>;
   using FPlane = FPlaneTemplate<FVector>;
 } // namespace UnrealDummyTypes
+#undef ORTHOTREE_UNREAL_NOT_IMPLEMENTED
 #endif
 
 #ifdef UNREAL_DUMMY_TYPES
@@ -17222,7 +18899,7 @@ namespace OrthoTree
     struct UnrealBaseGeometryAdapter2D
     {
       using Scalar = FGeometry_;
-      using FloatScalar = FGeometry_;
+      using FloatScalar = std::conditional_t<std::is_floating_point_v<FGeometry_>, FGeometry_, float>;
       using Vector = FVector2D_;
       using Box = FBox2D_;
       using Ray = FRay2DTemplate<FVector2D_>;
@@ -17234,6 +18911,9 @@ namespace OrthoTree
       // There is no 2d ray and plane in Unreal
       using FRay2D_ = FRay2DTemplate<FVector2D_>;
       using FPlane2D_ = FRay2DTemplate<FVector2D_>;
+
+      static constexpr FVector2D_ MakePoint() noexcept { return FVector2D_(FGeometry_(0), FGeometry_(0)); }
+      static constexpr FBox2D_ MakeBox() noexcept { return FBox2D_(MakePoint(), MakePoint()); }
 
       static constexpr FGeometry_ GetPointC(FVector2D_ const& pt, dim_t dimensionID)
       {
@@ -17264,10 +18944,7 @@ namespace OrthoTree
       static constexpr FVector2D_ const& GetRayOrigin(FRay2D_ const& ray) noexcept { return ray.Origin; }
 
       static constexpr FVector2D_ const& GetPlaneNormal(FPlane2D_ const& plane) noexcept { return plane.Direction; }
-      static constexpr FGeometry_ GetPlaneOrigoDistance(FPlane2D_ const& plane) noexcept
-      {
-        return FVector2D_::DotProduct(plane.Origin, plane.Direction);
-      }
+      static FGeometry_ GetPlaneOrigoDistance(FPlane2D_ const& plane) noexcept { return FVector2D_::DotProduct(plane.Origin, plane.Direction); }
     };
 
 
@@ -17275,7 +18952,7 @@ namespace OrthoTree
     struct UnrealBaseGeometryAdapter3D
     {
       using Scalar = FGeometry_;
-      using FloatScalar = FGeometry_;
+      using FloatScalar = std::conditional_t<std::is_floating_point_v<FGeometry_>, FGeometry_, float>;
       using Vector = FVector_;
       using Box = FBox_;
       using Ray = FRay_;
@@ -17284,7 +18961,7 @@ namespace OrthoTree
       static constexpr dim_t DIMENSION_NO = 3;
       static constexpr FloatScalar BASE_TOLERANCE = std::numeric_limits<FloatScalar>::epsilon() * FloatScalar(10);
 
-      static constexpr FVector MakePoint() { return {}; }
+      static constexpr FVector_ MakePoint() noexcept { return FVector_(FGeometry_(0), FGeometry_(0), FGeometry_(0)); }
       static constexpr FGeometry_ GetPointC(FVector_ const& v, dim_t dimensionID)
       {
         switch (dimensionID)
@@ -17307,7 +18984,7 @@ namespace OrthoTree
         }
       }
 
-      static constexpr FBox_ MakeBox() { return {}; }
+      static constexpr FBox_ MakeBox() noexcept { return FBox_(MakePoint(), MakePoint()); }
       static constexpr FGeometry_ GetBoxMinC(FBox_ const& box, dim_t dimensionID) { return GetPointC(box.Min, dimensionID); }
       static constexpr FGeometry_ GetBoxMaxC(FBox_ const& box, dim_t dimensionID) { return GetPointC(box.Max, dimensionID); }
       static constexpr void SetBoxMinC(FBox_& box, dim_t dimensionID, FGeometry_ value) { SetPointC(box.Min, dimensionID, value); }
@@ -17321,7 +18998,7 @@ namespace OrthoTree
     };
 
     template<typename TUnrealBaseGeometryAdapter>
-    struct UnrealGeometryAdapter : GeneralGeometryAdapter<TUnrealBaseGeometryAdapter>
+    struct UnrealGeometryAdapter : GeneralGeometryAdapter<TUnrealBaseGeometryAdapter, UnrealGeometryAdapter<TUnrealBaseGeometryAdapter>>
     {
       using Base = TUnrealBaseGeometryAdapter;
 
@@ -17338,17 +19015,23 @@ namespace OrthoTree
 
       static constexpr Scalar Size2(Vector const& v) noexcept { return v.SizeSquared(); }
 
-      static constexpr Scalar Size(Vector const& point) noexcept { return point.Size(); }
+      static constexpr FloatScalar Size(Vector const& point) noexcept { return static_cast<FloatScalar>(point.Size()); }
 
       static constexpr Vector Add(Vector const& v1, Vector const& v2) noexcept { return v1 + v2; }
 
       static constexpr Vector Subtract(Vector const& v1, Vector const& v2) noexcept { return v1 - v2; }
 
-      static constexpr Vector Multiply(Vector const& v, FloatScalar scalarFactor) noexcept { return v * float(scalarFactor); }
+      static constexpr Vector Multiply(Vector const& v, FloatScalar scalarFactor) noexcept
+      {
+        if constexpr (std::is_floating_point_v<Scalar>)
+          return v * static_cast<Scalar>(scalarFactor);
+        else
+          return GeneralGeometryAdapter<TUnrealBaseGeometryAdapter, UnrealGeometryAdapter<TUnrealBaseGeometryAdapter>>::Multiply(v, scalarFactor);
+      }
 
       static constexpr Scalar Dot(Vector const& v1, Vector const& v2) noexcept { return Vector::DotProduct(v1, v2); }
 
-      static constexpr Scalar Distance(Vector const& v1, Vector const& v2) noexcept { return Vector::Dist(v1, v2); }
+      static constexpr FloatScalar Distance(Vector const& v1, Vector const& v2) noexcept { return static_cast<FloatScalar>(Vector::Dist(v1, v2)); }
 
       static constexpr Scalar Distance2(Vector const& v1, Vector const& v2) noexcept { return Vector::DistSquared(v1, v2); }
 
@@ -17441,11 +19124,11 @@ namespace OrthoTree
     using OctreeBoxTemplate =
       OrthoTreeBase<BoxEntitySpanAdapter<FBox_>, UnrealGeometryAdapter3D<FGeometry_, FVector_, FBox_, FRay_, FPlane_>, BoxConfiguration<IS_LOOSE_TREE>>;
 
-    template<typename FGeometry_, typename FVector_, typename FBox_, bool IS_LOOSE_TREE = true, typename TContainer_ = std::unordered_map<index_t, FVector_>>
+    template<typename FGeometry_, typename FVector_, typename FBox_, bool IS_LOOSE_TREE = true, typename TContainer_ = std::unordered_map<index_t, FBox_>>
     using QuadtreeBoxMapTemplate =
       OrthoTreeBase<BoxEntityMapAdapter<FBox_, TContainer_>, UnrealGeometryAdapter2D<FGeometry_, FVector_, FBox_>, BoxConfiguration<IS_LOOSE_TREE>>;
 
-    template<typename FGeometry_, typename FVector_, typename FBox_, typename FRay_, typename FPlane_, bool IS_LOOSE_TREE = true, typename TContainer_ = std::unordered_map<index_t, FVector_>>
+    template<typename FGeometry_, typename FVector_, typename FBox_, typename FRay_, typename FPlane_, bool IS_LOOSE_TREE = true, typename TContainer_ = std::unordered_map<index_t, FBox_>>
     using OctreeBoxMapTemplate =
       OrthoTreeBase<BoxEntityMapAdapter<FBox_, TContainer_>, UnrealGeometryAdapter3D<FGeometry_, FVector_, FBox_, FRay_, FPlane_>, BoxConfiguration<IS_LOOSE_TREE>>;
 
@@ -17764,7 +19447,7 @@ namespace OrthoTree
       static constexpr FloatScalar BASE_TOLERANCE = std::numeric_limits<FloatScalar>::epsilon() * FloatScalar(10);
 
       static constexpr Vector MakePoint() noexcept { return Vector{}; }
-      static constexpr Box MakeBox() noexcept { return Box{}; }
+      static constexpr Box MakeBox() noexcept { return Box{ MakePoint(), MakePoint() }; }
 
       static constexpr Scalar GetPointC(Vector const& point, dim_t dimensionID) noexcept { return point[int(dimensionID)]; }
       static constexpr void SetPointC(Vector& point, dim_t dimensionID, Scalar value) noexcept { point[int(dimensionID)] = value; }
