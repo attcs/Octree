@@ -436,10 +436,10 @@
     ];
 
     const PRESETS = [
-      { id: 'point3', label: '📍 Point Trees', patterns: ['PointTree'] },
-      { id: 'boxmodes', label: '📦 Box: MinPt vs MBR vs Loose', patterns: ['DynamicBoxOrthoTree__MinPoint_Regular', 'DynamicBoxOrthoTree__MBR_Regular', 'DynamicBoxOrthoTree__MBR_Loose'] },
-      { id: 'dynvsstatic', label: '⚡ Dynamic vs Static Loose', patterns: ['DynamicBoxOrthoTree__MBR_Loose', 'StaticBoxOrthoTree__MBR_Loose'] },
-      { id: 'staticbox', label: '🏛 Static Box Trees', patterns: ['StaticBoxOrthoTree'] },
+      { id: 'point3', label: '📍 Point Trees', patterns: ['OrthoTreePoint'] },
+      { id: 'boxmodes', label: '📦 Box: MinPt vs MBR vs Loose', patterns: ['DynamicOrthoTreeBox__MinPoint_Regular', 'DynamicOrthoTreeBox__MBR_Regular', 'DynamicOrthoTreeBox__MBR_Loose'] },
+      { id: 'dynvsstatic', label: '⚡ Dynamic vs Static Loose', patterns: ['DynamicOrthoTreeBox__MBR_Loose', 'StaticOrthoTreeBox__MBR_Loose', 'StaticBVHBox'] },
+      { id: 'staticbox', label: '🏛 Static Box Trees', patterns: ['StaticOrthoTreeBox', 'StaticBVHBox'] },
       { id: 'createbulk', label: '🔄 Create vs Insert__Bulk', fn: 'Create|Insert__Bulk' },
       { id: 'seqpar', label: '🔀 Seq vs Par', fn: 'Create' },
       { id: 'all', label: '📋 All' },
@@ -517,11 +517,13 @@
               const matchingItems = g.items.filter(item =>
               {
                 const il = item.toLowerCase();
-                if (item === 'Point') return full.includes('pointtree');
-                if (item === 'Box') return full.includes('boxtree');
+                if (item === 'Point') return full.includes('orthotreepoint') || full.includes('pointtree');
+                if (item === 'Box') return full.includes('orthotreebox') || full.includes('bvhbox') || full.includes('boxtree');
                 if (item === 'WithReverseMap') return full.includes('withreversemap') && !full.includes('withoutreversemap');
-                if (item === 'Octree') return full.includes('octree') || full.includes('orthotree') || (!full.includes('bvh') && !full.startsWith('base::'));
+                if (item === 'Octree') return full.includes('octree') || full.includes('orthotree');
                 if (item === 'BVH') return full.includes('bvh');
+                if (item === 'Seq') return full.includes('seqexec');
+                if (item === 'Par') return full.includes('parexec');
                 return full.includes(il);
               });
               if (matchingItems.length > 0)
@@ -587,6 +589,7 @@
       if (typeof BENCHMARK_DATA !== 'undefined' && BENCHMARK_DATA.length > 50)
       {
         loadFile('benchmarks.js', BENCHMARK_DATA);
+        return;
       }
 
       for (const name of KNOWN_FILES)
@@ -688,13 +691,43 @@
       const si = name.lastIndexOf('/');
       const arg = si >= 0 ? parseInt(name.slice(si + 1)) || 0 : 0;
       const wa = si >= 0 ? name.slice(0, si) : name;
-      const dc = wa.lastIndexOf('::');
+
+      // Find the last '::' outside angle-bracket template arguments
+      let depth = 0, dc = -1;
+      for (let i = 0; i < wa.length - 1; i++)
+      {
+        if (wa[i] === '<') depth++;
+        else if (wa[i] === '>') depth--;
+        else if (depth === 0 && wa[i] === ':' && wa[i + 1] === ':') dc = i;
+      }
+
       let treeName, funcName;
       if (dc >= 0) { treeName = wa.slice(0, dc); funcName = wa.slice(dc + 2); }
       else { treeName = 'Base'; funcName = wa; }
+
       const em = funcName.match(/SeqExec|ParExec/);
       const execMode = em ? em[0] : null;
-      const funcBase = funcName.replace(/<[^>]*>/g, '').replace(/\s+/g, '');
+
+      // Strip template arguments cleanly (supports nested <...>)
+      const tplIdx = funcName.indexOf('<');
+      const bareFunc = (tplIdx >= 0 ? funcName.slice(0, tplIdx) : funcName).replace(/\s+/g, '');
+      const tplArg = tplIdx >= 0 ? funcName.slice(tplIdx + 1, funcName.lastIndexOf('>')).trim() : '';
+
+      let funcBase = bareFunc;
+      if (treeName === 'Memory' || treeName === 'Hashing')
+      {
+        funcBase = treeName + '::' + bareFunc;
+        treeName = tplArg.replace(/^(Benchmarks::Memory::|detail::)/, '') || treeName;
+      }
+      else
+      {
+        const dimMatch = tplArg.match(/^(\d+)\b/);
+        if (dimMatch && dimMatch[1] !== '3')
+        {
+          funcBase += ' (' + dimMatch[1] + 'D)';
+        }
+      }
+
       return { fullName, treeName, funcName, funcBase, execMode, arg, realTime: real, cpuTime: cpu, unit, timeNs: toNs(real, unit) };
     }
 
@@ -817,7 +850,11 @@
 
     function buildGroups(data)
     {
-      const fbs = [...new Set(data.map(b => b.funcBase))];
+      const rawFbs = [...new Set(data.map(b => b.funcBase))];
+      const fbs = [
+        ...rawFbs.filter(fn => !fn.startsWith('Memory::') && !fn.startsWith('Hashing::')),
+        ...rawFbs.filter(fn => fn.startsWith('Memory::') || fn.startsWith('Hashing::')),
+      ];
       const groups = fbs.map(fn =>
       {
         const rows = data.filter(b => b.funcBase === fn);
