@@ -579,23 +579,25 @@ namespace OrthoTree
             std::iota(foundEntities.begin(), foundEntities.end(), EntityID{});
             return foundEntities;
           }
-
-          foundEntities.reserve(entityCount);
-          for (auto const& [nodeID, node] : Core::GetNodes())
+          else
           {
-            auto const& nodeEntities = node.GetEntities();
-            if constexpr (std::is_same_v<TTester, std::monostate>)
+            foundEntities.reserve(entityCount);
+            for (auto const& [nodeID, node] : Core::GetNodes())
             {
-              foundEntities.insert(foundEntities.end(), nodeEntities.begin(), nodeEntities.end());
+              auto const& nodeEntities = node.GetEntities();
+              if constexpr (std::is_same_v<TTester, std::monostate>)
+              {
+                foundEntities.insert(foundEntities.end(), nodeEntities.begin(), nodeEntities.end());
+              }
+              else
+              {
+                std::ranges::copy_if(nodeEntities, std::back_inserter(foundEntities), [&, this](auto const entityID) {
+                  return TestEntity(tester, entityID, entities, range);
+                });
+              }
             }
-            else
-            {
-              std::ranges::copy_if(nodeEntities, std::back_inserter(foundEntities), [&, this](auto const entityID) {
-                return TestEntity(tester, entityID, entities, range);
-              });
-            }
+            return foundEntities;
           }
-          return foundEntities;
         }
       }
 
