@@ -477,6 +477,96 @@ namespace OrthoTree::detail
       return locationID;
     }
 
+    // Separates low 16 bits of input by 3 bits
+    static constexpr LocationID Part1By3(GridID gridID) noexcept
+    {
+      static_assert(sizeof(GridID) == 4);
+      static_assert(sizeof(LocationID) == 8);
+
+      auto locationID = LocationID{ gridID } & LocationID{ 0x000000000000ffff };
+      locationID = (locationID ^ (locationID << 24)) & LocationID{ 0x000000ff000000ff };
+      locationID = (locationID ^ (locationID << 12)) & LocationID{ 0x000f000f000f000f };
+      locationID = (locationID ^ (locationID << 6)) & LocationID{ 0x0303030303030303 };
+      locationID = (locationID ^ (locationID << 3)) & LocationID{ 0x1111111111111111 };
+      return locationID;
+    }
+
+    // Compacts every 2nd bit into low 16/32 bits (inverse of Part1By1)
+    static constexpr GridID Compact1By1(LocationID locationID) noexcept
+    {
+      static_assert(sizeof(GridID) == 4);
+
+      if constexpr (sizeof(LocationID) == 4 || MAX_ALLOWED_DEPTH_ID <= 15)
+      {
+        auto x = static_cast<uint32_t>(locationID);
+        x &= uint32_t{ 0x55555555 };
+        x = (x ^ (x >> 1)) & uint32_t{ 0x33333333 };
+        x = (x ^ (x >> 2)) & uint32_t{ 0x0f0f0f0f };
+        x = (x ^ (x >> 4)) & uint32_t{ 0x00ff00ff };
+        x = (x ^ (x >> 8)) & uint32_t{ 0x0000ffff };
+        return static_cast<GridID>(x);
+      }
+      else if constexpr (sizeof(LocationID) == 8)
+      {
+        locationID &= LocationID{ 0x5555555555555555 };
+        locationID = (locationID ^ (locationID >> 1)) & LocationID{ 0x3333333333333333 };
+        locationID = (locationID ^ (locationID >> 2)) & LocationID{ 0x0f0f0f0f0f0f0f0f };
+        locationID = (locationID ^ (locationID >> 4)) & LocationID{ 0x00ff00ff00ff00ff };
+        locationID = (locationID ^ (locationID >> 8)) & LocationID{ 0x0000ffff0000ffff };
+        locationID = (locationID ^ (locationID >> 16)) & LocationID{ 0x00000000ffffffff };
+        return static_cast<GridID>(locationID);
+      }
+      else
+      {
+        static_assert(sizeof(LocationID) == 4 || sizeof(LocationID) == 8, "Unsupported LocationID size");
+      }
+    }
+
+    // Compacts every 3rd bit into low 10/21 bits (inverse of Part1By2)
+    static constexpr GridID Compact1By2(LocationID locationID) noexcept
+    {
+      static_assert(sizeof(GridID) == 4);
+
+      if constexpr (sizeof(LocationID) == 4 || MAX_ALLOWED_DEPTH_ID <= 10)
+      {
+        auto x = static_cast<uint32_t>(locationID);
+        x &= uint32_t{ 0x09249249 };
+        x = (x ^ (x >> 2)) & uint32_t{ 0x030c30c3 };
+        x = (x ^ (x >> 4)) & uint32_t{ 0x0300f00f };
+        x = (x ^ (x >> 8)) & uint32_t{ 0x030000ff };
+        x = (x ^ (x >> 16)) & uint32_t{ 0x000003ff };
+        return static_cast<GridID>(x);
+      }
+      else if constexpr (sizeof(LocationID) == 8)
+      {
+        locationID &= LocationID{ 0x1249249249249249 };
+        locationID = (locationID ^ (locationID >> 2)) & LocationID{ 0x10c30c30c30c30c3 };
+        locationID = (locationID ^ (locationID >> 4)) & LocationID{ 0x100f00f00f00f00f };
+        locationID = (locationID ^ (locationID >> 8)) & LocationID{ 0x001f0000ff0000ff };
+        locationID = (locationID ^ (locationID >> 16)) & LocationID{ 0x001f00000000ffff };
+        locationID = (locationID ^ (locationID >> 32)) & LocationID{ 0x00000000001fffff };
+        return static_cast<GridID>(locationID);
+      }
+      else
+      {
+        static_assert(sizeof(LocationID) == 4 || sizeof(LocationID) == 8, "Unsupported LocationID size");
+      }
+    }
+
+    // Compacts every 4th bit into low 16 bits (inverse of Part1By3)
+    static constexpr GridID Compact1By3(LocationID locationID) noexcept
+    {
+      static_assert(sizeof(GridID) == 4);
+      static_assert(sizeof(LocationID) == 8);
+
+      locationID &= LocationID{ 0x1111111111111111 };
+      locationID = (locationID ^ (locationID >> 3)) & LocationID{ 0x0303030303030303 };
+      locationID = (locationID ^ (locationID >> 6)) & LocationID{ 0x000f000f000f000f };
+      locationID = (locationID ^ (locationID >> 12)) & LocationID{ 0x000000ff000000ff };
+      locationID = (locationID ^ (locationID >> 24)) & LocationID{ 0x000000000000ffff };
+      return static_cast<GridID>(locationID);
+    }
+
     static consteval LocationID GetBitPattern()
     {
       constexpr auto size = sizeof(LocationID) * CHAR_BIT;
@@ -517,10 +607,11 @@ namespace OrthoTree::detail
         }
         else
         {
-          return (Part1By1(gridID[1]) << 1) + Part1By1(gridID[0]);
+          static constexpr auto bitPatterns = GetBitPatterns();
+          return _pdep_u64(gridID[1], bitPatterns[1]) | _pdep_u64(gridID[0], bitPatterns[0]);
         }
 #else
-        return (Part1By1(gridID[1]) << 1) + Part1By1(gridID[0]);
+        return (Part1By1(gridID[1]) << 1) | Part1By1(gridID[0]);
 #endif
       }
       else if constexpr (DIMENSION_NO == 3)
@@ -537,7 +628,7 @@ namespace OrthoTree::detail
           return _pdep_u64(gridID[2], bitPatterns[2]) | _pdep_u64(gridID[1], bitPatterns[1]) | _pdep_u64(gridID[0], bitPatterns[0]);
         }
 #else
-        return (Part1By2(gridID[2]) << 2) + (Part1By2(gridID[1]) << 1) + Part1By2(gridID[0]);
+        return (Part1By2(gridID[2]) << 2) | (Part1By2(gridID[1]) << 1) | Part1By2(gridID[0]);
 #endif
       }
 #ifdef ORTHOTREE_BMI2_PDEP_AVAILABLE
@@ -550,6 +641,11 @@ namespace OrthoTree::detail
           locationID |= _pdep_u64(gridID[dimensionID], bitPatterns[dimensionID]);
 
         return locationID;
+      }
+#else
+      else if constexpr (DIMENSION_NO == 4)
+      {
+        return (Part1By3(gridID[3]) << 3) | (Part1By3(gridID[2]) << 2) | (Part1By3(gridID[1]) << 1) | Part1By3(gridID[0]);
       }
 #endif
       else
@@ -607,6 +703,34 @@ namespace OrthoTree::detail
             gridID[dimensionID] = GridID(_pext_u64(locationID, bitPatterns[dimensionID]));
           }
         }
+      }
+#else
+      else if constexpr (DIMENSION_NO == 2)
+      {
+        auto const examinationLevelID = maxDepthID - depthID;
+        auto const sentinelBitPosition = depthID * DIMENSION_NO;
+        auto const cleanKey = nodeKey ^ (NodeID{ 1 } << sentinelBitPosition);
+        gridID[0] = Compact1By1(cleanKey) << examinationLevelID;
+        gridID[1] = Compact1By1(cleanKey >> 1) << examinationLevelID;
+      }
+      else if constexpr (DIMENSION_NO == 3)
+      {
+        auto const examinationLevelID = maxDepthID - depthID;
+        auto const sentinelBitPosition = depthID * DIMENSION_NO;
+        auto const cleanKey = nodeKey ^ (NodeID{ 1 } << sentinelBitPosition);
+        gridID[0] = Compact1By2(cleanKey) << examinationLevelID;
+        gridID[1] = Compact1By2(cleanKey >> 1) << examinationLevelID;
+        gridID[2] = Compact1By2(cleanKey >> 2) << examinationLevelID;
+      }
+      else if constexpr (DIMENSION_NO == 4)
+      {
+        auto const examinationLevelID = maxDepthID - depthID;
+        auto const sentinelBitPosition = depthID * DIMENSION_NO;
+        auto const cleanKey = nodeKey ^ (NodeID{ 1 } << sentinelBitPosition);
+        gridID[0] = Compact1By3(cleanKey) << examinationLevelID;
+        gridID[1] = Compact1By3(cleanKey >> 1) << examinationLevelID;
+        gridID[2] = Compact1By3(cleanKey >> 2) << examinationLevelID;
+        gridID[3] = Compact1By3(cleanKey >> 3) << examinationLevelID;
       }
 #endif
       else
