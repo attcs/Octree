@@ -5323,87 +5323,68 @@ namespace OrthoTree::detail
     };
 
   private: // Morton aid functions
-    // Separates low 16/32 bits of input by 1 bit
-    static constexpr LocationID Part1By1(GridID gridID) noexcept
+    static consteval LocationID GetSwarMask(std::size_t runWidth) noexcept
     {
-      static_assert(sizeof(GridID) == 4);
+      constexpr std::size_t maxBits = MAX_THEORETICAL_DEPTH_ID;
+      auto mask = LocationID{ 0 };
+      for (std::size_t i = 0; i < maxBits; ++i)
+      {
+        auto const bitPos = (i / runWidth) * (runWidth * DIMENSION_NO) + (i % runWidth);
+        mask |= LocationID{ 1 } << bitPos;
+      }
+      return mask;
+    }
 
-      auto locationID = LocationID{ gridID };
-      if constexpr (sizeof(LocationID) == 4)
-      {
-        // 15 bits can be used
-        // n = ----------------fedcba9876543210 : Bits initially
-        // n = --------fedcba98--------76543210 : After (1)
-        // n = ----fedc----ba98----7654----3210 : After (2)
-        // n = --fe--dc--ba--98--76--54--32--10 : After (3)
-        // n = -f-e-d-c-b-a-9-8-7-6-5-4-3-2-1-0 : After (4)
-        locationID = (locationID ^ (locationID << 8)) & LocationID{ 0x00ff00ff }; // (1)
-        locationID = (locationID ^ (locationID << 4)) & LocationID{ 0x0f0f0f0f }; // (2)
-        locationID = (locationID ^ (locationID << 2)) & LocationID{ 0x33333333 }; // (3)
-        locationID = (locationID ^ (locationID << 1)) & LocationID{ 0x55555555 }; // (4)
-      }
-      else if constexpr (sizeof(LocationID) == 8)
-      {
-        // 31 bits can be used
-        // n = --------------------------------xytsrqponmlkjihgfedcba9876543210 : Bits initially
-        // n = ----------------xytsrqponmlkjihg----------------fedcba9876543210 : After (1)
-        // n = ----xyts----rqpo----nmlk----jihg----fedc----ba98----7654----3210 : After (2)
-        // n = --xy--ts--rq--po--nm--lk--ji--hg--fe--dc--ba--98--76--54--32--10 : After (3)
-        // n = -x-y-t-s-r-q-p-o-n-m-l-k-j-i-h-g-f-e-d-c-b-a-9-8-7-6-5-4-3-2-1-0 : After (4)
-        locationID = (locationID ^ (locationID << 16)) & LocationID{ 0x0000ffff0000ffff }; // (1)
-        locationID = (locationID ^ (locationID << 8)) & LocationID{ 0x00ff00ff00ff00ff };  // (2)
-        locationID = (locationID ^ (locationID << 4)) & LocationID{ 0x0f0f0f0f0f0f0f0f };  // (3)
-        locationID = (locationID ^ (locationID << 2)) & LocationID{ 0x3333333333333333 };  // (4)
-        locationID = (locationID ^ (locationID << 1)) & LocationID{ 0x5555555555555555 };  // (5)
-      }
-      else
-      {
-        static_assert(sizeof(LocationID) == 4 || sizeof(LocationID) == 8, "Unsupported LocationID size");
-      }
+    // Spreads low MAX_THEORETICAL_DEPTH_ID bits of input so bit i moves to i * DIMENSION_NO
+    static constexpr LocationID SpreadBits(GridID gridID) noexcept
+    {
+      static_assert(IS_LINEAR_TREE && DIMENSION_NO >= 2);
+      static_assert(sizeof(GridID) == 4);
+      static_assert(sizeof(LocationID) == 4 || sizeof(LocationID) == 8, "Unsupported LocationID size");
+
+      constexpr std::size_t maxBits = MAX_THEORETICAL_DEPTH_ID;
+      constexpr std::size_t stageCount = static_cast<std::size_t>(std::bit_width(maxBits - 1));
+
+      auto locationID = LocationID{ gridID } & GetSwarMask(std::size_t{ 1 } << stageCount);
+      [&]<std::size_t... Stages>(std::index_sequence<Stages...>) noexcept {
+        (
+          [&](auto stage) noexcept {
+            constexpr std::size_t s = stageCount - 1 - decltype(stage)::value;
+            constexpr std::size_t w = std::size_t{ 1 } << s;
+            constexpr std::size_t shift = w * (DIMENSION_NO - 1);
+            constexpr LocationID mask = GetSwarMask(w);
+            locationID = (locationID ^ (locationID << shift)) & mask;
+          }(std::integral_constant<std::size_t, Stages>{}),
+          ...);
+      }(std::make_index_sequence<stageCount>{});
 
       return locationID;
     }
 
-    // Separates low 16/32 bits of input by 2 bit
-    static constexpr LocationID Part1By2(GridID gridID) noexcept
+    // Compacts every DIMENSION_NO-th bit into low MAX_THEORETICAL_DEPTH_ID bits (inverse of SpreadBits)
+    static constexpr GridID CompactBits(LocationID locationID) noexcept
     {
+      static_assert(IS_LINEAR_TREE && DIMENSION_NO >= 2);
       static_assert(sizeof(GridID) == 4);
+      static_assert(sizeof(LocationID) == 4 || sizeof(LocationID) == 8, "Unsupported LocationID size");
 
-      auto locationID = LocationID{ gridID };
-      if constexpr (sizeof(LocationID) == 4)
-      {
-        // 10 bits can be used
-        // n = ----------------------9876543210 : Bits initially
-        // n = ------98----------------76543210 : After (1)
-        // n = ------98--------7654--------3210 : After (2)
-        // n = ------98----76----54----32----10 : After (3)
-        // n = ----9--8--7--6--5--4--3--2--1--0 : After (4)
-        locationID = (locationID ^ (locationID << 16)) & LocationID{ 0xff0000ff }; // (1)
-        locationID = (locationID ^ (locationID << 8)) & LocationID{ 0x0300f00f };  // (2)
-        locationID = (locationID ^ (locationID << 4)) & LocationID{ 0x030c30c3 };  // (3)
-        locationID = (locationID ^ (locationID << 2)) & LocationID{ 0x09249249 };  // (4)
-      }
-      else if constexpr (sizeof(LocationID) == 8)
-      {
-        // 21 bits can be used
-        // n = -------------------------------------------lkjhgfedcba9876543210 : Bits initially
-        // n = -----------lkjhg--------------------------------fedcba9876543210 : After (1)
-        // n = -----------lkjhg----------------fedcba98----------------76543210 : After (2)
-        // n = ---l--------kjhg--------fedc--------ba98--------7654--------3210 : After (3)
-        // n = ---l----kj----hg----fe----dc----ba----98----76----54----32----10 : After (4)
-        // n = ---l--k--j--i--h--g--f--e--d--c--b--a--9--7--6--5--4--3--2--1--0 : After (5)
-        locationID = (locationID ^ (locationID << 32)) & LocationID{ 0xffff00000000ffff }; // (1)
-        locationID = (locationID ^ (locationID << 16)) & LocationID{ 0x00ff0000ff0000ff }; // (2)
-        locationID = (locationID ^ (locationID << 8)) & LocationID{ 0xf00f00f00f00f00f };  // (3)
-        locationID = (locationID ^ (locationID << 4)) & LocationID{ 0x30c30c30c30c30c3 };  // (4)
-        locationID = (locationID ^ (locationID << 2)) & LocationID{ 0x9249249249249249 };  // (5)
-      }
-      else
-      {
-        static_assert(sizeof(LocationID) == 4 || sizeof(LocationID) == 8, "Unsupported LocationID size");
-      }
+      constexpr std::size_t maxBits = MAX_THEORETICAL_DEPTH_ID;
+      constexpr std::size_t stageCount = static_cast<std::size_t>(std::bit_width(maxBits - 1));
 
-      return locationID;
+      locationID &= GetSwarMask(1);
+      [&]<std::size_t... Stages>(std::index_sequence<Stages...>) noexcept {
+        (
+          [&](auto stage) noexcept {
+            constexpr std::size_t s = decltype(stage)::value;
+            constexpr std::size_t w = std::size_t{ 1 } << s;
+            constexpr std::size_t shift = w * (DIMENSION_NO - 1);
+            constexpr LocationID mask = GetSwarMask(w * 2);
+            locationID = (locationID ^ (locationID >> shift)) & mask;
+          }(std::integral_constant<std::size_t, Stages>{}),
+          ...);
+      }(std::make_index_sequence<stageCount>{});
+
+      return static_cast<GridID>(locationID);
     }
 
     static consteval LocationID GetBitPattern()
@@ -5437,24 +5418,21 @@ namespace OrthoTree::detail
       {
         return LocationID(gridID[0]);
       }
+#ifdef ORTHOTREE_BMI2_PDEP_AVAILABLE
       else if constexpr (DIMENSION_NO == 2)
       {
-#ifdef ORTHOTREE_BMI2_PDEP_AVAILABLE
         if constexpr (IS_32BIT_LOCATION)
         {
           return _pdep_u32(gridID[1], 0b10101010'10101010'10101010'10101010) | _pdep_u32(gridID[0], 0b01010101'01010101'01010101'01010101);
         }
         else
         {
-          return (Part1By1(gridID[1]) << 1) + Part1By1(gridID[0]);
+          static constexpr auto bitPatterns = GetBitPatterns();
+          return _pdep_u64(gridID[1], bitPatterns[1]) | _pdep_u64(gridID[0], bitPatterns[0]);
         }
-#else
-        return (Part1By1(gridID[1]) << 1) + Part1By1(gridID[0]);
-#endif
       }
       else if constexpr (DIMENSION_NO == 3)
       {
-#ifdef ORTHOTREE_BMI2_PDEP_AVAILABLE
         if constexpr (IS_32BIT_LOCATION)
         {
           return _pdep_u32(gridID[2], 0b00100100'10010010'01001001'00100100) | _pdep_u32(gridID[1], 0b10010010'01001001'00100100'10010010) |
@@ -5465,11 +5443,7 @@ namespace OrthoTree::detail
           static constexpr auto bitPatterns = GetBitPatterns();
           return _pdep_u64(gridID[2], bitPatterns[2]) | _pdep_u64(gridID[1], bitPatterns[1]) | _pdep_u64(gridID[0], bitPatterns[0]);
         }
-#else
-        return (Part1By2(gridID[2]) << 2) + (Part1By2(gridID[1]) << 1) + Part1By2(gridID[0]);
-#endif
       }
-#ifdef ORTHOTREE_BMI2_PDEP_AVAILABLE
       else if constexpr (IS_64BIT_LOCATION)
       {
         static constexpr auto bitPatterns = GetBitPatterns();
@@ -5479,6 +5453,13 @@ namespace OrthoTree::detail
           locationID |= _pdep_u64(gridID[dimensionID], bitPatterns[dimensionID]);
 
         return locationID;
+      }
+#else
+      else if constexpr (IS_LINEAR_TREE)
+      {
+        return [&]<std::size_t... Is>(std::index_sequence<Is...>) noexcept {
+          return ((SpreadBits(gridID[Is]) << Is) | ...);
+        }(std::make_index_sequence<DIMENSION_NO>{});
       }
 #endif
       else
@@ -5536,6 +5517,15 @@ namespace OrthoTree::detail
             gridID[dimensionID] = GridID(_pext_u64(locationID, bitPatterns[dimensionID]));
           }
         }
+      }
+#else
+      else if constexpr (IS_LINEAR_TREE)
+      {
+        auto const examinationLevelID = maxDepthID - depthID;
+        auto const cleanKey = RemoveSentinelBit(nodeKey);
+        [&]<std::size_t... Is>(std::index_sequence<Is...>) noexcept {
+          ((gridID[Is] = CompactBits(cleanKey >> Is) << examinationLevelID), ...);
+        }(std::make_index_sequence<DIMENSION_NO>{});
       }
 #endif
       else
