@@ -103,6 +103,118 @@ namespace GeneralTest
       auto constexpr arr = array<GridID, 4>{ 2, 1, 1, 1 };
       EXPECT_EQ(SI4D::LocationID{ 30 }, SI4D::Encode(arr));
     }
+
+    template<dim_t DIMENSION_NO, depth_t MAX_ALLOWED_DEPTH_ID>
+    static void _morton_roundtrip_test(depth_t maxDepthID)
+    {
+      using SI = detail::MortonSpaceIndexing<DIMENSION_NO, MAX_ALLOWED_DEPTH_ID>;
+      using LocationID = typename SI::LocationID;
+      using GridArr = array<GridID, DIMENSION_NO>;
+
+      auto referenceEncode = [](GridArr const& gridID) -> LocationID {
+        LocationID loc = 0;
+        for (dim_t bit = 0; bit < SI::MAX_THEORETICAL_DEPTH_ID; ++bit)
+          for (dim_t d = 0; d < DIMENSION_NO; ++d)
+            if ((gridID[d] >> bit) & GridID{ 1 })
+              loc |= LocationID{ 1 } << (bit * DIMENSION_NO + d);
+        return loc;
+      };
+
+      // Root (depthID == 0)
+      {
+        auto const rootKey = SI::GetNodeID(LocationID{ 0 }, depth_t{ 0 });
+        auto const decoded = SI::Decode(rootKey, maxDepthID);
+        GridArr expected{};
+        EXPECT_EQ(expected, decoded);
+      }
+
+      // Collect depths to test: intermediate depths and maxDepthID
+      vector<depth_t> depths;
+      depths.push_back(1);
+      if (maxDepthID > 2)
+        depths.push_back(maxDepthID / 2);
+      if (maxDepthID > 3)
+        depths.push_back(maxDepthID - 1);
+      depths.push_back(maxDepthID);
+
+      for (depth_t depthID : depths)
+      {
+        GridID const mask = (GridID{ 1 } << depthID) - GridID{ 1 };
+        GridID const highBit = GridID{ 1 } << (depthID - 1);
+        array<GridID, 6> const patterns = {
+          GridID{ 0 },
+          GridID{ 1 } & mask,
+          highBit,
+          mask,
+          GridID{ 0x55555555u } & mask,
+          GridID{ 0xAAAAAAAAu } & mask,
+        };
+
+        // Uniform pattern across all dimensions
+        for (GridID p : patterns)
+        {
+          GridArr input{};
+          input.fill(p);
+          auto const loc = SI::Encode(input);
+          EXPECT_EQ(referenceEncode(input), loc);
+          auto const nodeKey = SI::GetNodeID(loc, depthID);
+          auto const decoded = SI::Decode(nodeKey, maxDepthID);
+          GridArr expected{};
+          for (dim_t d = 0; d < DIMENSION_NO; ++d)
+            expected[d] = input[d] << (maxDepthID - depthID);
+          EXPECT_EQ(expected, decoded);
+        }
+
+        // Distinct per-dimension patterns (catches cross-dimension bit leakage)
+        for (std::size_t offset = 0; offset < patterns.size(); ++offset)
+        {
+          GridArr input{};
+          for (dim_t d = 0; d < DIMENSION_NO; ++d)
+            input[d] = patterns[(offset + d) % patterns.size()];
+          auto const loc = SI::Encode(input);
+          EXPECT_EQ(referenceEncode(input), loc);
+          auto const nodeKey = SI::GetNodeID(loc, depthID);
+          auto const decoded = SI::Decode(nodeKey, maxDepthID);
+          GridArr expected{};
+          for (dim_t d = 0; d < DIMENSION_NO; ++d)
+            expected[d] = input[d] << (maxDepthID - depthID);
+          EXPECT_EQ(expected, decoded);
+        }
+      }
+    }
+
+    TEST(MortonTest, RoundTrip_2D)
+    {
+      _morton_roundtrip_test<2, 15>(15);
+    }
+
+    TEST(MortonTest, RoundTrip_3D)
+    {
+      _morton_roundtrip_test<3, 10>(10);
+      using SI3D_Max = detail::MortonSpaceIndexing<3, 21>;
+      if constexpr (SI3D_Max::MAX_THEORETICAL_DEPTH_ID >= 21)
+        _morton_roundtrip_test<3, 21>(21);
+    }
+
+    TEST(MortonTest, RoundTrip_4D)
+    {
+      _morton_roundtrip_test<4, 15>(15);
+    }
+
+    TEST(MortonTest, RoundTrip_5D)
+    {
+      _morton_roundtrip_test<5, 12>(12);
+    }
+
+    TEST(MortonTest, RoundTrip_8D)
+    {
+      _morton_roundtrip_test<8, 7>(7);
+    }
+
+    TEST(MortonTest, RoundTrip_14D)
+    {
+      _morton_roundtrip_test<14, 4>(4);
+    }
   }
 
   namespace NodeTest
