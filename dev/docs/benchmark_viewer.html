@@ -441,6 +441,7 @@
       { id: 'dynvsstatic', label: '⚡ Dynamic vs Static Loose', patterns: ['DynamicOrthoTreeBox__MBR_Loose', 'StaticOrthoTreeBox__MBR_Loose', 'StaticBVHBox'] },
       { id: 'staticbox', label: '🏛 Static Box Trees', patterns: ['StaticOrthoTreeBox', 'StaticBVHBox'] },
       { id: 'createbulk', label: '🔄 Create vs Insert__Bulk', fn: 'Create|Insert__Bulk' },
+      { id: 'updatebulk', label: '🔁 Update vs Update__Bulk', fn: 'Update' },
       { id: 'seqpar', label: '🔀 Seq vs Par', fn: 'Create' },
       { id: 'all', label: '📋 All' },
     ];
@@ -914,6 +915,52 @@
             });
           });
           groups.push({ title: 'Create vs Insert__Bulk', subtitle: 'Same tree comparison', args, datasets });
+        }
+      }
+
+      // Special comparison: Update vs Update__Bulk
+      if (fbs.includes('Update') && fbs.includes('Update__Bulk'))
+      {
+        const compRows = data.filter(b => b.funcBase === 'Update' || b.funcBase === 'Update__Bulk');
+        const treeKeys = [...new Set(compRows.map(b => b.treeName + '|' + b.fileIdx))];
+        const sharedTrees = treeKeys.filter(tk =>
+          compRows.some(b => b.funcBase === 'Update' && (b.treeName + '|' + b.fileIdx) === tk) &&
+          compRows.some(b => b.funcBase === 'Update__Bulk' && (b.treeName + '|' + b.fileIdx) === tk)
+        );
+
+        if (sharedTrees.length > 0)
+        {
+          const rows = compRows.filter(b => sharedTrees.includes(b.treeName + '|' + b.fileIdx));
+          const args = [...new Set(rows.map(b => b.arg))].filter(a => a > 0).sort((a, b) => a - b);
+          const datasets = [];
+          sharedTrees.forEach((tk, ci) =>
+          {
+            const color = PALETTE[ci % PALETTE.length];
+            const treeRows = rows.filter(b => (b.treeName + '|' + b.fileIdx) === tk);
+            const variants = [
+              { fb: 'Update', exec: null, suffix: 'Update', dash: [], pStyle: 'circle' },
+              { fb: 'Update__Bulk', exec: 'SeqExec', suffix: 'Bulk', dash: [6, 4], pStyle: 'triangle' },
+              { fb: 'Update__Bulk', exec: 'ParExec', suffix: 'Bulk', dash: [2, 3], pStyle: 'rectRot' },
+            ];
+            variants.forEach(v =>
+            {
+              const pts = treeRows.filter(b => b.funcBase === v.fb && (b.execMode || null) === v.exec);
+              if (!pts.length) return;
+              const vals = args.map(a => { const m = pts.find(b => b.arg === a); return m ? m.timeNs : null; });
+              const b = pts[0];
+              let lbl = b.treeName + ' (' + v.suffix + ')';
+              if (b.execMode) lbl += ' [' + b.execMode + ']';
+              if (loadedFiles.length > 1 && b.file) lbl += ' (' + b.file.slice(0, 20) + ')';
+              datasets.push({
+                label: lbl, data: vals, borderColor: color, borderDash: v.dash,
+                backgroundColor: color + '22', pointBackgroundColor: color, borderWidth: 2,
+                pointRadius: 4, pointStyle: v.pStyle,
+                tension: 0.25, fill: false, spanGaps: true,
+                _treeName: b.treeName, _execMode: b.execMode
+              });
+            });
+          });
+          groups.push({ title: 'Update vs Update__Bulk', subtitle: 'Same tree comparison', args, datasets });
         }
       }
 
