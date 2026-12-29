@@ -38,6 +38,8 @@ SOFTWARE.
 #include "../detail/utils.h"
 
 #include <algorithm>
+#include <concepts>
+#include <ranges>
 #include <unordered_set>
 #include <utility>
 #include <variant>
@@ -658,6 +660,160 @@ namespace OrthoTree
         EA::Exchange(m_entities, entityID, std::move(oldEntity));
 
       return isInserted;
+    }
+
+    // Batch update multiple entities
+    // Accepted updatedEntities ranges:
+    // - EntityKeyed: range of Entity (or convertible to Entity)
+    // - Indexed (ContiguousIndex / StableIndex):
+    //   * Sparse range of [EntityID, Entity] pairs/tuples
+    //   * Full contiguous range of Entity (e.g., std::span<Entity const>, std::vector<Entity>) updating indices 0..size-1
+    // Duplicate EntityIDs in the batch follow last-write-wins semantics.
+    // Valid entries are applied even if some entries fail (missing ID or out-of-space when disallowed);
+    // failed entries keep their previous state in both m_tree and m_entities.
+    // Returns TOrthoTreeCore::UpdateResult containing any failed EntityIDs (convertible to bool for success check).
+    template<typename TUpdateRange, typename TExecMode = SeqExec>
+    constexpr auto Update(TUpdateRange&& updatedEntities, TExecMode execMode = {}) noexcept
+      requires(
+        std::ranges::input_range<TUpdateRange> &&
+        !std::same_as<std::remove_cvref_t<TUpdateRange>, EntityID> &&
+        !std::convertible_to<TUpdateRange, Entity> &&
+        (std::same_as<std::remove_cvref_t<TExecMode>, SeqExec> || std::same_as<std::remove_cvref_t<TExecMode>, ParExec>))
+    {
+      using UpdateResult = typename TOrthoTreeCore::UpdateResult;
+      using RawRangeT = std::remove_cvref_t<TUpdateRange>;
+      using ValueT = std::remove_cvref_t<std::ranges::range_value_t<TUpdateRange>>;
+
+      if constexpr (std::ranges::sized_range<TUpdateRange>)
+      {
+        if (std::ranges::empty(updatedEntities))
+          return UpdateResult{};
+      }
+
+      constexpr bool CAN_MOVE_ELEMENTS =
+        !std::is_lvalue_reference_v<TUpdateRange> && !std::is_const_v<std::remove_reference_t<TUpdateRange>> && !std::ranges::view<RawRangeT>;
+
+      if constexpr (EA::ENTITY_ID_STRATEGY == EntityIdStrategy::EntityKeyed)
+      {
+        auto applyKeyed = [&](auto&& range, auto&& canMoveFlag) noexcept -> UpdateResult {
+          constexpr bool MOVE_ELEMS = std::decay_t<decltype(canMoveFlag)>::value;
+          auto result = m_tree.Update(range, m_entities, execMode);
+
+          for (auto&& entity : range)
+          {
+            auto const id = GetEntityIDForCandidate(entity);
+            if ((!result.failedEntities.empty() && result.failedEntities.contains(id)) || !EA::Contains(m_entities, id))
+              continue;
+
+            if constexpr (MOVE_ELEMS)
+              EA::Exchange(m_entities, id, std::move(entity));
+            else
+              EA::Exchange(m_entities, id, entity);
+          }
+
+          return result;
+        };
+
+        if constexpr (std::ranges::forward_range<TUpdateRange>)
+        {
+          return applyKeyed(updatedEntities, std::bool_constant<CAN_MOVE_ELEMENTS>{});
+        }
+        else
+        {
+          auto materialized = std::vector<ValueT>{};
+          for (auto&& item : updatedEntities)
+            materialized.emplace_back(std::forward<decltype(item)>(item));
+          if (materialized.empty())
+            return UpdateResult{};
+          return applyKeyed(materialized, std::true_type{});
+        }
+      }
+      else
+      {
+        constexpr bool IS_CONTIGUOUS_ENTITY_RANGE = std::ranges::contiguous_range<TUpdateRange> && std::convertible_to<ValueT, Entity>;
+        if constexpr (IS_CONTIGUOUS_ENTITY_RANGE)
+        {
+          auto result = m_tree.Update(updatedEntities, m_entities, execMode);
+
+          auto const commitCount = std::min<std::size_t>(std::ranges::size(updatedEntities), EA::GetEntityCount(m_entities));
+          auto* dataPtr = std::ranges::data(updatedEntities);
+          for (std::size_t i = 0; i < commitCount; ++i)
+          {
+            auto const id = static_cast<EntityID>(i);
+            if ((!result.failedEntities.empty() && result.failedEntities.contains(id)) || !EA::Contains(m_entities, id))
+              continue;
+
+            if constexpr (CAN_MOVE_ELEMENTS)
+              EA::Exchange(m_entities, id, std::move(dataPtr[i]));
+            else
+              EA::Exchange(m_entities, id, dataPtr[i]);
+          }
+
+          return result;
+        }
+        else
+        {
+          auto applySparseIndexed = [&](auto&& range, auto&& canMoveFlag) noexcept -> UpdateResult {
+            constexpr bool MOVE_ELEMS = std::decay_t<decltype(canMoveFlag)>::value;
+            using ElemT = std::remove_cvref_t<std::ranges::range_value_t<decltype(range)>>;
+
+            auto result = [&]() noexcept -> UpdateResult {
+              if constexpr (requires(ElemT const& v) {
+                              { v.first } -> std::convertible_to<EntityID>;
+                              { v.second } -> std::convertible_to<typename EA::Geometry>;
+                            })
+              {
+                return m_tree.Update(range, m_entities, execMode);
+              }
+              else if constexpr (std::same_as<Entity, typename EA::Geometry>)
+              {
+                return m_tree.Update(range, m_entities, execMode);
+              }
+              else
+              {
+                auto treeInputs = std::vector<std::pair<EntityID, typename EA::Geometry>>{};
+                if constexpr (std::ranges::sized_range<decltype(range)>)
+                  treeInputs.reserve(std::ranges::size(range));
+                for (auto const& item : range)
+                {
+                  auto const& [rawId, entityVal] = item;
+                  treeInputs.emplace_back(static_cast<EntityID>(rawId), EA::GetGeometry(entityVal));
+                }
+                return m_tree.Update(treeInputs, m_entities, execMode);
+              }
+            }();
+
+            for (auto&& item : range)
+            {
+              auto&& [rawId, entityVal] = item;
+              auto const id = static_cast<EntityID>(rawId);
+              if ((!result.failedEntities.empty() && result.failedEntities.contains(id)) || !EA::Contains(m_entities, id))
+                continue;
+
+              if constexpr (MOVE_ELEMS)
+                EA::Exchange(m_entities, id, std::move(entityVal));
+              else
+                EA::Exchange(m_entities, id, entityVal);
+            }
+
+            return result;
+          };
+
+          if constexpr (std::ranges::forward_range<TUpdateRange>)
+          {
+            return applySparseIndexed(updatedEntities, std::bool_constant<CAN_MOVE_ELEMENTS>{});
+          }
+          else
+          {
+            auto materialized = std::vector<ValueT>{};
+            for (auto&& item : updatedEntities)
+              materialized.emplace_back(std::forward<decltype(item)>(item));
+            if (materialized.empty())
+              return UpdateResult{};
+            return applySparseIndexed(materialized, std::true_type{});
+          }
+        }
+      }
     }
 
     // Erase entity by ID

@@ -57,6 +57,7 @@ SOFTWARE.
 #include <ranges>
 #include <set>
 #include <span>
+#include <tuple>
 #include <type_traits>
 #include <unordered_map>
 #include <unordered_set>
@@ -859,7 +860,8 @@ namespace OrthoTree
 
 
   private:
-    void LinkOrphanNodes(std::vector<NodeID>&& orphanNodes) noexcept
+    template<typename TOnNewLcaNode = std::monostate>
+    void LinkOrphanNodes(std::vector<NodeID>&& orphanNodes, TOnNewLcaNode&& onNewLcaNode = {}) noexcept
     {
       for (std::size_t i = 0; i < orphanNodes.size(); ++i)
       {
@@ -890,12 +892,377 @@ namespace OrthoTree
             lcaNode.LinkChild(SI::GetNonDirectChildID(lcaNodeID, childNodeID), childNodeID);
             lcaNode.LinkChild(SI::GetNonDirectChildID(lcaNodeID, orphanNodeID), orphanNodeID);
           }
+
+          if constexpr (!std::is_same_v<std::remove_cvref_t<TOnNewLcaNode>, std::monostate>)
+            onNewLcaNode(lcaNodeID);
         }
         else
         {
           parentNode.LinkChild(childID, orphanNodeID);
         }
       }
+    }
+
+    struct BulkEntityLocation
+    {
+      typename SI::Location location;
+      EntityID id;
+    };
+
+    template<bool ROUTE_INTO_EXISTING_TREE, typename TOnNodeTouched, typename TOnNewLcaNode = std::monostate>
+    void InsertEntityLocations(
+      std::span<BulkEntityLocation> buffer, TOnNodeTouched&& onNodeTouched, TOnNewLcaNode&& onNewLcaNode = {}) noexcept
+    {
+      using IndexT = storage_index_t;
+      constexpr bool IS_ELEMENT_DEPTH_SPECIFIC = (EA::GEOMETRY_TYPE != GeometryType::Point);
+      constexpr dim_t DIMENSION_NO = GA::DIMENSION_NO;
+      // Performance note: keep kSortThreshold >= 1024; lowering it (e.g. to 256) triggers radix partitioning on
+      // N ~= 1,000 batches where a single cache-local std::sort is >2x faster.
+      constexpr IndexT kSortThreshold = 1024;
+
+      using Location = typename SI::Location;
+      using LowestCommonAncestorCalculator = typename SI::template LowestCommonAncestorCalculator<IS_ELEMENT_DEPTH_SPECIFIC>;
+
+      struct WorkItem
+      {
+        IndexT begin;
+        IndexT end;
+        uint32_t bitsRemaining;
+        Location location;
+      };
+
+      auto const entryCount = static_cast<IndexT>(buffer.size());
+      if (entryCount == 0)
+        return;
+
+      auto const maxDepthID = Base::GetMaxDepthID();
+      auto const maxElementNo = Base::GetMaxElementNum();
+
+      // Configurable digit width.
+      // Performance note: considering 32 KiB L1D (512 cache lines) and 64-entry L1 DTLB, 3D must stay at 6 bits
+      // (64 buckets). Using 9 bits (512 buckets) may look faster around N = 10k (fits in L2) but causes severe
+      // L1/TLB thrashing at N = 1M (~3x regression on Point Insert__Bulk).
+      constexpr uint32_t kRadixBits = DIMENSION_NO > 16 ? 6u : (DIMENSION_NO > 8 ? 8u : (8 / DIMENSION_NO) * DIMENSION_NO);
+      constexpr uint32_t kRadixMaxSize = 1u << kRadixBits;
+
+      auto const totalBits = static_cast<uint32_t>(maxDepthID * DIMENSION_NO);
+
+      // In-place partition of buffer[begin..end) using bits [shift, shift+numBits).
+      auto bucketSort = [&](auto& activeBuckets, auto& histogram, auto& offsets, auto& data, auto const& GetBucketID) {
+        auto leaderBucketIt = activeBuckets.begin();
+        uint32_t leaderBucketID = 0;
+        IndexT leaderBucketEndIdx = 0;
+        IndexT fromIdx = 0;
+        for (;;)
+        {
+          if (fromIdx == leaderBucketEndIdx)
+          {
+            leaderBucketID = *leaderBucketIt;
+            ++leaderBucketIt;
+            if (leaderBucketIt == activeBuckets.end())
+              break;
+
+            if (histogram[leaderBucketID] == 0)
+              continue;
+
+            fromIdx = offsets[leaderBucketID];
+            leaderBucketEndIdx = fromIdx + histogram[leaderBucketID];
+            histogram[leaderBucketID] = 0;
+          }
+
+          auto bucketID = GetBucketID(data[fromIdx].location.GetLocationID());
+          if (leaderBucketID == bucketID)
+          {
+            ++fromIdx;
+          }
+          else
+          {
+            std::swap(data[fromIdx], data[offsets[bucketID]]);
+
+            ++offsets[bucketID];
+            --histogram[bucketID];
+          }
+        }
+      };
+
+      // Computes per-bucket LCA fold during histogram pass (zero extra scan).
+      auto const radixPartition = [&](IndexT begin, IndexT end, uint32_t bitsToTest, auto& workStack) {
+        uint32_t const numBits = std::min(kRadixBits, bitsToTest);
+        uint32_t const radixShift = bitsToTest - numBits;
+        uint32_t const radixMask = (1u << numBits) - 1;
+
+        auto const GetBucketID = [radixShift, radixMask](SI::LocationIDCR key) noexcept -> uint32_t {
+          if constexpr (SI::IS_LINEAR_TREE)
+            return static_cast<uint32_t>(key >> radixShift) & radixMask;
+          else
+            return static_cast<uint32_t>(((key >> radixShift) & typename SI::LocationID(radixMask)).to_ulong());
+        };
+
+        // Histogram + active bucket tracking + per-bucket LCA fold
+        auto histogram = std::array<IndexT, kRadixMaxSize>{};
+        auto activeBuckets = Partitioning::flagset<kRadixMaxSize>{};
+        auto bucketFolds = std::array<LowestCommonAncestorCalculator, kRadixMaxSize>{};
+
+        for (IndexT i = begin; i < end; ++i)
+        {
+          auto const& loc = buffer[i].location;
+          auto const b = GetBucketID(loc.GetLocationID());
+          if (histogram[b] == 0)
+            bucketFolds[b] = LowestCommonAncestorCalculator(loc);
+          else
+            bucketFolds[b].Add(loc);
+
+          ++histogram[b];
+          activeBuckets.set(b);
+        }
+
+        // Prefix sum (only active buckets)
+        auto offsets = std::array<IndexT, kRadixMaxSize>{};
+        IndexT sum = begin;
+        for (auto b : activeBuckets)
+        {
+          offsets[b] = sum;
+          sum += histogram[b];
+
+          auto location = bucketFolds[b].GetLocation(Base::GetMaxDepthID());
+
+          auto const levelID = Base::GetMaxDepthID() - location.GetDepthID();
+          workStack.push_back({ offsets[b], sum, std::min(levelID * DIMENSION_NO, radixShift), location });
+        }
+
+        if (activeBuckets.size() == 1)
+          return;
+
+        bucketSort(activeBuckets, histogram, offsets, buffer, GetBucketID);
+      };
+
+      auto orphanNodes = std::vector<NodeID>{};
+
+      auto const placeSingleEntity = [&](BulkEntityLocation const& entity) {
+        auto const targetNodeID = m_spaceIndexing.GetNodeID(entity.location);
+        auto nodeIt = GetNodeIt(m_nodes, targetNodeID);
+        assert(nodeIt != m_nodes.end());
+
+        NodeID destNodeID = nodeIt->first;
+        if (destNodeID != targetNodeID && nodeIt->second.IsAnyChildExist())
+        {
+          auto const childID = SI::GetNonDirectChildID(destNodeID, targetNodeID);
+          if (nodeIt->second.HasChild(childID))
+          {
+            auto const existingChildNodeID = nodeIt->second.GetChild(childID);
+            auto const lcaNodeID = SI::GetLowestCommonAncestor(existingChildNodeID, targetNodeID);
+            destNodeID = (lcaNodeID == targetNodeID) ? targetNodeID : SI::GetDirectChildNodeID(lcaNodeID, targetNodeID);
+          }
+          else
+          {
+            destNodeID = SI::GetDirectChildNodeID(destNodeID, targetNodeID);
+          }
+
+          auto [destIt, isInserted] = m_nodes.try_emplace(destNodeID);
+          if (isInserted)
+          {
+            orphanNodes.push_back(destNodeID);
+            InitNodeGeometry(&*destIt);
+          }
+          nodeIt = destIt;
+        }
+
+        auto const existingElementNum = nodeIt->second.GetEntitiesSize();
+        onNodeTouched(entity.location, nodeIt->first, existingElementNum);
+        AddNodeEntity(&*nodeIt, entity.id);
+      };
+
+      // Emit range as a single node using precomputed LCA fold. Zero scan.
+      auto const emitCluster = [&](IndexT begin, IndexT end, Location const& location) {
+        auto const elementNum = static_cast<std::size_t>(end - begin);
+        if (elementNum == 0)
+          return;
+
+        if constexpr (ROUTE_INTO_EXISTING_TREE)
+        {
+          if (elementNum <= maxElementNo)
+          {
+            auto const clusterNodeID = m_spaceIndexing.GetNodeID(location);
+            if (auto existingIt = m_nodes.find(clusterNodeID); existingIt != m_nodes.end())
+            {
+              if (existingIt->second.IsAnyChildExist())
+              {
+                for (IndexT i = begin; i < end; ++i)
+                  placeSingleEntity(buffer[i]);
+                return;
+              }
+            }
+            else if (clusterNodeID != GetRootNodeID())
+            {
+              auto const parentIt = GetParentIt(clusterNodeID);
+              if (parentIt != m_nodes.end())
+              {
+                if (parentIt->second.IsAnyChildExist())
+                {
+                  auto const childID = SI::GetNonDirectChildID(parentIt->first, clusterNodeID);
+                  if (parentIt->second.HasChild(childID))
+                  {
+                    for (IndexT i = begin; i < end; ++i)
+                      placeSingleEntity(buffer[i]);
+                    return;
+                  }
+                }
+                else if (parentIt->second.GetEntitiesSize() + elementNum <= maxElementNo)
+                {
+                  auto& entitySegment = parentIt->second.GetEntitySegment();
+                  auto const existingElementNum = entitySegment.segment.size();
+                  onNodeTouched(location, parentIt->first, existingElementNum);
+                  m_memoryResource.IncreaseSegment(entitySegment, elementNum);
+
+                  for (std::size_t i = 0; i < elementNum; ++i)
+                    entitySegment.segment[existingElementNum + i] = buffer[begin + i].id;
+
+                  if constexpr (CONFIG::USE_REVERSE_MAPPING)
+                  {
+                    for (std::size_t i = 0; i < elementNum; ++i)
+                      UpdateReverseMap(buffer[begin + i].id, parentIt->first);
+                  }
+                  return;
+                }
+              }
+            }
+          }
+        }
+
+        auto nodeID = m_spaceIndexing.GetNodeID(location);
+        auto [it, isInserted] = m_nodes.try_emplace(nodeID);
+        auto& entitySegment = it->second.GetEntitySegment();
+        auto existingElementNum = entitySegment.segment.size();
+        onNodeTouched(location, nodeID, existingElementNum);
+
+        if (isInserted)
+        {
+          orphanNodes.push_back(nodeID);
+          InitNodeGeometry(&*it);
+          entitySegment = m_memoryResource.Allocate(elementNum);
+        }
+        else
+          m_memoryResource.IncreaseSegment(entitySegment, elementNum);
+
+        for (std::size_t i = 0; i < elementNum; ++i)
+          entitySegment.segment[existingElementNum + i] = buffer[begin + i].id;
+
+        // Update reverse map
+        if constexpr (CONFIG::USE_REVERSE_MAPPING)
+        {
+          for (std::size_t i = 0; i < elementNum; ++i)
+            UpdateReverseMap(buffer[begin + i].id, nodeID);
+        }
+      };
+
+      // Linear walk over pre-sorted buffer[begin..end), emits tree nodes.
+      auto const emitSortedRange = [&](IndexT begin, IndexT end) {
+        IndexT clusterBegin = begin;
+        while (clusterBegin < end)
+        {
+          auto lcah = LowestCommonAncestorCalculator(buffer[clusterBegin].location);
+
+          IndexT clusterEnd = clusterBegin + 1;
+          while (clusterEnd < end)
+          {
+            auto newLcah = lcah;
+            newLcah.Add(buffer[clusterEnd].location);
+
+            auto const newDepthID = newLcah.GetLocation(maxDepthID).GetDepthID();
+            auto const clusterSize = static_cast<std::size_t>(clusterEnd - clusterBegin + 1);
+
+            if (clusterSize > maxElementNo && newDepthID < maxDepthID)
+            {
+              auto const curDepthID = lcah.GetLocation(maxDepthID).GetDepthID();
+              if (newDepthID < curDepthID)
+                break;
+            }
+
+            lcah = newLcah;
+            ++clusterEnd;
+          }
+          auto const clusterLocation = lcah.GetLocation(maxDepthID);
+
+          if constexpr (IS_ELEMENT_DEPTH_SPECIFIC)
+          {
+            auto const clusterDepthID = clusterLocation.GetDepthID();
+            auto const clusterSize = static_cast<std::size_t>(clusterEnd - clusterBegin);
+
+            if (clusterSize > maxElementNo && clusterDepthID < maxDepthID)
+            {
+              IndexT stuckEnd = clusterBegin;
+              while (stuckEnd < clusterEnd && buffer[stuckEnd].location.GetDepthID() <= clusterDepthID)
+              {
+                ++stuckEnd;
+              }
+
+              if (stuckEnd < clusterEnd)
+              {
+                if (stuckEnd > clusterBegin)
+                {
+                  emitCluster(clusterBegin, stuckEnd, clusterLocation);
+                  clusterBegin = stuckEnd;
+                  continue;
+                }
+              }
+            }
+          }
+
+          emitCluster(clusterBegin, clusterEnd, clusterLocation);
+          clusterBegin = clusterEnd;
+        }
+      };
+
+      if constexpr (ROUTE_INTO_EXISTING_TREE)
+      {
+        if (entryCount <= maxElementNo)
+        {
+          auto lcah = LowestCommonAncestorCalculator(buffer[0].location);
+          for (IndexT i = 1; i < entryCount; ++i)
+            lcah.Add(buffer[i].location);
+
+          emitCluster(0, entryCount, lcah.GetLocation(maxDepthID));
+          LinkOrphanNodes(std::move(orphanNodes), std::forward<TOnNewLcaNode>(onNewLcaNode));
+          return;
+        }
+      }
+
+      auto workStack = std::vector<WorkItem>{};
+      workStack.reserve(64);
+      workStack.push_back({ 0, entryCount, totalBits, SI::GetRootLocation() });
+
+      while (!workStack.empty())
+      {
+        auto const w = workStack.back();
+        workStack.pop_back();
+
+        auto const elementNum = w.end - w.begin;
+        if (elementNum == 0)
+          continue;
+
+        // Terminal: fits in one node -> emit directly using precomputed fold (zero scan)
+        if (elementNum <= maxElementNo)
+        {
+          emitCluster(w.begin, w.end, w.location);
+          continue;
+        }
+
+        // Size-based strategy: sort+walk if fits cache, else radix partition.
+        // If bitsRemaining == 0, we can't partition further, so we MUST sort and walk.
+        if (elementNum <= kSortThreshold || w.bitsRemaining == 0)
+        {
+          std::sort(buffer.begin() + w.begin, buffer.begin() + w.end, [](BulkEntityLocation const& a, BulkEntityLocation const& b) {
+            return Location::template IsLess<IS_ELEMENT_DEPTH_SPECIFIC>(a.location, b.location);
+          });
+          emitSortedRange(w.begin, w.end);
+        }
+        else
+        {
+          radixPartition(w.begin, w.end, w.bitsRemaining, workStack);
+        }
+      }
+
+      LinkOrphanNodes(std::move(orphanNodes), std::forward<TOnNewLcaNode>(onNewLcaNode));
     }
 
     template<typename TNewEntities, typename TExecMode = SeqExec>
@@ -1055,41 +1422,18 @@ namespace OrthoTree
                   []<typename U>(U&& u) { [[maybe_unused]]auto [a, b] = u; }(v);
                 })
     {
-      constexpr bool IS_ELEMENT_DEPTH_SPECIFIC = (EA::GEOMETRY_TYPE != GeometryType::Point);
-      constexpr dim_t DIMENSION_NO = GA::DIMENSION_NO;
-      // Performance note: keep kSortThreshold >= 1024; lowering it (e.g. to 256) triggers radix partitioning on
-      // N ~= 1,000 batches where a single cache-local std::sort is >2x faster.
-      constexpr uint32_t kSortThreshold = 1024;
-
       using Location = typename SI::Location;
-      using LowestCommonAncestorCalculator = typename SI::template LowestCommonAncestorCalculator<IS_ELEMENT_DEPTH_SPECIFIC>;
-
-      struct EntityData
-      {
-        Location location;
-        EntityID id;
-      };
-
-      struct WorkItem
-      {
-        uint32_t begin;
-        uint32_t end;
-        uint32_t bitsRemaining;
-        Location location;
-      };
 
       auto newEntityCount = newEntities.size();
       if (newEntityCount == 0)
         return true;
 
-      auto const maxDepthID = Base::GetMaxDepthID();
-      auto const maxElementNo = Base::GetMaxElementNum();
       auto const existingEntityNum = EA::GetEntityCount(existingEntities);
 
       // Morton code creation
-      auto buffer = std::vector<EntityData>(newEntityCount);
+      auto buffer = std::vector<BulkEntityLocation>(newEntityCount);
       ORTHOTREE_EXEC_POL_DEF(ept); // GCC 11.3
-      std::transform(ORTHOTREE_EXEC_POL_ADD(ept) newEntities.begin(), newEntities.end(), buffer.begin(), [&](auto const& item) -> EntityData {
+      std::transform(ORTHOTREE_EXEC_POL_ADD(ept) newEntities.begin(), newEntities.end(), buffer.begin(), [&](auto const& item) -> BulkEntityLocation {
         using T = std::remove_cvref_t<decltype(item)>;
         if constexpr (EA::ENTITY_ID_STRATEGY == EntityIdStrategy::EntityKeyed && std::is_convertible_v<T, typename EA::Entity>)
         {
@@ -1141,235 +1485,12 @@ namespace OrthoTree
       if constexpr (CONFIG::USE_REVERSE_MAPPING)
         detail::resize(m_reverseMap, existingEntityNum + newEntityCount);
 
-      // Configurable digit width.
-      // Performance note: considering 32 KiB L1D (512 cache lines) and 64-entry L1 DTLB, 3D must stay at 6 bits
-      // (64 buckets). Using 9 bits (512 buckets) may look faster around N = 10k (fits in L2) but causes severe
-      // L1/TLB thrashing at N = 1M (~3x regression on Point Insert__Bulk).
-      constexpr uint32_t kRadixBits = DIMENSION_NO > 16 ? 6u : (DIMENSION_NO > 8 ? 8u : (8 / DIMENSION_NO) * DIMENSION_NO);
-      constexpr uint32_t kRadixMaxSize = 1u << kRadixBits;
-
-      auto const totalBits = static_cast<uint32_t>(maxDepthID * DIMENSION_NO);
-
-      // In-place partition of buffer[begin..end) using bits [shift, shift+numBits).
-      auto bucketSort = [&](auto& activeBuckets, auto& histogram, auto& offsets, auto& buffer, auto const& GetBucketID) {
-        auto leaderBucketIt = activeBuckets.begin();
-        uint32_t leaderBucketID = 0;
-        uint32_t leaderBucketEndIdx = 0;
-        uint32_t fromIdx = 0;
-        for (;;)
-        {
-          if (fromIdx == leaderBucketEndIdx)
-          {
-            leaderBucketID = *leaderBucketIt;
-            ++leaderBucketIt;
-            if (leaderBucketIt == activeBuckets.end())
-              break;
-
-            if (histogram[leaderBucketID] == 0)
-              continue;
-
-            fromIdx = offsets[leaderBucketID];
-            leaderBucketEndIdx = fromIdx + histogram[leaderBucketID];
-            histogram[leaderBucketID] = 0;
-          }
-
-          auto bucketID = GetBucketID(buffer[fromIdx].location.GetLocationID());
-          if (leaderBucketID == bucketID)
-          {
-            ++fromIdx;
-          }
-          else
-          {
-            std::swap(buffer[fromIdx], buffer[offsets[bucketID]]);
-
-            ++offsets[bucketID];
-            --histogram[bucketID];
-          }
-        }
-      };
-
-      // Computes per-bucket LCA fold during histogram pass (zero extra scan).
-      auto const radixPartition = [&](uint32_t begin, uint32_t end, uint32_t bitsToTest, auto& workStack) {
-        uint32_t const numBits = std::min(kRadixBits, bitsToTest);
-        uint32_t const radixShift = bitsToTest - numBits;
-        uint32_t const radixMask = (1u << numBits) - 1;
-
-        auto const GetBucketID = [radixShift, radixMask](SI::LocationIDCR key) noexcept -> uint32_t {
-          if constexpr (SI::IS_LINEAR_TREE)
-            return static_cast<uint32_t>(key >> radixShift) & radixMask;
-          else
-            return static_cast<uint32_t>(((key >> radixShift) & typename SI::LocationID(radixMask)).to_ulong());
-        };
-
-        // Histogram + active bucket tracking + per-bucket LCA fold
-        auto histogram = std::array<uint32_t, kRadixMaxSize>{};
-        auto activeBuckets = Partitioning::flagset<kRadixMaxSize>{};
-        auto bucketFolds = std::array<LowestCommonAncestorCalculator, kRadixMaxSize>{};
-
-        for (uint32_t i = begin; i < end; ++i)
-        {
-          auto const& loc = buffer[i].location;
-          auto const b = GetBucketID(loc.GetLocationID());
-          if (histogram[b] == 0)
-            bucketFolds[b] = LowestCommonAncestorCalculator(loc);
-          else
-            bucketFolds[b].Add(loc);
-
-          ++histogram[b];
-          activeBuckets.set(b);
-        }
-
-        // Prefix sum (only active buckets)
-        auto offsets = std::array<uint32_t, kRadixMaxSize>{};
-        uint32_t sum = begin;
-        for (auto b : activeBuckets)
-        {
-          offsets[b] = sum;
-          sum += histogram[b];
-
-          auto location = bucketFolds[b].GetLocation(Base::GetMaxDepthID());
-
-          auto const levelID = Base::GetMaxDepthID() - location.GetDepthID();
-          workStack.push_back({ offsets[b], sum, std::min(levelID * DIMENSION_NO, radixShift), location });
-        }
-
-        if (activeBuckets.size() == 1)
-          return;
-
-        bucketSort(activeBuckets, histogram, offsets, buffer, GetBucketID);
-      };
-
-      // Emit range as a single node using precomputed LCA fold. Zero scan.
-      auto orphanNodes = std::vector<NodeID>{};
       auto changedNodes = std::vector<std::pair<Location, std::size_t>>{};
+      InsertEntityLocations<false>(
+        std::span<BulkEntityLocation>(buffer.data(), newEntityCount),
+        [&](Location const& location, NodeIDCR, std::size_t existingElementNum) { changedNodes.emplace_back(location, existingElementNum); });
 
-      auto const emitCluster = [&](uint32_t begin, uint32_t end, Location const& location) {
-        auto const elementNum = end - begin;
-        if (elementNum == 0)
-          return;
-
-        auto nodeID = m_spaceIndexing.GetNodeID(location);
-        auto [it, isInserted] = m_nodes.try_emplace(nodeID);
-        auto& entitySegment = it->second.GetEntitySegment();
-        auto existingElementNum = entitySegment.segment.size();
-        changedNodes.emplace_back(location, existingElementNum);
-
-        if (isInserted)
-        {
-          orphanNodes.push_back(nodeID);
-          InitNodeGeometry(&*it);
-          entitySegment = m_memoryResource.Allocate(elementNum);
-        }
-        else
-          m_memoryResource.IncreaseSegment(entitySegment, elementNum);
-
-        for (uint32_t i = 0; i < elementNum; ++i)
-          entitySegment.segment[existingElementNum + i] = buffer[begin + i].id;
-
-        // Update reverse map
-        if constexpr (CONFIG::USE_REVERSE_MAPPING)
-        {
-          for (uint32_t i = 0; i < elementNum; ++i)
-            UpdateReverseMap(buffer[begin + i].id, nodeID);
-        }
-      };
-
-      // Linear walk over pre-sorted buffer[begin..end), emits tree nodes.
-      auto const emitSortedRange = [&](uint32_t begin, uint32_t end) {
-        uint32_t clusterBegin = begin;
-        while (clusterBegin < end)
-        {
-          auto lcah = LowestCommonAncestorCalculator(buffer[clusterBegin].location);
-
-          uint32_t clusterEnd = clusterBegin + 1;
-          while (clusterEnd < end)
-          {
-            auto newLcah = lcah;
-            newLcah.Add(buffer[clusterEnd].location);
-
-            auto const newDepthID = newLcah.GetLocation(maxDepthID).GetDepthID();
-            auto const clusterSize = clusterEnd - clusterBegin + 1;
-
-            if (clusterSize > maxElementNo && newDepthID < maxDepthID)
-            {
-              auto const curDepthID = lcah.GetLocation(maxDepthID).GetDepthID();
-              if (newDepthID < curDepthID)
-                break;
-            }
-
-            lcah = newLcah;
-            ++clusterEnd;
-          }
-          auto const clusterLocation = lcah.GetLocation(maxDepthID);
-
-          if constexpr (IS_ELEMENT_DEPTH_SPECIFIC)
-          {
-            auto const clusterDepthID = clusterLocation.GetDepthID();
-            auto const clusterSize = clusterEnd - clusterBegin;
-
-            if (clusterSize > maxElementNo && clusterDepthID < maxDepthID)
-            {
-              uint32_t stuckEnd = clusterBegin;
-              while (stuckEnd < clusterEnd && buffer[stuckEnd].location.GetDepthID() <= clusterDepthID)
-              {
-                ++stuckEnd;
-              }
-
-              if (stuckEnd < clusterEnd)
-              {
-                if (stuckEnd > clusterBegin)
-                {
-                  emitCluster(clusterBegin, stuckEnd, clusterLocation);
-                  clusterBegin = stuckEnd;
-                  continue;
-                }
-              }
-            }
-          }
-
-          emitCluster(clusterBegin, clusterEnd, clusterLocation);
-          clusterBegin = clusterEnd;
-        }
-      };
-
-
-      auto workStack = std::vector<WorkItem>{};
-      workStack.reserve(64);
-      workStack.push_back({ 0, static_cast<uint32_t>(newEntityCount), totalBits, SI::GetRootLocation() });
-
-      while (!workStack.empty())
-      {
-        auto const w = workStack.back();
-        workStack.pop_back();
-
-        auto const elementNum = w.end - w.begin;
-        if (elementNum == 0)
-          continue;
-
-        // Terminal: fits in one node → emit directly using precomputed fold (zero scan)
-        if (elementNum <= maxElementNo)
-        {
-          emitCluster(w.begin, w.end, w.location);
-          continue;
-        }
-
-        // Size-based strategy: sort+walk if fits cache, else radix partition.
-        // If bitsRemaining == 0, we can't partition further, so we MUST sort and walk.
-        if (elementNum <= kSortThreshold || w.bitsRemaining == 0)
-        {
-          std::sort(buffer.begin() + w.begin, buffer.begin() + w.end, [](EntityData const& a, EntityData const& b) {
-            return Location::template IsLess<IS_ELEMENT_DEPTH_SPECIFIC>(a.location, b.location);
-          });
-          emitSortedRange(w.begin, w.end);
-        }
-        else
-        {
-          radixPartition(w.begin, w.end, w.bitsRemaining, workStack);
-        }
-      }
-
-      LinkOrphanNodes(std::move(orphanNodes));
-      UpdateNodeGeometry(changedNodes, newEntities, existingEntityNum, execMode);
+      UpdateNodeGeometry(std::move(changedNodes), newEntities, existingEntityNum, execMode);
 
       return isAllEntitiesInserted;
     }
@@ -2041,6 +2162,717 @@ namespace OrthoTree
       }
     }
 
+  public:
+    struct UpdateResult
+    {
+      std::unordered_set<EntityID, typename EA::Hash> failedEntities;
+
+      constexpr bool IsSuccess() const noexcept { return failedEntities.empty(); }
+      constexpr explicit operator bool() const noexcept { return IsSuccess(); }
+    };
+
+  private:
+    enum class BatchUpdateStatus : uint8_t
+    {
+      Failed,
+      Stationary,
+      Moved
+    };
+
+    template<typename T>
+    static constexpr bool IsBatchUpdateExecModeV =
+      std::same_as<std::remove_cvref_t<T>, SeqExec> || std::same_as<std::remove_cvref_t<T>, ParExec>;
+
+    struct BatchUpdateAnyConvertible
+    {
+      template<typename T>
+      operator T() const noexcept;
+    };
+
+    template<typename U>
+    static constexpr auto CheckTwoFieldAggregateTypes(U const& u) noexcept
+    {
+      auto const& [a, b] = u;
+      return std::bool_constant<std::convertible_to<decltype(a), EntityID> && std::convertible_to<decltype(b), EntityGeometry>>{};
+    }
+
+    template<typename T>
+    static consteval bool IsBatchUpdatePairElementImpl() noexcept
+    {
+      using V = std::remove_cvref_t<T>;
+      if constexpr (std::same_as<V, EntityID> || std::convertible_to<V, EntityGeometry>)
+        return false;
+      else if constexpr (requires(V const& v) {
+                           { v.first } -> std::convertible_to<EntityID>;
+                           { v.second } -> std::convertible_to<EntityGeometry>;
+                         })
+        return true;
+      else if constexpr (requires { std::tuple_size<V>::value; })
+      {
+        if constexpr (std::tuple_size<V>::value == 2)
+        {
+          return std::convertible_to<std::tuple_element_t<0, V>, EntityID> &&
+                 std::convertible_to<std::tuple_element_t<1, V>, EntityGeometry>;
+        }
+        else
+        {
+          return false;
+        }
+      }
+      else if constexpr (
+        std::is_aggregate_v<V> && !std::is_array_v<V> && !std::is_union_v<V> &&
+        requires { V{ std::declval<EntityID>(), std::declval<EntityGeometry>() }; } &&
+        !requires { V{ std::declval<EntityID>(), std::declval<EntityGeometry>(), BatchUpdateAnyConvertible{} }; })
+      {
+        return decltype(CheckTwoFieldAggregateTypes(std::declval<V const&>()))::value;
+      }
+      else
+        return false;
+    }
+
+    template<typename T>
+    static constexpr bool IsBatchUpdatePairElementV = IsBatchUpdatePairElementImpl<T>();
+
+    template<typename TRange>
+    static consteval bool IsBatchUpdateIdRangeImpl() noexcept
+    {
+      if constexpr (!std::ranges::input_range<TRange> || std::same_as<std::remove_cvref_t<TRange>, EntityID>)
+        return false;
+      else
+      {
+        using ValueT = std::remove_cvref_t<std::ranges::range_value_t<TRange>>;
+        return std::same_as<ValueT, EntityID> ||
+               (std::convertible_to<ValueT, EntityID> && !std::convertible_to<ValueT, EntityGeometry> &&
+                !(EA::ENTITY_ID_STRATEGY == EntityIdStrategy::EntityKeyed && std::convertible_to<ValueT, Entity>));
+      }
+    }
+
+    template<typename TRange>
+    static constexpr bool IsBatchUpdateIdRangeV = IsBatchUpdateIdRangeImpl<TRange>();
+
+    template<typename TRange>
+    static consteval bool IsBatchUpdateEntityRangeImpl() noexcept
+    {
+      if constexpr (!std::ranges::input_range<TRange> || std::same_as<std::remove_cvref_t<TRange>, EntityID> || IsBatchUpdateIdRangeV<TRange>)
+        return false;
+      else
+      {
+        using ValueT = std::remove_cvref_t<std::ranges::range_value_t<TRange>>;
+        return (EA::ENTITY_ID_STRATEGY == EntityIdStrategy::EntityKeyed && std::convertible_to<ValueT, Entity>) ||
+               (EA::ENTITY_ID_STRATEGY != EntityIdStrategy::EntityKeyed && std::ranges::contiguous_range<TRange> &&
+                (std::convertible_to<ValueT, EntityGeometry> || std::same_as<ValueT, Entity>)) ||
+               IsBatchUpdatePairElementV<ValueT>;
+      }
+    }
+
+    template<typename TRange>
+    static constexpr bool IsBatchUpdateEntityRangeV = IsBatchUpdateEntityRangeImpl<TRange>();
+
+    void RecomputeDirtyMBRs(std::vector<NodeID> const& initialDirtyNodes, auto&& getEffectiveGeometry) noexcept
+    {
+      if constexpr (CONFIG::NODE_GEOMETRY_STORAGE == NodeGeometryStorage::MBR)
+      {
+        if (initialDirtyNodes.empty())
+          return;
+
+        auto dirtyByDepth = std::vector<std::vector<NodeID>>(Base::GetDepthNo());
+        auto dirtySet = std::unordered_set<NodeID, detail::SentinelMortonHash<NodeID>>{};
+        dirtySet.reserve(std::min(initialDirtyNodes.size(), m_nodes.size()));
+
+        auto const markDirty = [&](NodeIDCR nodeID) {
+          if (dirtySet.insert(nodeID).second)
+            dirtyByDepth[SI::GetDepthID(nodeID)].push_back(nodeID);
+        };
+
+        for (auto const& nodeID : initialDirtyNodes)
+          markDirty(nodeID);
+
+        for (depth_t depth = Base::GetDepthNo(); depth-- > 0;)
+        {
+          for (auto const& nodeID : dirtyByDepth[depth])
+          {
+            auto nodeIt = m_nodes.find(nodeID);
+            if (nodeIt == m_nodes.end())
+              continue;
+
+            auto const& entities = GetNodeEntities(&*nodeIt);
+            auto const& children = GetNodeChildren(&*nodeIt);
+            auto& nodeGeometry = nodeIt->second.GetGeometry();
+            bool const wasInitialized = IsNodeGeometryInitialized(nodeGeometry);
+
+            if (entities.empty() && children.empty())
+            {
+              if (wasInitialized)
+              {
+                InitNodeGeometry(&*nodeIt);
+                if (nodeID != GetRootNodeID())
+                {
+                  auto parentIt = GetParentIt(nodeID);
+                  if (parentIt != m_nodes.end())
+                    markDirty(parentIt->first);
+                }
+              }
+              continue;
+            }
+
+            NodeBox newBox = FloatGA::MakeBoxInverted();
+            for (auto const& entityID : entities)
+              detail::UniteInBox<FloatGA, GA>(newBox, getEffectiveGeometry(entityID));
+
+            for (auto const& childNodeID : children)
+            {
+              auto const childNodeValue = GetNodeValue(childNodeID);
+              if (IsNodeGeometryInitialized(childNodeValue->second.GetGeometry()))
+                FloatGA::UniteBoxes(newBox, GetNodeBox(childNodeValue));
+            }
+
+            bool isChanged = !wasInitialized;
+            if (wasInitialized)
+            {
+              auto const oldBox = FloatGA::MakeBox(nodeGeometry.minPoint, FloatGA::Add(nodeGeometry.minPoint, nodeGeometry.size));
+              isChanged = !FloatGA::AreBoxesEqualExact(oldBox, newBox);
+            }
+
+            if (isChanged)
+            {
+              nodeGeometry = { FloatGA::GetBoxMinPoint(newBox), FloatGA::GetBoxSize(newBox) };
+              if (nodeID != GetRootNodeID())
+              {
+                auto parentIt = GetParentIt(nodeID);
+                if (parentIt != m_nodes.end())
+                  markDirty(parentIt->first);
+              }
+            }
+          }
+        }
+      }
+    }
+
+    void RefreshRootBox(auto&& getEffectiveGeometry) noexcept
+    {
+      if constexpr (
+        CONFIG::ALLOW_OUT_OF_SPACE_INSERTION &&
+        (CONFIG::NODE_GEOMETRY_STORAGE == NodeGeometryStorage::None || CONFIG::NODE_GEOMETRY_STORAGE == NodeGeometryStorage::MinPoint))
+      {
+        auto rootNodeValue = GetMutableRootNodeValue();
+        NodeBox rootBox = FloatGA::MakeBox();
+        if constexpr (CONFIG::NODE_GEOMETRY_STORAGE == NodeGeometryStorage::None)
+        {
+          auto const& minPt = Base::GetTreeBoxNominalMinPoint();
+          auto const& sz = Base::GetTreeBoxNominalSize();
+          rootBox = FloatGA::MakeBox(minPt, FloatGA::Add(minPt, sz));
+        }
+        else
+        {
+          auto const nodeCenter = m_spaceIndexing.CalculateNodeCenter(GetRootNodeID());
+          auto const nominalMin = FloatGA::Subtract(nodeCenter, Base::GetNodeSize(1));
+          auto const nominalSize = FloatGA::Multiply(m_spaceIndexing.GetSize(), TFloatScalar(CONFIG::LOOSE_FACTOR));
+          rootBox = FloatGA::MakeBox(nominalMin, FloatGA::Add(nominalMin, nominalSize));
+        }
+
+        for (auto const& entityID : GetNodeEntities(rootNodeValue))
+          detail::UniteInBox<FloatGA, GA>(rootBox, getEffectiveGeometry(entityID));
+
+        if constexpr (CONFIG::NODE_GEOMETRY_STORAGE == NodeGeometryStorage::None)
+        {
+          Base::SetRealTreeMinPoint(FloatGA::GetBoxMinPoint(rootBox));
+          Base::SetTreeSize(FloatGA::GetBoxSize(rootBox));
+        }
+        else
+        {
+          rootNodeValue->second.GetGeometry() = FloatGA::GetBoxMinPoint(rootBox);
+          Base::SetTreeSize(FloatGA::GetBoxSize(rootBox));
+        }
+      }
+    }
+
+    template<typename TEntry, typename TGetEntryGeometry, typename TGetEffectiveGeometry, typename TExecMode>
+    UpdateResult ExecuteBatchUpdate(
+      std::vector<TEntry>& entries,
+      TGetEntryGeometry&& getEntryGeometry,
+      TGetEffectiveGeometry&& getEffectiveGeometry,
+      [[maybe_unused]] TExecMode execMode) noexcept
+    {
+      using Location = typename SI::Location;
+
+      auto result = UpdateResult{};
+      auto const entryCount = entries.size();
+      if (entryCount == 0)
+        return result;
+
+      // Classify each entry in parallel (read-only over m_nodes / m_spaceIndexing)
+      auto const indices = detail::SequenceView<std::size_t>(0, entryCount);
+      ORTHOTREE_EXEC_POL_DEF(epc); // GCC 11.3
+      std::for_each(ORTHOTREE_EXEC_POL_ADD(epc) indices.begin(), indices.end(), [&](std::size_t idx) {
+        auto& entry = entries[idx];
+        if (!SI::IsValidKey(entry.oldNodeID))
+        {
+          entry.status = BatchUpdateStatus::Failed;
+          return;
+        }
+
+        auto const oldNodeIt = m_nodes.find(entry.oldNodeID);
+        if (oldNodeIt == m_nodes.end())
+        {
+          entry.status = BatchUpdateStatus::Failed;
+          return;
+        }
+
+        entry.newLocation = m_spaceIndexing.GetLocation(getEntryGeometry(idx));
+        if constexpr (!CONFIG::ALLOW_OUT_OF_SPACE_INSERTION)
+        {
+          if (entry.newLocation.GetDepthID() == INVALID_DEPTH)
+          {
+            entry.status = BatchUpdateStatus::Failed;
+            return;
+          }
+        }
+
+        auto const newNodeID = m_spaceIndexing.GetNodeID(entry.newLocation);
+        bool const isSameNode =
+          (entry.oldNodeID == newNodeID) || (!oldNodeIt->second.IsAnyChildExist() && SI::IsParentKey(newNodeID, entry.oldNodeID));
+        entry.status = isSameNode ? BatchUpdateStatus::Stationary : BatchUpdateStatus::Moved;
+      });
+
+      struct RemovedItem
+      {
+        NodeID oldNodeID;
+        EntityID id;
+      };
+
+      bool rootTouched = false;
+      auto dirtyNodes = std::vector<NodeID>{};
+      auto movedBuffer = std::vector<BulkEntityLocation>{};
+      auto removedItems = std::vector<RemovedItem>{};
+
+      auto const rootNodeID = GetRootNodeID();
+      for (std::size_t idx = 0; idx < entryCount; ++idx)
+      {
+        auto const& entry = entries[idx];
+        if (entry.status == BatchUpdateStatus::Failed)
+        {
+          result.failedEntities.insert(entry.id);
+        }
+        else if (entry.status == BatchUpdateStatus::Stationary)
+        {
+          if constexpr (CONFIG::NODE_GEOMETRY_STORAGE == NodeGeometryStorage::MBR)
+            dirtyNodes.push_back(entry.oldNodeID);
+          if (entry.oldNodeID == rootNodeID)
+            rootTouched = true;
+        }
+        else // Moved
+        {
+          movedBuffer.push_back({ entry.newLocation, entry.id });
+          removedItems.push_back({ entry.oldNodeID, entry.id });
+        }
+      }
+
+      if (!movedBuffer.empty())
+      {
+        std::sort(removedItems.begin(), removedItems.end(), [](RemovedItem const& a, RemovedItem const& b) noexcept {
+          if constexpr (SI::IS_LINEAR_TREE)
+            return a.oldNodeID < b.oldNodeID;
+          else
+            return bitset_arithmetic_compare{}(a.oldNodeID, b.oldNodeID);
+        });
+
+        auto touchedSourceNodes = std::vector<NodeID>{};
+
+        // Step 1: Compact all touched source nodes in a single pass per node (zero per-node vector allocations)
+        for (std::size_t runBegin = 0; runBegin < removedItems.size();)
+        {
+          auto const oldNodeID = removedItems[runBegin].oldNodeID;
+          std::size_t runEnd = runBegin + 1;
+          while (runEnd < removedItems.size() && removedItems[runEnd].oldNodeID == oldNodeID)
+            ++runEnd;
+
+          touchedSourceNodes.push_back(oldNodeID);
+
+          auto nodeIt = m_nodes.find(oldNodeID);
+          if (nodeIt != m_nodes.end())
+          {
+            auto& node = nodeIt->second;
+            auto& seg = node.GetEntities();
+            auto const segSize = seg.size();
+            auto const remCount = runEnd - runBegin;
+
+            if (oldNodeID == rootNodeID)
+              rootTouched = true;
+
+            if (remCount >= segSize)
+            {
+              ClearNodeEntities(node);
+            }
+            else if (remCount == 1)
+            {
+              RemoveNodeEntity(node, removedItems[runBegin].id);
+            }
+            else if (remCount <= 8 || segSize <= 32)
+            {
+              std::size_t writeIdx = 0;
+              for (std::size_t readIdx = 0; readIdx < segSize; ++readIdx)
+              {
+                auto const id = seg[readIdx];
+                bool isRemoved = false;
+                for (std::size_t r = runBegin; r < runEnd; ++r)
+                {
+                  if (removedItems[r].id == id)
+                  {
+                    isRemoved = true;
+                    break;
+                  }
+                }
+                if (!isRemoved)
+                {
+                  if (writeIdx != readIdx)
+                    seg[writeIdx] = id;
+                  ++writeIdx;
+                }
+              }
+              if (writeIdx < segSize)
+                ResizeNodeEntities(node, writeIdx);
+            }
+            else
+            {
+              auto removedSet = std::unordered_set<EntityID, typename EA::Hash>{};
+              removedSet.reserve(remCount);
+              for (std::size_t r = runBegin; r < runEnd; ++r)
+                removedSet.insert(removedItems[r].id);
+
+              std::size_t writeIdx = 0;
+              for (std::size_t readIdx = 0; readIdx < segSize; ++readIdx)
+              {
+                auto const id = seg[readIdx];
+                if (!removedSet.contains(id))
+                {
+                  if (writeIdx != readIdx)
+                    seg[writeIdx] = id;
+                  ++writeIdx;
+                }
+              }
+              if (writeIdx < segSize)
+                ResizeNodeEntities(node, writeIdx);
+            }
+          }
+
+          runBegin = runEnd;
+        }
+
+        // Step 2: Prune newly emptied non-root nodes bottom-up and mark surviving ancestors dirty
+        for (auto const& oldNodeID : touchedSourceNodes)
+        {
+          auto nodeIt = m_nodes.find(oldNodeID);
+          if (nodeIt == m_nodes.end())
+            continue;
+
+          auto const survivorNodeID = RemoveNodeIfPossibleAndReturnSurvivor(nodeIt);
+          if constexpr (CONFIG::NODE_GEOMETRY_STORAGE == NodeGeometryStorage::MBR)
+            dirtyNodes.push_back(survivorNodeID);
+        }
+
+        // Step 3: Batch re-insert moved entities using existing-tree-aware clustering pipeline
+        InsertEntityLocations<true>(
+          std::span<BulkEntityLocation>(movedBuffer),
+          [&](Location const&, NodeIDCR touchedNodeID, std::size_t) {
+            if constexpr (CONFIG::NODE_GEOMETRY_STORAGE == NodeGeometryStorage::MBR)
+              dirtyNodes.push_back(touchedNodeID);
+            if (touchedNodeID == rootNodeID)
+              rootTouched = true;
+          },
+          [&](NodeIDCR lcaNodeID) {
+            if constexpr (CONFIG::NODE_GEOMETRY_STORAGE == NodeGeometryStorage::MBR)
+              dirtyNodes.push_back(lcaNodeID);
+          });
+      }
+
+      if constexpr (CONFIG::NODE_GEOMETRY_STORAGE == NodeGeometryStorage::MBR)
+        RecomputeDirtyMBRs(dirtyNodes, getEffectiveGeometry);
+
+      if (rootTouched)
+        RefreshRootBox(getEffectiveGeometry);
+
+#ifdef ORTHOTREE__DEBUG_CHECKS
+      assert(IsEveryEntityUnique());
+#endif
+
+      return result;
+    }
+
+  public:
+    // Batch update entities from a range of updated geometries/pairs/entities.
+    // Accepted updatedEntities containers:
+    // - Contiguous range of EA::Geometry or EA::Entity (non-keyed; index i updates EntityID(i))
+    // - Range of EA::Entity (EntityKeyed)
+    // - Range of [EntityID, EA::Geometry] pairs/tuples (any EntityIdStrategy)
+    // Duplicate EntityIDs in the batch follow last-write-wins semantics.
+    // Returns UpdateResult containing any failed EntityIDs (convertible to bool for success check).
+    template<typename TExecMode = SeqExec>
+    UpdateResult Update(auto&& updatedEntities, EA::EntityContainerView existingEntities, TExecMode execMode = {}) noexcept
+      requires(IsBatchUpdateEntityRangeV<decltype(updatedEntities)> && IsBatchUpdateExecModeV<TExecMode>)
+    {
+      using RangeT = decltype(updatedEntities);
+      using ValueT = std::remove_cvref_t<std::ranges::range_value_t<RangeT>>;
+      using Location = typename SI::Location;
+
+      constexpr bool IS_CONTIGUOUS_GEOMETRY_RANGE =
+        (EA::ENTITY_ID_STRATEGY != EntityIdStrategy::EntityKeyed) &&
+        std::ranges::contiguous_range<RangeT> &&
+        (std::convertible_to<ValueT, EntityGeometry> || std::same_as<ValueT, Entity>);
+
+      if constexpr (IS_CONTIGUOUS_GEOMETRY_RANGE)
+      {
+        auto const count = std::ranges::size(updatedEntities);
+        if (count == 0)
+          return {};
+
+        if (m_nodes.empty())
+        {
+          auto result = UpdateResult{};
+          result.failedEntities.reserve(count);
+          for (std::size_t i = 0; i < count; ++i)
+            result.failedEntities.insert(static_cast<EntityID>(i));
+          return result;
+        }
+
+        constexpr bool IS_DIRECT_GEOMETRY = std::same_as<ValueT, EntityGeometry>;
+        constexpr bool IS_DIRECT_ENTITY = !IS_DIRECT_GEOMETRY && std::same_as<ValueT, Entity>;
+        struct ContiguousEntry
+        {
+          EntityID id{};
+          NodeID oldNodeID{};
+          Location newLocation{};
+          BatchUpdateStatus status = BatchUpdateStatus::Failed;
+        };
+
+        auto entries = std::vector<ContiguousEntry>(count);
+        auto convertedGeometries = std::conditional_t<IS_DIRECT_GEOMETRY || IS_DIRECT_ENTITY, std::monostate, std::vector<EntityGeometry>>{};
+        if constexpr (!IS_DIRECT_GEOMETRY && !IS_DIRECT_ENTITY)
+        {
+          convertedGeometries.resize(count);
+          auto const* dataPtr = std::ranges::data(updatedEntities);
+          for (std::size_t i = 0; i < count; ++i)
+            convertedGeometries[i] = static_cast<EntityGeometry>(dataPtr[i]);
+        }
+
+        auto const indices = detail::SequenceView<std::size_t>(0, count);
+        ORTHOTREE_EXEC_POL_DEF(epi); // GCC 11.3
+        std::for_each(ORTHOTREE_EXEC_POL_ADD(epi) indices.begin(), indices.end(), [&](std::size_t i) {
+          entries[i].id = static_cast<EntityID>(i);
+          if constexpr (CONFIG::USE_REVERSE_MAPPING)
+          {
+            auto const pNodeID = detail::get_if(m_reverseMap, entries[i].id);
+            entries[i].oldNodeID = (pNodeID && *pNodeID != GetNoneNodeID()) ? *pNodeID : GetNoneNodeID();
+          }
+          else
+          {
+            entries[i].oldNodeID = GetNoneNodeID();
+          }
+        });
+
+        if constexpr (!CONFIG::USE_REVERSE_MAPPING)
+        {
+          for (auto const& [nodeID, node] : m_nodes)
+          {
+            for (auto const entityID : node.GetEntities())
+            {
+              auto const idx = static_cast<std::size_t>(entityID);
+              if (idx < count)
+                entries[idx].oldNodeID = nodeID;
+            }
+          }
+        }
+
+        auto const getEntryGeom = [&](std::size_t idx) -> EntityGeometry const& {
+          if constexpr (IS_DIRECT_GEOMETRY)
+            return std::ranges::data(updatedEntities)[idx];
+          else if constexpr (IS_DIRECT_ENTITY)
+            return EA::GetGeometry(std::ranges::data(updatedEntities)[idx]);
+          else
+            return convertedGeometries[idx];
+        };
+
+        auto const getEffectiveGeom = [&](EntityID entityID) -> EntityGeometry const& {
+          auto const idx = static_cast<std::size_t>(entityID);
+          if (idx < count && entries[idx].status != BatchUpdateStatus::Failed)
+            return getEntryGeom(idx);
+          return EA::GetGeometry(existingEntities, entityID);
+        };
+
+        return ExecuteBatchUpdate(entries, getEntryGeom, getEffectiveGeom, execMode);
+      }
+      else
+      {
+        struct SparseEntry
+        {
+          EntityID id;
+          EntityGeometry geometry;
+          NodeID oldNodeID;
+          Location newLocation;
+          BatchUpdateStatus status;
+        };
+
+        auto entries = std::vector<SparseEntry>{};
+        auto indexById = std::unordered_map<EntityID, std::size_t, typename EA::Hash>{};
+        if constexpr (std::ranges::sized_range<RangeT>)
+        {
+          auto const sz = std::ranges::size(updatedEntities);
+          if (sz == 0)
+            return {};
+          entries.reserve(sz);
+          indexById.reserve(sz);
+        }
+
+        auto extractIdAndGeom = [](auto const& item) noexcept -> std::pair<EntityID, EntityGeometry> {
+          if constexpr (EA::ENTITY_ID_STRATEGY == EntityIdStrategy::EntityKeyed && std::same_as<ValueT, Entity>)
+            return { EA::GetEntityID(item), EA::GetGeometry(item) };
+          else if constexpr (requires(ValueT const& v) {
+                               { v.first } -> std::convertible_to<EntityID>;
+                               { v.second } -> std::convertible_to<EntityGeometry>;
+                             })
+            return { static_cast<EntityID>(item.first), static_cast<EntityGeometry>(item.second) };
+          else if constexpr (EA::ENTITY_ID_STRATEGY == EntityIdStrategy::EntityKeyed && std::convertible_to<ValueT, Entity>)
+          {
+            Entity converted(item);
+            return { EA::GetEntityID(converted), EA::GetGeometry(converted) };
+          }
+          else
+          {
+            auto const& [entityID, entityGeometry] = item;
+            return { static_cast<EntityID>(entityID), static_cast<EntityGeometry>(entityGeometry) };
+          }
+        };
+
+        for (auto const& item : updatedEntities)
+        {
+          auto [id, geom] = extractIdAndGeom(item);
+          auto const [it, isInserted] = indexById.try_emplace(id, entries.size());
+          if (isInserted)
+            entries.push_back(SparseEntry{ id, std::move(geom), GetNoneNodeID(), Location{}, BatchUpdateStatus::Failed });
+          else
+            entries[it->second].geometry = std::move(geom);
+        }
+
+        if (entries.empty())
+          return {};
+
+        if (m_nodes.empty())
+        {
+          auto result = UpdateResult{};
+          result.failedEntities.reserve(entries.size());
+          for (auto const& entry : entries)
+            result.failedEntities.insert(entry.id);
+          return result;
+        }
+
+        if constexpr (CONFIG::USE_REVERSE_MAPPING)
+        {
+          ORTHOTREE_EXEC_POL_DEF(epr); // GCC 11.3
+          std::for_each(ORTHOTREE_EXEC_POL_ADD(epr) entries.begin(), entries.end(), [&](SparseEntry& entry) {
+            auto const pNodeID = detail::get_if(m_reverseMap, entry.id);
+            entry.oldNodeID = (pNodeID && *pNodeID != GetNoneNodeID()) ? *pNodeID : GetNoneNodeID();
+          });
+        }
+        else
+        {
+          for (auto const& [nodeID, node] : m_nodes)
+          {
+            for (auto const entityID : node.GetEntities())
+            {
+              if (auto const it = indexById.find(entityID); it != indexById.end())
+                entries[it->second].oldNodeID = nodeID;
+            }
+          }
+        }
+
+        auto const getEntryGeom = [&](std::size_t idx) -> EntityGeometry const& { return entries[idx].geometry; };
+        auto const getEffectiveGeom = [&](EntityID entityID) -> EntityGeometry const& {
+          if (auto const it = indexById.find(entityID); it != indexById.end() && entries[it->second].status != BatchUpdateStatus::Failed)
+            return entries[it->second].geometry;
+          return EA::GetGeometry(existingEntities, entityID);
+        };
+
+        return ExecuteBatchUpdate(entries, getEntryGeom, getEffectiveGeom, execMode);
+      }
+    }
+
+    // Batch update entities by their EntityIDs using geometries already updated in `entities`.
+    // Duplicate EntityIDs in the batch are deduplicated.
+    // Returns UpdateResult containing any failed EntityIDs (convertible to bool for success check).
+    // Note: Because `entities` has already been mutated by the caller, if CONFIG::ALLOW_OUT_OF_SPACE_INSERTION == false
+    // and CONFIG::NODE_GEOMETRY_STORAGE == NodeGeometryStorage::MBR, any failed out-of-space entity whose sibling triggers
+    // an MBR recomputation on the same node will have its current `entities` geometry read. For atomic rollback + exact MBRs
+    // on out-of-space rejection, use the sparse [EntityID, Geometry] Update overload or OrthoTreeManaged::Update.
+    template<typename TExecMode = SeqExec>
+    UpdateResult Update(auto&& updatedEntityIDs, EA::EntityContainerView entities, TExecMode execMode = {}) noexcept
+      requires(IsBatchUpdateIdRangeV<decltype(updatedEntityIDs)> && IsBatchUpdateExecModeV<TExecMode>)
+    {
+      using RangeT = decltype(updatedEntityIDs);
+      using Location = typename SI::Location;
+
+      struct IdEntry
+      {
+        EntityID id{};
+        NodeID oldNodeID{};
+        Location newLocation{};
+        BatchUpdateStatus status = BatchUpdateStatus::Failed;
+      };
+
+      auto entries = std::vector<IdEntry>{};
+      auto indexById = std::unordered_map<EntityID, std::size_t, typename EA::Hash>{};
+      if constexpr (std::ranges::sized_range<RangeT>)
+      {
+        auto const sz = std::ranges::size(updatedEntityIDs);
+        if (sz == 0)
+          return {};
+        entries.reserve(sz);
+        indexById.reserve(sz);
+      }
+
+      for (auto const& rawId : updatedEntityIDs)
+      {
+        auto const id = static_cast<EntityID>(rawId);
+        if (indexById.try_emplace(id, entries.size()).second)
+          entries.push_back(IdEntry{ id, GetNoneNodeID(), Location{}, BatchUpdateStatus::Failed });
+      }
+
+      if (entries.empty())
+        return {};
+
+      if (m_nodes.empty())
+      {
+        auto result = UpdateResult{};
+        result.failedEntities.reserve(entries.size());
+        for (auto const& entry : entries)
+          result.failedEntities.insert(entry.id);
+        return result;
+      }
+
+      if constexpr (CONFIG::USE_REVERSE_MAPPING)
+      {
+        ORTHOTREE_EXEC_POL_DEF(epr); // GCC 11.3
+        std::for_each(ORTHOTREE_EXEC_POL_ADD(epr) entries.begin(), entries.end(), [&](IdEntry& entry) {
+          auto const pNodeID = detail::get_if(m_reverseMap, entry.id);
+          entry.oldNodeID = (pNodeID && *pNodeID != GetNoneNodeID()) ? *pNodeID : GetNoneNodeID();
+        });
+      }
+      else
+      {
+        for (auto const& [nodeID, node] : m_nodes)
+        {
+          for (auto const entityID : node.GetEntities())
+          {
+            if (auto const it = indexById.find(entityID); it != indexById.end())
+              entries[it->second].oldNodeID = nodeID;
+          }
+        }
+      }
+
+      auto const getEntryGeom = [&](std::size_t idx) -> EntityGeometry const& { return EA::GetGeometry(entities, entries[idx].id); };
+      auto const getEffectiveGeom = [&](EntityID entityID) -> EntityGeometry const& { return EA::GetGeometry(entities, entityID); };
+
+      return ExecuteBatchUpdate(entries, getEntryGeom, getEffectiveGeom, execMode);
+    }
+
     // Update all element which are in the given hash-table. Use with std::move
     template<typename TExecMode = SeqExec>
     void UpdateIndexes(
@@ -2275,16 +3107,16 @@ namespace OrthoTree
     }
 
   private:
-    void RemoveNodeIfPossible(auto nodeIt) noexcept
+    NodeID RemoveNodeIfPossibleAndReturnSurvivor(auto nodeIt) noexcept
     {
       while (true)
       {
         auto& [nodeID, node] = *nodeIt;
         if (nodeID == GetRootNodeID())
-          return;
+          return nodeID;
 
         if (node.IsAnyChildExist() || !IsNodeEntitiesEmpty(&*nodeIt))
-          return;
+          return nodeID;
 
         m_memoryResource.Deallocate(node.GetEntitySegment());
         auto parentNodeIt = GetParentIt(nodeID);
@@ -2296,6 +3128,8 @@ namespace OrthoTree
         nodeIt = parentNodeIt;
       }
     }
+
+    void RemoveNodeIfPossible(auto nodeIt) noexcept { RemoveNodeIfPossibleAndReturnSurvivor(nodeIt); }
 
     void DecreaseEntityIDs([[maybe_unused]] EntityID entityID) noexcept
     {

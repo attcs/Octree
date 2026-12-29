@@ -372,6 +372,32 @@ namespace Benchmarks
     }
 
 
+    template<typename TExecMode>
+    static void Update__Bulk(benchmark::State& state)
+    {
+      constexpr dim_t DIMENSION_NO = 3;
+      constexpr depth_t depth = depthEdit;
+
+      size_t entityNo = state.range();
+
+      auto workingPoints = GeneratePointsRandom<DIMENSION_NO>(entityNo * 100, 0);
+      auto const origPrefix = std::vector<PointND<DIMENSION_NO>>(workingPoints.begin(), workingPoints.begin() + entityNo);
+      auto const altPrefix = GeneratePointsRandom<DIMENSION_NO>(entityNo, 1);
+      auto tree = Tree<DIMENSION_NO>(workingPoints, depth);
+
+      bool flip = false;
+      for (auto _ : state)
+      {
+        auto const& target = flip ? origPrefix : altPrefix;
+        auto res = tree.Update(std::span<PointND<DIMENSION_NO> const>(target), workingPoints, TExecMode{});
+        benchmark::DoNotOptimize(res);
+        std::copy(target.begin(), target.end(), workingPoints.begin());
+        flip = !flip;
+      }
+      SetIterationNo(state, entityNo);
+    }
+
+
     static void Contains(benchmark::State& state)
     {
       constexpr dim_t DIMENSION_NO = 3;
@@ -632,6 +658,35 @@ namespace Benchmarks
           entities[entityID] = updateEntities[entityID];
           tree.Update(entityID, oldEntity, updateEntities[entityID], entities);
         }
+      }
+
+      SetIterationNo(state, entityNo);
+    }
+
+
+    template<typename TExecMode>
+    static void Update__Bulk(benchmark::State& state)
+    {
+      constexpr dim_t DIMENSION_NO = 3;
+      constexpr depth_t depth = depthEdit;
+
+      size_t entityNo = state.range();
+
+      auto const boxSpace = CreateSearcBox<DIMENSION_NO>(0, rMax);
+      auto entities = GenerateBoxesRandom<DIMENSION_NO>(entityNo * 10);
+      auto const origPrefix = std::vector<BoundingBoxND<DIMENSION_NO>>(entities.begin(), entities.begin() + entityNo);
+      auto const altPrefix = GenerateBoxesRandom<DIMENSION_NO>(entityNo, 1);
+
+      auto tree = InitTree<DIMENSION_NO>(entities, depth, boxSpace);
+
+      bool flip = false;
+      for (auto _ : state)
+      {
+        auto const& target = flip ? origPrefix : altPrefix;
+        auto res = tree.Update(std::span<BoundingBoxND<DIMENSION_NO> const>(target), entities, TExecMode{});
+        benchmark::DoNotOptimize(res);
+        std::copy(target.begin(), target.end(), entities.begin());
+        flip = !flip;
       }
 
       SetIterationNo(state, entityNo);
@@ -1064,7 +1119,9 @@ BENCHMARK(Benchmarks::Base::GridSpaceIndexing_GetBoxGridID)->Arg(1000)->Unit(ben
   BENCHMARK(Benchmarks::NAME::Insert__RebalanceMode)->Arg(10)->Arg(20)->Arg(50)->Arg(100)->Arg(1000)->Arg(10000)->Unit(unit);                               \
   BENCHMARK(Benchmarks::NAME::InsertIntoLeaf)->Arg(10)->Arg(20)->Arg(50)->Arg(100)->Arg(1000)->Arg(10000)->Unit(unit);                                      \
   BENCHMARK(Benchmarks::NAME::InsertUnique)->Arg(10)->Arg(20)->Arg(50)->Arg(100)->Arg(1000)->Arg(10000)->Unit(unit);                                        \
-  BENCHMARK(Benchmarks::NAME::Update)->Arg(10)->Arg(20)->Arg(50)->Arg(100)->Arg(1000)->Arg(10000)->Unit(unit);
+  BENCHMARK(Benchmarks::NAME::Update)->Arg(10)->Arg(20)->Arg(50)->Arg(100)->Arg(1000)->Arg(10000)->Unit(unit);                                              \
+  BENCHMARK(Benchmarks::NAME::Update__Bulk<SeqExec>)->Arg(10)->Arg(20)->Arg(50)->Arg(100)->Arg(1000)->Arg(10000)->Unit(unit);                               \
+  BENCHMARK(Benchmarks::NAME::Update__Bulk<ParExec>)->Arg(10)->Arg(20)->Arg(50)->Arg(100)->Arg(1000)->Arg(10000)->Unit(unit);
 #define POINT_BENCHMARKS_DYN_FUNCS_Static(NAME)
 
 // Box tree dynamic-only benchmarks (InsertToLeaf instead of InsertIntoLeaf/InsertUnique)
@@ -1073,7 +1130,9 @@ BENCHMARK(Benchmarks::Base::GridSpaceIndexing_GetBoxGridID)->Arg(1000)->Unit(ben
   BENCHMARK(Benchmarks::NAME::Insert__Bulk<3, ParExec>)->Arg(10)->Arg(20)->Arg(50)->Arg(100)->Arg(1000)->Arg(10000)->Arg(100000)->Arg(1000000)->Unit(unit); \
   BENCHMARK(Benchmarks::NAME::InsertToLeaf)->Arg(10)->Arg(20)->Arg(50)->Arg(100)->Arg(1000)->Arg(10000)->Unit(unit);                                        \
   BENCHMARK(Benchmarks::NAME::Insert__RebalanceMode)->Arg(10)->Arg(20)->Arg(50)->Arg(100)->Arg(1000)->Arg(10000)->Unit(unit);                               \
-  BENCHMARK(Benchmarks::NAME::Update)->Arg(10)->Arg(20)->Arg(50)->Arg(100)->Arg(1000)->Arg(10000)->Unit(unit);
+  BENCHMARK(Benchmarks::NAME::Update)->Arg(10)->Arg(20)->Arg(50)->Arg(100)->Arg(1000)->Arg(10000)->Unit(unit);                                              \
+  BENCHMARK(Benchmarks::NAME::Update__Bulk<SeqExec>)->Arg(10)->Arg(20)->Arg(50)->Arg(100)->Arg(1000)->Arg(10000)->Unit(unit);                               \
+  BENCHMARK(Benchmarks::NAME::Update__Bulk<ParExec>)->Arg(10)->Arg(20)->Arg(50)->Arg(100)->Arg(1000)->Arg(10000)->Unit(unit);
 #define BOX_BENCHMARKS_DYN_FUNCS_Static(NAME)
 
 #define POINT_BENCHMARKS(NAME, IS_DYN, NODE_STORAGE, USE_REVERSE_MAPPING, USE_PMR)                                                                    \

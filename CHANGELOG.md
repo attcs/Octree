@@ -1,5 +1,16 @@
 # Changelog
 
+## 2026-12 v3.5.0
+
+New features
+* Added batch `Update()` to `DynamicHashOrthoTreeCore` (`core/ot_dynamic_hash_core.h`) supporting sparse `[EntityID, Geometry]` pairs/tuples, `EntityKeyed` entity ranges, contiguous `Geometry`/`Entity` ranges, and `EntityID`-range updates over already-mutated containers, with optional `PAR_EXEC` parallelism and an `UpdateResult` return struct (`failedEntities`, `IsSuccess()`, `explicit operator bool()`).
+* Exposed batch `Update()` in `OrthoTreeManaged` (`core/ot_managed.h`) for both `EntityKeyed` and indexed (`ContiguousIndex` / `StableIndex`) containers, synchronizing `m_entities` only for succeeded updates while preserving previous state on failed/missing entries.
+* Added depth-bucketed bottom-up `NodeGeometryStorage::MBR` tightening and out-of-space root-box expansion/tightening (`None` / `MinPoint`) during batch `Update()`.
+
+Performance improvements
+* Added same-node stationary fast path (zero `MemoryResource` churn for entities staying in their leaf), single-pass flat-sorted per-node compaction with bottom-up empty-node pruning, existing-tree-aware bulk radix/cluster re-insertion, and single-pass `O(N)` fallback when `USE_REVERSE_MAPPING == false`.
+* Faster bulk `Insert()` via shared `InsertEntityLocations` pipeline and direct contiguous geometry indexing for MBR updates.
+
 ## 2026-12 v3.4.0
 Bugfixes
 * Fixed grid rasterization and loose-tree world-space cell center calculation for non-zero domain origins (`GridSpaceIndexing`) and out-of-space point lookup (`MortonGridSpaceIndexing`).

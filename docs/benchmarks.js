@@ -155,6 +155,18 @@ Benchmarks::DynamicOrthoTreePoint__MinPoint_Regular_WithoutReverseMap::Update/50
 Benchmarks::DynamicOrthoTreePoint__MinPoint_Regular_WithoutReverseMap::Update/100                                            20.6 us         20.4 us        34462 items_per_second=4.90126M/s
 Benchmarks::DynamicOrthoTreePoint__MinPoint_Regular_WithoutReverseMap::Update/1000                                            665 us          656 us         1120 items_per_second=1.52511M/s
 Benchmarks::DynamicOrthoTreePoint__MinPoint_Regular_WithoutReverseMap::Update/10000                                         10768 us        10795 us           55 items_per_second=926.316k/s
+Benchmarks::DynamicOrthoTreePoint__MinPoint_Regular_WithoutReverseMap::Update__Bulk<SeqExec>/10          2.06 us         2.09 us       149333 items_per_second=4.77866M/s
+Benchmarks::DynamicOrthoTreePoint__MinPoint_Regular_WithoutReverseMap::Update__Bulk<SeqExec>/20          4.53 us         4.45 us        59733 items_per_second=4.49754M/s
+Benchmarks::DynamicOrthoTreePoint__MinPoint_Regular_WithoutReverseMap::Update__Bulk<SeqExec>/50          5.97 us         6.02 us        59733 items_per_second=8.31068M/s
+Benchmarks::DynamicOrthoTreePoint__MinPoint_Regular_WithoutReverseMap::Update__Bulk<SeqExec>/100         21.3 us         21.9 us        10000 items_per_second=4.57143M/s
+Benchmarks::DynamicOrthoTreePoint__MinPoint_Regular_WithoutReverseMap::Update__Bulk<SeqExec>/1000         424 us          419 us          597 items_per_second=2.388M/s
+Benchmarks::DynamicOrthoTreePoint__MinPoint_Regular_WithoutReverseMap::Update__Bulk<SeqExec>/10000      16958 us        15625 us           16 items_per_second=640k/s
+Benchmarks::DynamicOrthoTreePoint__MinPoint_Regular_WithoutReverseMap::Update__Bulk<ParExec>/10          3.10 us         3.31 us        89600 items_per_second=3.01811M/s
+Benchmarks::DynamicOrthoTreePoint__MinPoint_Regular_WithoutReverseMap::Update__Bulk<ParExec>/20          6.54 us         6.10 us        35840 items_per_second=3.2768M/s
+Benchmarks::DynamicOrthoTreePoint__MinPoint_Regular_WithoutReverseMap::Update__Bulk<ParExec>/50          13.1 us         12.6 us        19911 items_per_second=3.9822M/s
+Benchmarks::DynamicOrthoTreePoint__MinPoint_Regular_WithoutReverseMap::Update__Bulk<ParExec>/100         30.5 us         25.0 us        10000 items_per_second=4M/s
+Benchmarks::DynamicOrthoTreePoint__MinPoint_Regular_WithoutReverseMap::Update__Bulk<ParExec>/1000         473 us          471 us          597 items_per_second=2.12267M/s
+Benchmarks::DynamicOrthoTreePoint__MinPoint_Regular_WithoutReverseMap::Update__Bulk<ParExec>/10000      16178 us        16493 us           18 items_per_second=606.316k/s
 Benchmarks::DynamicOrthoTreePoint__MinPoint_Regular_WithoutReverseMap::RangeSearch/100                                        153 ns          150 ns      4480000
 Benchmarks::DynamicOrthoTreePoint__MinPoint_Regular_WithoutReverseMap::RangeSearch/1000                                       243 ns          246 ns      2986667
 Benchmarks::DynamicOrthoTreePoint__MinPoint_Regular_WithoutReverseMap::RangeSearch/10000                                      428 ns          433 ns      1659259
@@ -255,6 +267,18 @@ Benchmarks::DynamicOrthoTreePoint__MinPoint_Regular_WithReverseMap::Update/50   
 Benchmarks::DynamicOrthoTreePoint__MinPoint_Regular_WithReverseMap::Update/100                                               22.4 us         22.5 us        29867 items_per_second=4.44532M/s
 Benchmarks::DynamicOrthoTreePoint__MinPoint_Regular_WithReverseMap::Update/1000                                               687 us          684 us         1120 items_per_second=1.46286M/s
 Benchmarks::DynamicOrthoTreePoint__MinPoint_Regular_WithReverseMap::Update/10000                                            14254 us        14482 us           41 items_per_second=690.526k/s
+Benchmarks::DynamicOrthoTreePoint__MinPoint_Regular_WithReverseMap::Update__Bulk<SeqExec>/10             1.34 us         1.33 us       199111 items_per_second=7.49594M/s
+Benchmarks::DynamicOrthoTreePoint__MinPoint_Regular_WithReverseMap::Update__Bulk<SeqExec>/20             2.40 us         2.34 us       100000 items_per_second=8.53333M/s
+Benchmarks::DynamicOrthoTreePoint__MinPoint_Regular_WithReverseMap::Update__Bulk<SeqExec>/50             2.94 us         2.79 us        89600 items_per_second=17.92M/s
+Benchmarks::DynamicOrthoTreePoint__MinPoint_Regular_WithReverseMap::Update__Bulk<SeqExec>/100            4.96 us         4.97 us        59733 items_per_second=20.1206M/s
+Benchmarks::DynamicOrthoTreePoint__MinPoint_Regular_WithReverseMap::Update__Bulk<SeqExec>/1000           56.0 us         59.3 us         4480 items_per_second=16.8659M/s
+Benchmarks::DynamicOrthoTreePoint__MinPoint_Regular_WithReverseMap::Update__Bulk<SeqExec>/10000          1506 us         1534 us          163 items_per_second=6.52M/s
+Benchmarks::DynamicOrthoTreePoint__MinPoint_Regular_WithReverseMap::Update__Bulk<ParExec>/10             2.22 us         2.21 us       162909 items_per_second=4.53312M/s
+Benchmarks::DynamicOrthoTreePoint__MinPoint_Regular_WithReverseMap::Update__Bulk<ParExec>/20             3.73 us         3.66 us        89600 items_per_second=5.46133M/s
+Benchmarks::DynamicOrthoTreePoint__MinPoint_Regular_WithReverseMap::Update__Bulk<ParExec>/50             6.20 us         5.58 us        44800 items_per_second=8.96M/s
+Benchmarks::DynamicOrthoTreePoint__MinPoint_Regular_WithReverseMap::Update__Bulk<ParExec>/100            10.4 us         9.16 us        35840 items_per_second=10.9227M/s
+Benchmarks::DynamicOrthoTreePoint__MinPoint_Regular_WithReverseMap::Update__Bulk<ParExec>/1000           77.7 us         65.4 us         3584 items_per_second=15.2917M/s
+Benchmarks::DynamicOrthoTreePoint__MinPoint_Regular_WithReverseMap::Update__Bulk<ParExec>/10000          1393 us         1099 us          256 items_per_second=9.10222M/s
 Benchmarks::DynamicOrthoTreePoint__MinPoint_Regular_WithReverseMap::RangeSearch/100                                           153 ns          154 ns      4977778
 Benchmarks::DynamicOrthoTreePoint__MinPoint_Regular_WithReverseMap::RangeSearch/1000                                          245 ns          240 ns      2800000
 Benchmarks::DynamicOrthoTreePoint__MinPoint_Regular_WithReverseMap::RangeSearch/10000                                         423 ns          420 ns      1600000
@@ -355,6 +379,18 @@ Benchmarks::DynamicOrthoTreePoint__MBR_Regular_WithoutReverseMap::Update/50     
 Benchmarks::DynamicOrthoTreePoint__MBR_Regular_WithoutReverseMap::Update/100                                                 20.3 us         20.0 us        32000 items_per_second=4.99512M/s
 Benchmarks::DynamicOrthoTreePoint__MBR_Regular_WithoutReverseMap::Update/1000                                                 662 us          656 us         1120 items_per_second=1.52511M/s
 Benchmarks::DynamicOrthoTreePoint__MBR_Regular_WithoutReverseMap::Update/10000                                              12249 us        12087 us           53 items_per_second=827.317k/s
+Benchmarks::DynamicOrthoTreePoint__MBR_Regular_WithoutReverseMap::Update__Bulk<SeqExec>/10               5.40 us         5.23 us        59733 items_per_second=1.91146M/s
+Benchmarks::DynamicOrthoTreePoint__MBR_Regular_WithoutReverseMap::Update__Bulk<SeqExec>/20               11.0 us         11.0 us        25600 items_per_second=1.82044M/s
+Benchmarks::DynamicOrthoTreePoint__MBR_Regular_WithoutReverseMap::Update__Bulk<SeqExec>/50               7.61 us         7.41 us        35840 items_per_second=6.74635M/s
+Benchmarks::DynamicOrthoTreePoint__MBR_Regular_WithoutReverseMap::Update__Bulk<SeqExec>/100              28.4 us         29.6 us         8960 items_per_second=3.37318M/s
+Benchmarks::DynamicOrthoTreePoint__MBR_Regular_WithoutReverseMap::Update__Bulk<SeqExec>/1000              446 us          445 us          597 items_per_second=2.24753M/s
+Benchmarks::DynamicOrthoTreePoint__MBR_Regular_WithoutReverseMap::Update__Bulk<SeqExec>/10000           18282 us        17708 us           15 items_per_second=564.706k/s
+Benchmarks::DynamicOrthoTreePoint__MBR_Regular_WithoutReverseMap::Update__Bulk<ParExec>/10               7.15 us         7.32 us        44800 items_per_second=1.36533M/s
+Benchmarks::DynamicOrthoTreePoint__MBR_Regular_WithoutReverseMap::Update__Bulk<ParExec>/20               15.3 us         16.0 us        22400 items_per_second=1.24661M/s
+Benchmarks::DynamicOrthoTreePoint__MBR_Regular_WithoutReverseMap::Update__Bulk<ParExec>/50               19.8 us         20.3 us        10000 items_per_second=2.46154M/s
+Benchmarks::DynamicOrthoTreePoint__MBR_Regular_WithoutReverseMap::Update__Bulk<ParExec>/100              32.9 us         31.5 us         8920 items_per_second=3.17156M/s
+Benchmarks::DynamicOrthoTreePoint__MBR_Regular_WithoutReverseMap::Update__Bulk<ParExec>/1000              482 us          453 us          448 items_per_second=2.20554M/s
+Benchmarks::DynamicOrthoTreePoint__MBR_Regular_WithoutReverseMap::Update__Bulk<ParExec>/10000           18207 us        17708 us           15 items_per_second=564.706k/s
 Benchmarks::DynamicOrthoTreePoint__MBR_Regular_WithoutReverseMap::RangeSearch/100                                             139 ns          141 ns      4977778
 Benchmarks::DynamicOrthoTreePoint__MBR_Regular_WithoutReverseMap::RangeSearch/1000                                            202 ns          204 ns      3446154
 Benchmarks::DynamicOrthoTreePoint__MBR_Regular_WithoutReverseMap::RangeSearch/10000                                           344 ns          345 ns      2036364
@@ -455,6 +491,18 @@ Benchmarks::DynamicOrthoTreePoint__MBR_Regular_WithReverseMap::Update/50        
 Benchmarks::DynamicOrthoTreePoint__MBR_Regular_WithReverseMap::Update/100                                                    20.6 us         20.4 us        34462 items_per_second=4.90126M/s
 Benchmarks::DynamicOrthoTreePoint__MBR_Regular_WithReverseMap::Update/1000                                                    659 us          670 us         1120 items_per_second=1.49333M/s
 Benchmarks::DynamicOrthoTreePoint__MBR_Regular_WithReverseMap::Update/10000                                                 14201 us        14172 us           43 items_per_second=705.641k/s
+Benchmarks::DynamicOrthoTreePoint__MBR_Regular_WithReverseMap::Update__Bulk<SeqExec>/10                  4.61 us         4.71 us        89600 items_per_second=2.12385M/s
+Benchmarks::DynamicOrthoTreePoint__MBR_Regular_WithReverseMap::Update__Bulk<SeqExec>/20                  8.59 us         8.72 us        44800 items_per_second=2.29376M/s
+Benchmarks::DynamicOrthoTreePoint__MBR_Regular_WithReverseMap::Update__Bulk<SeqExec>/50                  4.54 us         4.71 us        59733 items_per_second=10.6192M/s
+Benchmarks::DynamicOrthoTreePoint__MBR_Regular_WithReverseMap::Update__Bulk<SeqExec>/100                 7.07 us         6.98 us        35840 items_per_second=14.336M/s
+Benchmarks::DynamicOrthoTreePoint__MBR_Regular_WithReverseMap::Update__Bulk<SeqExec>/1000                80.0 us         78.5 us         3584 items_per_second=12.7431M/s
+Benchmarks::DynamicOrthoTreePoint__MBR_Regular_WithReverseMap::Update__Bulk<SeqExec>/10000               2172 us         2257 us           90 items_per_second=4.43077M/s
+Benchmarks::DynamicOrthoTreePoint__MBR_Regular_WithReverseMap::Update__Bulk<ParExec>/10                  5.90 us         5.58 us        44800 items_per_second=1.792M/s
+Benchmarks::DynamicOrthoTreePoint__MBR_Regular_WithReverseMap::Update__Bulk<ParExec>/20                  12.2 us         12.2 us        25600 items_per_second=1.6384M/s
+Benchmarks::DynamicOrthoTreePoint__MBR_Regular_WithReverseMap::Update__Bulk<ParExec>/50                  8.29 us         8.37 us        29867 items_per_second=5.9734M/s
+Benchmarks::DynamicOrthoTreePoint__MBR_Regular_WithReverseMap::Update__Bulk<ParExec>/100                 10.5 us         10.4 us        25600 items_per_second=9.63765M/s
+Benchmarks::DynamicOrthoTreePoint__MBR_Regular_WithReverseMap::Update__Bulk<ParExec>/1000                 108 us         97.7 us         2560 items_per_second=10.24M/s
+Benchmarks::DynamicOrthoTreePoint__MBR_Regular_WithReverseMap::Update__Bulk<ParExec>/10000               2041 us         2099 us          134 items_per_second=4.76444M/s
 Benchmarks::DynamicOrthoTreePoint__MBR_Regular_WithReverseMap::RangeSearch/100                                                138 ns          135 ns      4977778
 Benchmarks::DynamicOrthoTreePoint__MBR_Regular_WithReverseMap::RangeSearch/1000                                               202 ns          199 ns      3446154
 Benchmarks::DynamicOrthoTreePoint__MBR_Regular_WithReverseMap::RangeSearch/10000                                              334 ns          330 ns      2036364
@@ -653,6 +701,18 @@ Benchmarks::DynamicOrthoTreeBox__MinPoint_Regular_WithoutReverseMap::Update/50  
 Benchmarks::DynamicOrthoTreeBox__MinPoint_Regular_WithoutReverseMap::Update/100                                              16.9 us         16.9 us        40727 items_per_second=5.92393M/s
 Benchmarks::DynamicOrthoTreeBox__MinPoint_Regular_WithoutReverseMap::Update/1000                                              258 us          255 us         2635 items_per_second=3.92186M/s
 Benchmarks::DynamicOrthoTreeBox__MinPoint_Regular_WithoutReverseMap::Update/10000                                            6525 us         6424 us           90 items_per_second=1.55676M/s
+Benchmarks::DynamicOrthoTreeBox__MinPoint_Regular_WithoutReverseMap::Update__Bulk<SeqExec>/10            1.36 us         1.40 us       224000 items_per_second=7.168M/s
+Benchmarks::DynamicOrthoTreeBox__MinPoint_Regular_WithoutReverseMap::Update__Bulk<SeqExec>/20            2.61 us         2.66 us       100000 items_per_second=7.52941M/s
+Benchmarks::DynamicOrthoTreeBox__MinPoint_Regular_WithoutReverseMap::Update__Bulk<SeqExec>/50            6.26 us         6.28 us        44800 items_per_second=7.96444M/s
+Benchmarks::DynamicOrthoTreeBox__MinPoint_Regular_WithoutReverseMap::Update__Bulk<SeqExec>/100           10.8 us         10.4 us        25600 items_per_second=9.63765M/s
+Benchmarks::DynamicOrthoTreeBox__MinPoint_Regular_WithoutReverseMap::Update__Bulk<SeqExec>/1000           119 us          112 us         2240 items_per_second=8.96M/s
+Benchmarks::DynamicOrthoTreeBox__MinPoint_Regular_WithoutReverseMap::Update__Bulk<SeqExec>/10000         1656 us         1725 us          163 items_per_second=5.79556M/s
+Benchmarks::DynamicOrthoTreeBox__MinPoint_Regular_WithoutReverseMap::Update__Bulk<ParExec>/10            2.26 us         2.19 us       100000 items_per_second=4.57143M/s
+Benchmarks::DynamicOrthoTreeBox__MinPoint_Regular_WithoutReverseMap::Update__Bulk<ParExec>/20            4.08 us         3.74 us        66901 items_per_second=5.35208M/s
+Benchmarks::DynamicOrthoTreeBox__MinPoint_Regular_WithoutReverseMap::Update__Bulk<ParExec>/50            10.8 us         9.77 us        25600 items_per_second=5.12M/s
+Benchmarks::DynamicOrthoTreeBox__MinPoint_Regular_WithoutReverseMap::Update__Bulk<ParExec>/100           15.6 us         16.6 us        17920 items_per_second=6.03621M/s
+Benchmarks::DynamicOrthoTreeBox__MinPoint_Regular_WithoutReverseMap::Update__Bulk<ParExec>/1000           157 us          126 us         1991 items_per_second=7.964M/s
+Benchmarks::DynamicOrthoTreeBox__MinPoint_Regular_WithoutReverseMap::Update__Bulk<ParExec>/10000         1761 us         1630 us          163 items_per_second=6.13647M/s
 Benchmarks::DynamicOrthoTreeBox__MinPoint_Regular_WithoutReverseMap::PickSearch/100                                           197 ns          197 ns      3733333
 Benchmarks::DynamicOrthoTreeBox__MinPoint_Regular_WithoutReverseMap::PickSearch/1000                                          235 ns          235 ns      2986667
 Benchmarks::DynamicOrthoTreeBox__MinPoint_Regular_WithoutReverseMap::PickSearch/10000                                         778 ns          767 ns       896000
@@ -749,6 +809,18 @@ Benchmarks::DynamicOrthoTreeBox__MinPoint_Loose_WithoutReverseMap::Update/50    
 Benchmarks::DynamicOrthoTreeBox__MinPoint_Loose_WithoutReverseMap::Update/100                                                14.3 us         14.4 us        49778 items_per_second=6.92563M/s
 Benchmarks::DynamicOrthoTreeBox__MinPoint_Loose_WithoutReverseMap::Update/1000                                                154 us          153 us         4480 items_per_second=6.51636M/s
 Benchmarks::DynamicOrthoTreeBox__MinPoint_Loose_WithoutReverseMap::Update/10000                                              2786 us         2781 us          236 items_per_second=3.59619M/s
+Benchmarks::DynamicOrthoTreeBox__MinPoint_Loose_WithoutReverseMap::Update__Bulk<SeqExec>/10              1.33 us         1.26 us       224000 items_per_second=7.96444M/s
+Benchmarks::DynamicOrthoTreeBox__MinPoint_Loose_WithoutReverseMap::Update__Bulk<SeqExec>/20              2.48 us         2.34 us       100000 items_per_second=8.53333M/s
+Benchmarks::DynamicOrthoTreeBox__MinPoint_Loose_WithoutReverseMap::Update__Bulk<SeqExec>/50              6.07 us         5.93 us        44800 items_per_second=8.43294M/s
+Benchmarks::DynamicOrthoTreeBox__MinPoint_Loose_WithoutReverseMap::Update__Bulk<SeqExec>/100             9.60 us         9.42 us        29867 items_per_second=10.6194M/s
+Benchmarks::DynamicOrthoTreeBox__MinPoint_Loose_WithoutReverseMap::Update__Bulk<SeqExec>/1000            99.1 us         94.2 us         2987 items_per_second=10.6204M/s
+Benchmarks::DynamicOrthoTreeBox__MinPoint_Loose_WithoutReverseMap::Update__Bulk<SeqExec>/10000           1552 us         1397 us          179 items_per_second=7.16M/s
+Benchmarks::DynamicOrthoTreeBox__MinPoint_Loose_WithoutReverseMap::Update__Bulk<ParExec>/10              2.20 us         2.22 us       133803 items_per_second=4.50705M/s
+Benchmarks::DynamicOrthoTreeBox__MinPoint_Loose_WithoutReverseMap::Update__Bulk<ParExec>/20              4.15 us         4.19 us        59733 items_per_second=4.77864M/s
+Benchmarks::DynamicOrthoTreeBox__MinPoint_Loose_WithoutReverseMap::Update__Bulk<ParExec>/50              10.4 us         9.94 us        29867 items_per_second=5.03023M/s
+Benchmarks::DynamicOrthoTreeBox__MinPoint_Loose_WithoutReverseMap::Update__Bulk<ParExec>/100             14.0 us         14.1 us        19911 items_per_second=7.07947M/s
+Benchmarks::DynamicOrthoTreeBox__MinPoint_Loose_WithoutReverseMap::Update__Bulk<ParExec>/1000             125 us          112 us         2240 items_per_second=8.96M/s
+Benchmarks::DynamicOrthoTreeBox__MinPoint_Loose_WithoutReverseMap::Update__Bulk<ParExec>/10000           1519 us         1484 us          179 items_per_second=6.73882M/s
 Benchmarks::DynamicOrthoTreeBox__MinPoint_Loose_WithoutReverseMap::PickSearch/100                                             238 ns          241 ns      2986667
 Benchmarks::DynamicOrthoTreeBox__MinPoint_Loose_WithoutReverseMap::PickSearch/1000                                            292 ns          295 ns      2488889
 Benchmarks::DynamicOrthoTreeBox__MinPoint_Loose_WithoutReverseMap::PickSearch/10000                                           545 ns          544 ns      1120000
@@ -845,6 +917,18 @@ Benchmarks::DynamicOrthoTreeBox__MBR_Regular_WithoutReverseMap::Update/50       
 Benchmarks::DynamicOrthoTreeBox__MBR_Regular_WithoutReverseMap::Update/100                                                   17.2 us         17.3 us        40727 items_per_second=5.79228M/s
 Benchmarks::DynamicOrthoTreeBox__MBR_Regular_WithoutReverseMap::Update/1000                                                   293 us          285 us         1867 items_per_second=3.51435M/s
 Benchmarks::DynamicOrthoTreeBox__MBR_Regular_WithoutReverseMap::Update/10000                                                 8266 us         8092 us          112 items_per_second=1.23586M/s
+Benchmarks::DynamicOrthoTreeBox__MBR_Regular_WithoutReverseMap::Update__Bulk<SeqExec>/10                 3.39 us         3.59 us       100000 items_per_second=2.78261M/s
+Benchmarks::DynamicOrthoTreeBox__MBR_Regular_WithoutReverseMap::Update__Bulk<SeqExec>/20                 5.93 us         5.93 us        44800 items_per_second=3.37318M/s
+Benchmarks::DynamicOrthoTreeBox__MBR_Regular_WithoutReverseMap::Update__Bulk<SeqExec>/50                 7.10 us         7.32 us        44800 items_per_second=6.82667M/s
+Benchmarks::DynamicOrthoTreeBox__MBR_Regular_WithoutReverseMap::Update__Bulk<SeqExec>/100                14.1 us         14.0 us        17920 items_per_second=7.168M/s
+Benchmarks::DynamicOrthoTreeBox__MBR_Regular_WithoutReverseMap::Update__Bulk<SeqExec>/1000                130 us          140 us         2240 items_per_second=7.168M/s
+Benchmarks::DynamicOrthoTreeBox__MBR_Regular_WithoutReverseMap::Update__Bulk<SeqExec>/10000              1836 us         1888 us          149 items_per_second=5.29778M/s
+Benchmarks::DynamicOrthoTreeBox__MBR_Regular_WithoutReverseMap::Update__Bulk<ParExec>/10                 5.56 us         5.58 us        44800 items_per_second=1.792M/s
+Benchmarks::DynamicOrthoTreeBox__MBR_Regular_WithoutReverseMap::Update__Bulk<ParExec>/20                 8.91 us         8.54 us        25600 items_per_second=2.34057M/s
+Benchmarks::DynamicOrthoTreeBox__MBR_Regular_WithoutReverseMap::Update__Bulk<ParExec>/50                 11.6 us         10.5 us        35840 items_per_second=4.77867M/s
+Benchmarks::DynamicOrthoTreeBox__MBR_Regular_WithoutReverseMap::Update__Bulk<ParExec>/100                20.4 us         20.3 us        10000 items_per_second=4.92308M/s
+Benchmarks::DynamicOrthoTreeBox__MBR_Regular_WithoutReverseMap::Update__Bulk<ParExec>/1000                163 us          118 us         1991 items_per_second=8.49493M/s
+Benchmarks::DynamicOrthoTreeBox__MBR_Regular_WithoutReverseMap::Update__Bulk<ParExec>/10000              1896 us         1913 us          147 items_per_second=5.22667M/s
 Benchmarks::DynamicOrthoTreeBox__MBR_Regular_WithoutReverseMap::PickSearch/100                                                165 ns          165 ns      4072727
 Benchmarks::DynamicOrthoTreeBox__MBR_Regular_WithoutReverseMap::PickSearch/1000                                               192 ns          193 ns      3733333
 Benchmarks::DynamicOrthoTreeBox__MBR_Regular_WithoutReverseMap::PickSearch/10000                                              716 ns          715 ns       896000
@@ -941,6 +1025,18 @@ Benchmarks::DynamicOrthoTreeBox__MBR_Loose_WithoutReverseMap::Update/50         
 Benchmarks::DynamicOrthoTreeBox__MBR_Loose_WithoutReverseMap::Update/100                                                     13.2 us         13.2 us        49778 items_per_second=7.58522M/s
 Benchmarks::DynamicOrthoTreeBox__MBR_Loose_WithoutReverseMap::Update/1000                                                     149 us          148 us         4978 items_per_second=6.77855M/s
 Benchmarks::DynamicOrthoTreeBox__MBR_Loose_WithoutReverseMap::Update/10000                                                   2823 us         2811 us          239 items_per_second=3.55721M/s
+Benchmarks::DynamicOrthoTreeBox__MBR_Loose_WithoutReverseMap::Update__Bulk<SeqExec>/10                   3.64 us         3.40 us        59733 items_per_second=2.9407M/s
+Benchmarks::DynamicOrthoTreeBox__MBR_Loose_WithoutReverseMap::Update__Bulk<SeqExec>/20                   6.48 us         6.80 us        59733 items_per_second=2.9407M/s
+Benchmarks::DynamicOrthoTreeBox__MBR_Loose_WithoutReverseMap::Update__Bulk<SeqExec>/50                   6.84 us         6.54 us        35840 items_per_second=7.64587M/s
+Benchmarks::DynamicOrthoTreeBox__MBR_Loose_WithoutReverseMap::Update__Bulk<SeqExec>/100                  11.4 us         10.5 us        22400 items_per_second=9.55733M/s
+Benchmarks::DynamicOrthoTreeBox__MBR_Loose_WithoutReverseMap::Update__Bulk<SeqExec>/1000                  104 us          104 us         2560 items_per_second=9.63765M/s
+Benchmarks::DynamicOrthoTreeBox__MBR_Loose_WithoutReverseMap::Update__Bulk<SeqExec>/10000                1637 us         1630 us          163 items_per_second=6.13647M/s
+Benchmarks::DynamicOrthoTreeBox__MBR_Loose_WithoutReverseMap::Update__Bulk<ParExec>/10                   5.38 us         5.49 us        59733 items_per_second=1.82043M/s
+Benchmarks::DynamicOrthoTreeBox__MBR_Loose_WithoutReverseMap::Update__Bulk<ParExec>/20                   9.02 us         8.89 us        29867 items_per_second=2.24881M/s
+Benchmarks::DynamicOrthoTreeBox__MBR_Loose_WithoutReverseMap::Update__Bulk<ParExec>/50                   11.6 us         10.9 us        35840 items_per_second=4.58752M/s
+Benchmarks::DynamicOrthoTreeBox__MBR_Loose_WithoutReverseMap::Update__Bulk<ParExec>/100                  16.7 us         16.6 us        17920 items_per_second=6.03621M/s
+Benchmarks::DynamicOrthoTreeBox__MBR_Loose_WithoutReverseMap::Update__Bulk<ParExec>/1000                  135 us          134 us         2560 items_per_second=7.44727M/s
+Benchmarks::DynamicOrthoTreeBox__MBR_Loose_WithoutReverseMap::Update__Bulk<ParExec>/10000                1684 us         1727 us          199 items_per_second=5.78909M/s
 Benchmarks::DynamicOrthoTreeBox__MBR_Loose_WithoutReverseMap::PickSearch/100                                                  156 ns          157 ns      4480000
 Benchmarks::DynamicOrthoTreeBox__MBR_Loose_WithoutReverseMap::PickSearch/1000                                                 169 ns          169 ns      4072727
 Benchmarks::DynamicOrthoTreeBox__MBR_Loose_WithoutReverseMap::PickSearch/10000                                                233 ns          230 ns      2986667
@@ -1037,6 +1133,18 @@ Benchmarks::DynamicOrthoTreeBox__MinPoint_Regular_WithReverseMap::Update/50     
 Benchmarks::DynamicOrthoTreeBox__MinPoint_Regular_WithReverseMap::Update/100                                                 12.0 us         12.0 us        64000 items_per_second=8.35918M/s
 Benchmarks::DynamicOrthoTreeBox__MinPoint_Regular_WithReverseMap::Update/1000                                                 210 us          213 us         3446 items_per_second=4.69243M/s
 Benchmarks::DynamicOrthoTreeBox__MinPoint_Regular_WithReverseMap::Update/10000                                               6144 us         6138 us          112 items_per_second=1.62909M/s
+Benchmarks::DynamicOrthoTreeBox__MinPoint_Regular_WithReverseMap::Update__Bulk<SeqExec>/10               1.31 us         1.26 us       199111 items_per_second=7.96444M/s
+Benchmarks::DynamicOrthoTreeBox__MinPoint_Regular_WithReverseMap::Update__Bulk<SeqExec>/20               2.48 us         2.34 us       100000 items_per_second=8.53333M/s
+Benchmarks::DynamicOrthoTreeBox__MinPoint_Regular_WithReverseMap::Update__Bulk<SeqExec>/50               6.67 us         6.63 us        44800 items_per_second=7.54526M/s
+Benchmarks::DynamicOrthoTreeBox__MinPoint_Regular_WithReverseMap::Update__Bulk<SeqExec>/100              10.6 us         11.0 us        25600 items_per_second=9.10222M/s
+Benchmarks::DynamicOrthoTreeBox__MinPoint_Regular_WithReverseMap::Update__Bulk<SeqExec>/1000              107 us          104 us         2560 items_per_second=9.63765M/s
+Benchmarks::DynamicOrthoTreeBox__MinPoint_Regular_WithReverseMap::Update__Bulk<SeqExec>/10000            1822 us         1833 us          179 items_per_second=5.45524M/s
+Benchmarks::DynamicOrthoTreeBox__MinPoint_Regular_WithReverseMap::Update__Bulk<ParExec>/10               2.25 us         2.34 us       133803 items_per_second=4.2817M/s
+Benchmarks::DynamicOrthoTreeBox__MinPoint_Regular_WithReverseMap::Update__Bulk<ParExec>/20               5.04 us         4.71 us        59733 items_per_second=4.24768M/s
+Benchmarks::DynamicOrthoTreeBox__MinPoint_Regular_WithReverseMap::Update__Bulk<ParExec>/50               8.24 us         8.02 us        44800 items_per_second=6.23304M/s
+Benchmarks::DynamicOrthoTreeBox__MinPoint_Regular_WithReverseMap::Update__Bulk<ParExec>/100              16.2 us         15.3 us        16291 items_per_second=6.5164M/s
+Benchmarks::DynamicOrthoTreeBox__MinPoint_Regular_WithReverseMap::Update__Bulk<ParExec>/1000              136 us          134 us         2560 items_per_second=7.44727M/s
+Benchmarks::DynamicOrthoTreeBox__MinPoint_Regular_WithReverseMap::Update__Bulk<ParExec>/10000            1598 us         1571 us          179 items_per_second=6.36444M/s
 Benchmarks::DynamicOrthoTreeBox__MinPoint_Regular_WithReverseMap::PickSearch/100                                              200 ns          199 ns      3446154
 Benchmarks::DynamicOrthoTreeBox__MinPoint_Regular_WithReverseMap::PickSearch/1000                                             241 ns          235 ns      2986667
 Benchmarks::DynamicOrthoTreeBox__MinPoint_Regular_WithReverseMap::PickSearch/10000                                            788 ns          767 ns       896000
@@ -1133,6 +1241,18 @@ Benchmarks::DynamicOrthoTreeBox__MinPoint_Loose_WithReverseMap::Update/50       
 Benchmarks::DynamicOrthoTreeBox__MinPoint_Loose_WithReverseMap::Update/100                                                   10.5 us         10.5 us        64000 items_per_second=9.52558M/s
 Benchmarks::DynamicOrthoTreeBox__MinPoint_Loose_WithReverseMap::Update/1000                                                   119 us          120 us         6400 items_per_second=8.35918M/s
 Benchmarks::DynamicOrthoTreeBox__MinPoint_Loose_WithReverseMap::Update/10000                                                 2430 us         2427 us          264 items_per_second=4.12098M/s
+Benchmarks::DynamicOrthoTreeBox__MinPoint_Loose_WithReverseMap::Update__Bulk<SeqExec>/10                 1.37 us         1.40 us       224000 items_per_second=7.168M/s
+Benchmarks::DynamicOrthoTreeBox__MinPoint_Loose_WithReverseMap::Update__Bulk<SeqExec>/20                 2.40 us         2.44 us        89600 items_per_second=8.192M/s
+Benchmarks::DynamicOrthoTreeBox__MinPoint_Loose_WithReverseMap::Update__Bulk<SeqExec>/50                 5.90 us         5.93 us        44800 items_per_second=8.43294M/s
+Benchmarks::DynamicOrthoTreeBox__MinPoint_Loose_WithReverseMap::Update__Bulk<SeqExec>/100                8.96 us         8.89 us        29867 items_per_second=11.244M/s
+Benchmarks::DynamicOrthoTreeBox__MinPoint_Loose_WithReverseMap::Update__Bulk<SeqExec>/1000               82.0 us         78.5 us         3584 items_per_second=12.7431M/s
+Benchmarks::DynamicOrthoTreeBox__MinPoint_Loose_WithReverseMap::Update__Bulk<SeqExec>/10000              1418 us         1325 us          224 items_per_second=7.54526M/s
+Benchmarks::DynamicOrthoTreeBox__MinPoint_Loose_WithReverseMap::Update__Bulk<ParExec>/10                 2.32 us         1.99 us       133803 items_per_second=5.03729M/s
+Benchmarks::DynamicOrthoTreeBox__MinPoint_Loose_WithReverseMap::Update__Bulk<ParExec>/20                 3.80 us         3.91 us       100000 items_per_second=5.12M/s
+Benchmarks::DynamicOrthoTreeBox__MinPoint_Loose_WithReverseMap::Update__Bulk<ParExec>/50                 7.79 us         8.02 us        44800 items_per_second=6.23304M/s
+Benchmarks::DynamicOrthoTreeBox__MinPoint_Loose_WithReverseMap::Update__Bulk<ParExec>/100                14.6 us         13.3 us        19911 items_per_second=7.49591M/s
+Benchmarks::DynamicOrthoTreeBox__MinPoint_Loose_WithReverseMap::Update__Bulk<ParExec>/1000               98.3 us         94.2 us         2987 items_per_second=10.6204M/s
+Benchmarks::DynamicOrthoTreeBox__MinPoint_Loose_WithReverseMap::Update__Bulk<ParExec>/10000              1317 us         1256 us          199 items_per_second=7.96M/s
 Benchmarks::DynamicOrthoTreeBox__MinPoint_Loose_WithReverseMap::PickSearch/100                                                240 ns          241 ns      2986667
 Benchmarks::DynamicOrthoTreeBox__MinPoint_Loose_WithReverseMap::PickSearch/1000                                               296 ns          292 ns      2357895
 Benchmarks::DynamicOrthoTreeBox__MinPoint_Loose_WithReverseMap::PickSearch/10000                                              545 ns          544 ns      1120000
@@ -1229,6 +1349,18 @@ Benchmarks::DynamicOrthoTreeBox__MBR_Regular_WithReverseMap::Update/50          
 Benchmarks::DynamicOrthoTreeBox__MBR_Regular_WithReverseMap::Update/100                                                      11.1 us         11.2 us        64000 items_per_second=8.90435M/s
 Benchmarks::DynamicOrthoTreeBox__MBR_Regular_WithReverseMap::Update/1000                                                      198 us          197 us         3733 items_per_second=5.08323M/s
 Benchmarks::DynamicOrthoTreeBox__MBR_Regular_WithReverseMap::Update/10000                                                    6077 us         6094 us          100 items_per_second=1.64103M/s
+Benchmarks::DynamicOrthoTreeBox__MBR_Regular_WithReverseMap::Update__Bulk<SeqExec>/10                    3.42 us         3.40 us        59733 items_per_second=2.9407M/s
+Benchmarks::DynamicOrthoTreeBox__MBR_Regular_WithReverseMap::Update__Bulk<SeqExec>/20                    6.08 us         5.93 us        44800 items_per_second=3.37318M/s
+Benchmarks::DynamicOrthoTreeBox__MBR_Regular_WithReverseMap::Update__Bulk<SeqExec>/50                    6.72 us         6.54 us        35840 items_per_second=7.64587M/s
+Benchmarks::DynamicOrthoTreeBox__MBR_Regular_WithReverseMap::Update__Bulk<SeqExec>/100                   14.5 us         14.9 us        19911 items_per_second=6.70686M/s
+Benchmarks::DynamicOrthoTreeBox__MBR_Regular_WithReverseMap::Update__Bulk<SeqExec>/1000                   114 us          112 us         2240 items_per_second=8.96M/s
+Benchmarks::DynamicOrthoTreeBox__MBR_Regular_WithReverseMap::Update__Bulk<SeqExec>/10000                 1911 us         1917 us          163 items_per_second=5.216M/s
+Benchmarks::DynamicOrthoTreeBox__MBR_Regular_WithReverseMap::Update__Bulk<ParExec>/10                    4.88 us         4.88 us        44800 items_per_second=2.048M/s
+Benchmarks::DynamicOrthoTreeBox__MBR_Regular_WithReverseMap::Update__Bulk<ParExec>/20                    8.91 us         8.37 us        29867 items_per_second=2.38936M/s
+Benchmarks::DynamicOrthoTreeBox__MBR_Regular_WithReverseMap::Update__Bulk<ParExec>/50                    11.1 us         9.94 us        29867 items_per_second=5.03023M/s
+Benchmarks::DynamicOrthoTreeBox__MBR_Regular_WithReverseMap::Update__Bulk<ParExec>/100                   18.5 us         17.5 us        16056 items_per_second=5.7088M/s
+Benchmarks::DynamicOrthoTreeBox__MBR_Regular_WithReverseMap::Update__Bulk<ParExec>/1000                   163 us          136 us         1493 items_per_second=7.35015M/s
+Benchmarks::DynamicOrthoTreeBox__MBR_Regular_WithReverseMap::Update__Bulk<ParExec>/10000                 2658 us         2431 us           90 items_per_second=4.11429M/s
 Benchmarks::DynamicOrthoTreeBox__MBR_Regular_WithReverseMap::PickSearch/100                                                   161 ns          160 ns      4480000
 Benchmarks::DynamicOrthoTreeBox__MBR_Regular_WithReverseMap::PickSearch/1000                                                  189 ns          184 ns      3733333
 Benchmarks::DynamicOrthoTreeBox__MBR_Regular_WithReverseMap::PickSearch/10000                                                 695 ns          698 ns       896000
@@ -1325,6 +1457,18 @@ Benchmarks::DynamicOrthoTreeBox__MBR_Loose_WithReverseMap::Update/50            
 Benchmarks::DynamicOrthoTreeBox__MBR_Loose_WithReverseMap::Update/100                                                        9.19 us         9.21 us        74667 items_per_second=10.8607M/s
 Benchmarks::DynamicOrthoTreeBox__MBR_Loose_WithReverseMap::Update/1000                                                        106 us          107 us         6400 items_per_second=9.30909M/s
 Benchmarks::DynamicOrthoTreeBox__MBR_Loose_WithReverseMap::Update/10000                                                      2344 us         2344 us          280 items_per_second=4.26667M/s
+Benchmarks::DynamicOrthoTreeBox__MBR_Loose_WithReverseMap::Update__Bulk<SeqExec>/10                      5.53 us         5.49 us        59733 items_per_second=1.82043M/s
+Benchmarks::DynamicOrthoTreeBox__MBR_Loose_WithReverseMap::Update__Bulk<SeqExec>/20                      7.64 us         7.41 us        35840 items_per_second=2.69854M/s
+Benchmarks::DynamicOrthoTreeBox__MBR_Loose_WithReverseMap::Update__Bulk<SeqExec>/50                      6.97 us         6.98 us        44800 items_per_second=7.168M/s
+Benchmarks::DynamicOrthoTreeBox__MBR_Loose_WithReverseMap::Update__Bulk<SeqExec>/100                     11.8 us         11.6 us        25600 items_per_second=8.62316M/s
+Benchmarks::DynamicOrthoTreeBox__MBR_Loose_WithReverseMap::Update__Bulk<SeqExec>/1000                     100 us          100 us         3584 items_per_second=9.97287M/s
+Benchmarks::DynamicOrthoTreeBox__MBR_Loose_WithReverseMap::Update__Bulk<SeqExec>/10000                   1452 us         1397 us          179 items_per_second=7.16M/s
+Benchmarks::DynamicOrthoTreeBox__MBR_Loose_WithReverseMap::Update__Bulk<ParExec>/10                      5.14 us         5.23 us        59733 items_per_second=1.91146M/s
+Benchmarks::DynamicOrthoTreeBox__MBR_Loose_WithReverseMap::Update__Bulk<ParExec>/20                      8.77 us         8.89 us        29867 items_per_second=2.24881M/s
+Benchmarks::DynamicOrthoTreeBox__MBR_Loose_WithReverseMap::Update__Bulk<ParExec>/50                      9.91 us         9.77 us        25600 items_per_second=5.12M/s
+Benchmarks::DynamicOrthoTreeBox__MBR_Loose_WithReverseMap::Update__Bulk<ParExec>/100                     17.5 us         18.2 us        16291 items_per_second=5.48749M/s
+Benchmarks::DynamicOrthoTreeBox__MBR_Loose_WithReverseMap::Update__Bulk<ParExec>/1000                     106 us          105 us         2240 items_per_second=9.55733M/s
+Benchmarks::DynamicOrthoTreeBox__MBR_Loose_WithReverseMap::Update__Bulk<ParExec>/10000                   1427 us         1413 us          199 items_per_second=7.07556M/s
 Benchmarks::DynamicOrthoTreeBox__MBR_Loose_WithReverseMap::PickSearch/100                                                     157 ns          160 ns      4480000
 Benchmarks::DynamicOrthoTreeBox__MBR_Loose_WithReverseMap::PickSearch/1000                                                    170 ns          169 ns      4072727
 Benchmarks::DynamicOrthoTreeBox__MBR_Loose_WithReverseMap::PickSearch/10000                                                   231 ns          229 ns      2800000
@@ -1602,5 +1746,4 @@ Benchmarks::StaticOrthoTreeBox__MBR_Loose_WithoutReverseMap::RayIntersectedFirst
 Benchmarks::StaticOrthoTreeBox__MBR_Loose_WithoutReverseMap::RayIntersectedAll/100                                          0.348 us        0.345 us      1947826
 Benchmarks::StaticOrthoTreeBox__MBR_Loose_WithoutReverseMap::RayIntersectedAll/1000                                         0.407 us        0.405 us      1659259
 Benchmarks::StaticOrthoTreeBox__MBR_Loose_WithoutReverseMap::RayIntersectedAll/10000                                        0.806 us        0.802 us       896000
-Benchmarks::StaticOrthoTreeBox__MBR_Loose_WithoutReverseMap::RayIntersectedAll/100000                                        2.78 us         2.76 us       248889
-`;
+Benchmarks::StaticOrthoTreeBox__MBR_Loose_WithoutReverseMap::RayIntersectedAll/100000                                        2.78 us         2.76 us       248889`;

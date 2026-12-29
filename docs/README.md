@@ -443,7 +443,7 @@ The library defines a `BASE_TOLERANCE` trait in the adapters to handle the stand
   * `None`:     Node does not contain geometry information, every geometry queries requires its calculation.
   * `MinPoint`: Node contains only the min-point. Node sizes are stored level-wise.
   * `MBR`:      Node contains the min-point and the size of the *minimal bounding rectangle*. It requires calculation on every insertion. 
-                Entity removal does not shrink it. Recommended for Loose trees, where the node overlapping would be large. MBR continuously grows until the size limit of the node.
+                Single-entity removal/update does not shrink it (MBR grows until the node limit), whereas **batch `Update()`** recomputes and tightens MBRs on affected nodes and ancestors. Recommended for Loose trees, where the node overlapping would be large.
 
 `MAX_ALLOWED_DEPTH_ID`: [default: 19] Compile-time hard depth limit of the tree. It determines type of the LocationID (uint32_t or uint64_t) and certain internal simplifications. Runtime `maxDepthID` is also still available to customize the same tree type for the task.
 
@@ -552,12 +552,158 @@ It returns `true` if the entity was updated, `false` otherwise.
 > [!CAUTION]
 > Do not update the entity in your underlying storage before calling `Update()`. Provide the potential new geometry directly to the function instead. It could cause issues during node overflow. 
 
-Recommended bulk update usage:
+Recommended single-entity update loop (for multi-entity updates, prefer [Batch `Update()`](#batch-update) below):
 ```C++
 for (int entityID = 0; entityID < updatePointsNo; ++entityID)
   if (tree.Update(entityID, workingPoints[entityID], updatePoints[entityID], workingPoints))
     workingPoints[entityID] = updatePoints[entityID];
 ```
+
+### Batch `Update()`
+
+`DynamicHashOrthoTreeCore` and `OrthoTreeManaged` provide batch `Update()` overloads designed for moving-object and per-frame workloads where multiple entities change at once. Compared to calling single-entity `Update()` in a loop, batch `Update()` avoids per-entity memory churn, keeps stationary entities in place, compacts vacated nodes in a single pass, prunes empty branches, and tightens MBR / root bounds.
+
+#### Supported Input Matrix
+
+| Layer | Strategy | Accepted Input Forms |
+| :--- | :--- | :--- |
+| **`Core`** | `ContiguousIndex` / `StableIndex` | Contiguous range of `Geometry` / `Entity` (`span`, `vector`, `std::array`); sparse range of `[EntityID, Geometry]` pairs, 2-tuples, or 2-field structured-bindable structs (`vector<pair>`, `vector<tuple>`, `vector<MyChangeReport>`, `std::array<MyChangeReport, N>`, `unordered_map`, `map`, views); range of `EntityID`s + mutated `entities` (`vector<EntityID>`, `std::array<EntityID, N>`, `unordered_set<EntityID>`, views). |
+| **`Core`** | `EntityKeyed` | Any `input_range` of `Entity` (`unordered_map`, `map`, `vector<Entity>`, views); sparse range of `[EntityID, Geometry]` pairs, 2-tuples, or 2-field structured-bindable structs; range of `EntityID`s + mutated `entities`. |
+| **`Managed`** | `ContiguousIndex` / `StableIndex` | Contiguous range of `Entity` (`span`, `vector`, `std::array`, lvalue or rvalue move); sparse range of `[EntityID, Entity]` pairs, 2-tuples, or 2-field structured-bindable structs (`vector<pair>`, `vector<tuple>`, `vector<MyChangeReport>`, `std::array<...>`, `unordered_map`, `map`, views, single-pass `input_range`). |
+| **`Managed`** | `EntityKeyed` | Any `input_range` of `Entity` or convertible-to-`Entity` items (`unordered_map`, `map`, `vector<pair>`, `std::array<...>`, views, single-pass `input_range`, lvalue or rvalue move). |
+
+#### Return Type (`UpdateResult`)
+
+All batch `Update()` overloads return `DynamicHashOrthoTreeCore::UpdateResult`:
+* `result.failedEntities`: `std::unordered_set<EntityID, typename EA::Hash>` containing every `EntityID` that failed to update.
+* `result.IsSuccess()` / `explicit operator bool()`: returns `true` iff `failedEntities.empty()`, enabling concise checks like `if (tree.Update(updates, points))`.
+
+<details><summary>Core (`DynamicHashOrthoTreeCore`) — All Accepted Input Forms</summary>
+
+```cpp
+// 1. Sparse [EntityID, Geometry] pairs (existingEntities still holds old geometries)
+std::vector<std::pair<index_t, Point3D>> pairUpdates = {
+  { 0, { 8.5, 8.5, 8.5 } },
+  { 4, { 1.5, 1.5, 1.5 } },
+};
+auto res1 = tree.Update(pairUpdates, workingPoints, PAR_EXEC);
+for (auto const& [id, pt] : pairUpdates)
+  if (!res1.failedEntities.contains(id))
+    workingPoints[id] = pt;
+
+// 2. Sparse 2-element tuples, custom 2-field structured-bindable structs, or associative maps
+std::vector<std::tuple<index_t, Point3D>> tupleUpdates = {
+  { 1, { 2.0, 3.0, 4.0 } },
+};
+auto res2 = tree.Update(tupleUpdates, workingPoints);
+
+struct MyChangeReport { index_t id; Point3D newPos; };
+std::vector<MyChangeReport> structUpdates = {
+  { 0, { 3.5, 3.5, 3.5 } },
+};
+tree.Update(structUpdates, workingPoints);
+
+std::unordered_map<index_t, Point3D> mapUpdates = {
+  { 2, { 5.0, 6.0, 7.0 } },
+};
+auto res3 = tree.Update(mapUpdates, workingPoints);
+
+// 3. Full contiguous replacement (non-keyed; index i updates EntityID(i), zero-copy direct indexing)
+// Works with std::span, std::vector, and std::array<Geometry, N>:
+if (auto res4 = tree.Update(std::span<Point3D const>(nextPoints), workingPoints, PAR_EXEC))
+  workingPoints = nextPoints;
+
+std::array<Point3D, 2> arrayUpdates = { Point3D{ 6.0, 6.0, 6.0 }, Point3D{ 4.0, 4.0, 4.0 } };
+tree.Update(arrayUpdates, workingPoints);
+
+// 4. Full in-place sync (pass already-mutated container as both arguments)
+tree.Update(workingPoints, workingPoints, PAR_EXEC);
+
+// 5. EntityID range + already-mutated `entities` (zero geometry copies)
+workingPoints[1] = { 9.2, 1.2, 1.2 };
+workingPoints[5] = { 0.8, 9.2, 9.2 };
+std::vector<index_t> changedIDs = { 1, 5 };
+auto res5 = tree.Update(changedIDs, workingPoints, PAR_EXEC);
+
+// Also accepts non-contiguous ID containers or lazy views:
+std::unordered_set<index_t> dirtyIdSet = { 1, 5 };
+tree.Update(dirtyIdSet, workingPoints);
+
+// 6. EntityKeyed trees (e.g., OctreePointMap): map, pair vector, or lazy std::ranges view
+std::unordered_map<index_t, Point3D> keyedUpdates = {
+  { 10, { 3.0, 3.0, 3.0 } },
+  { 20, { 7.0, 7.0, 7.0 } },
+};
+auto res6 = keyedTree.Update(keyedUpdates, entityMap, PAR_EXEC);
+
+auto activeOnly = pairUpdates | std::views::filter([](auto const& p) { return p.first != 0; });
+keyedTree.Update(activeOnly, entityMap);
+```
+
+</details>
+
+<details><summary>Managed (`OrthoTreeManaged`) — All Accepted Input Forms</summary>
+
+`OrthoTreeManaged::Update()` automatically commits only succeeded updates into `m_entities` and leaves failed/missing entries untouched in both `m_tree` and `m_entities`.
+
+```cpp
+// 1. Indexed sparse [EntityID, Entity] pairs, tuples, or maps
+std::vector<std::pair<index_t, Point3D>> sparsePairs = {
+  { 0, { 7.0, 7.0, 7.0 } },
+  { 2, { 1.5, 1.5, 1.5 } },
+};
+if (auto res = managedTree.Update(sparsePairs, PAR_EXEC); !res) {
+  // inspect res.failedEntities
+}
+
+std::unordered_map<index_t, Point3D> sparseMap = { { 1, { 4.0, 4.0, 4.0 } } };
+managedTree.Update(sparseMap);
+
+std::vector<std::tuple<index_t, Point3D>> sparseTuples = { { 1, { 4.5, 4.5, 4.5 } } };
+managedTree.Update(sparseTuples);
+
+struct MyChangeReport { index_t id; Point3D newPos; };
+std::vector<MyChangeReport> sparseStructs = { { 1, { 5.0, 5.0, 5.0 } } };
+managedTree.Update(sparseStructs);
+
+// 2. Indexed full contiguous range (updates indices 0..size-1; indices >= m_entities.size() fail)
+// Works with std::span, std::vector, and std::array<Entity, N>:
+std::vector<Point3D> fullNext = /* ... */;
+managedTree.Update(std::span<Point3D const>(fullNext), PAR_EXEC);
+managedTree.Update(std::move(fullNext), PAR_EXEC); // moves elements into m_entities
+
+std::array<Point3D, 2> fixedNext = { Point3D{ 1.0, 1.0, 1.0 }, Point3D{ 2.0, 2.0, 2.0 } };
+managedTree.Update(fixedNext);
+
+// 3. EntityKeyed ranges (map, pair vector, rvalue move, or custom keyed Entity)
+std::unordered_map<index_t, Point3D> keyedMap = {
+  { 10, { 9.0, 1.0, 1.0 } },
+  { 20, { 2.0, 8.0, 2.0 } },
+};
+managedMapTree.Update(std::move(keyedMap), PAR_EXEC);
+
+std::vector<std::pair<index_t, Point3D>> keyedVec = { { 10, { 1.5, 1.5, 1.5 } } };
+managedMapTree.Update(keyedVec);
+
+// 4. Lazy / non-sized C++20 views and single-pass input ranges
+auto filtered = keyedVec | std::views::filter([](auto const& p) { return p.first == 10; });
+managedMapTree.Update(filtered);
+```
+
+</details>
+
+#### Quirks, Guarantees & Nuances
+
+* **Best-effort per entity (all `EntityIdStrategy` modes)**: Unlike bulk `Insert()` (which is all-or-nothing on non-keyed containers), batch `Update()` applies every valid entry even if other entries fail (unknown `EntityID`, erased `StableIndex` hole, or out-of-space geometry when `ALLOW_OUT_OF_SPACE_INSERTION == false`). Failed IDs are left in their original nodes and returned in `result.failedEntities` (with `static_cast<bool>(result) == false`).
+* **Duplicate `EntityID`s follow last-write-wins**: If the same `EntityID` appears multiple times in one batch, only the final occurrence takes effect. If the final occurrence fails (e.g., out-of-space), the entity remains at its original position even if an earlier entry was valid; conversely, a later valid entry overrides an earlier out-of-space entry.
+* **Same-node fast path & split-node descent**: Entities whose new geometry remains inside their current leaf stay in place with zero `MemoryResource` or node-map churn. Entities currently in a split internal node whose new geometry now fits deeper (for example, a shrunken AABB) are treated as moved so they descend into child nodes for tighter query pruning.
+* **MBR tightening & root-box refresh**: Unlike single-entity `Update()` / `Erase()`, batch `Update()` recomputes and tightens `NodeGeometryStorage::MBR` bounds bottom-up across all affected nodes and their ancestors, preventing monotonic MBR bloat across repeated frames. When `ALLOW_OUT_OF_SPACE_INSERTION == true` with `NodeGeometryStorage::None` or `MinPoint`, the root bounding box both expands when entities leave nominal space and tightens back when they return.
+* **`USE_REVERSE_MAPPING == false` behavior**: Resolves old node locations in a single `O(N)` scan over `m_nodes` for the whole batch (instead of `O(K * N)`). Enable `USE_REVERSE_MAPPING = true` (default in `PointConfiguration` / `BoxConfiguration`) for `O(1)` per-entity lookup.
+* **Re-insertion & balance**: Moved entities are batch-removed (one compaction pass per source node + bottom-up pruning of empty branches) and re-inserted via the bulk radix-partition/cluster-emit pipeline with existing-tree-aware leaf/child routing (so small batches do not pollute the root or split internal nodes). There is no `InsertionMode` parameter, and existing overflowing leaves are not recursively rebalanced.
+* **Parallelism**: Pass `PAR_EXEC` (`ExecutionTags::Parallel`) to parallelize old-node lookup and stationary/moved classification when `<execution>` is supported (falls back to sequential otherwise).
+
+> [!WARNING]
+> **ID-range overload + `ALLOW_OUT_OF_SPACE_INSERTION == false` + `NodeGeometryStorage::MBR`**: Because `Update(updatedEntityIDs, entities)` reads geometries from an already-mutated `entities` container, if an entity fails out-of-space validation while a sibling in the *same* node moves and triggers MBR recomputation, that node's MBR will be computed using the failed entity's mutated geometry. When you need atomic rollback with exact MBRs on out-of-space rejection, use the sparse `[EntityID, Geometry]` overload (mutating `existingEntities` only for succeeded IDs) or `OrthoTreeManaged::Update()`.
 
 ## Querying
 
