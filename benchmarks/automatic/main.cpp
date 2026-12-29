@@ -353,20 +353,25 @@ namespace Benchmarks
       constexpr dim_t DIMENSION_NO = 3;
       constexpr depth_t depth = depthEdit;
 
-      size_t entityNo = state.range();
+      size_t const entityNo = state.range();
+      size_t const totalEntityNo = std::max(entityNo, std::min<size_t>(entityNo * 100, 1'000'000));
 
-      auto const points = GeneratePointsRandom<DIMENSION_NO>(entityNo * 100, 0);
-      auto const updatePoints = GeneratePointsRandom<DIMENSION_NO>(entityNo, 1);
-      auto const updatePointsNo = OrthoTreePointND<DIMENSION_NO>::EntityID(updatePoints.size());
-      auto tree = Tree<DIMENSION_NO>(points, depth);
+      auto workingPoints = GeneratePointsRandom<DIMENSION_NO>(totalEntityNo, 0);
+      auto const origPrefix = std::vector<PointND<DIMENSION_NO>>(workingPoints.begin(), workingPoints.begin() + entityNo);
+      auto const altPrefix = GeneratePointsRandom<DIMENSION_NO>(entityNo, 1);
+      auto const updatePointsNo = OrthoTreePointND<DIMENSION_NO>::EntityID(entityNo);
+      auto tree = Tree<DIMENSION_NO>(workingPoints, depth);
+
+      bool flip = false;
       for (auto _ : state)
       {
-        auto workingPoints = points;
+        auto const& target = flip ? origPrefix : altPrefix;
         for (OrthoTreePointND<DIMENSION_NO>::EntityID entityID = 0; entityID < updatePointsNo; ++entityID)
         {
-          if (tree.Update(entityID, workingPoints[entityID], updatePoints[entityID], workingPoints))
-            workingPoints[entityID] = updatePoints[entityID];
+          if (tree.Update(entityID, workingPoints[entityID], target[entityID], workingPoints))
+            workingPoints[entityID] = target[entityID];
         }
+        flip = !flip;
       }
       SetIterationNo(state, entityNo);
     }
@@ -378,9 +383,10 @@ namespace Benchmarks
       constexpr dim_t DIMENSION_NO = 3;
       constexpr depth_t depth = depthEdit;
 
-      size_t entityNo = state.range();
+      size_t const entityNo = state.range();
+      size_t const totalEntityNo = std::max(entityNo, std::min<size_t>(entityNo * 100, 1'000'000));
 
-      auto workingPoints = GeneratePointsRandom<DIMENSION_NO>(entityNo * 100, 0);
+      auto workingPoints = GeneratePointsRandom<DIMENSION_NO>(totalEntityNo, 0);
       auto const origPrefix = std::vector<PointND<DIMENSION_NO>>(workingPoints.begin(), workingPoints.begin() + entityNo);
       auto const altPrefix = GeneratePointsRandom<DIMENSION_NO>(entityNo, 1);
       auto tree = Tree<DIMENSION_NO>(workingPoints, depth);
@@ -642,22 +648,28 @@ namespace Benchmarks
 
       using EntityID = typename Tree<DIMENSION_NO>::EntityID;
 
-      size_t entityNo = state.range();
+      size_t const entityNo = state.range();
+      size_t const totalEntityNo = std::max(entityNo, std::min<size_t>(entityNo * 10, 1'000'000));
 
       auto const boxSpace = CreateSearcBox<DIMENSION_NO>(0, rMax);
-      auto entities = GenerateBoxesRandom<DIMENSION_NO>(entityNo * 10);
-      auto const updateEntities = GenerateBoxesRandom<DIMENSION_NO>(entityNo, 1);
-      auto const updateEntitiesNo = EntityID(updateEntities.size());
+      auto entities = GenerateBoxesRandom<DIMENSION_NO>(totalEntityNo);
+      auto const origPrefix = std::vector<BoundingBoxND<DIMENSION_NO>>(entities.begin(), entities.begin() + entityNo);
+      auto const altPrefix = GenerateBoxesRandom<DIMENSION_NO>(entityNo, 1);
+      auto const updateEntitiesNo = EntityID(entityNo);
 
       auto tree = InitTree<DIMENSION_NO>(entities, depth, boxSpace);
+
+      bool flip = false;
       for (auto _ : state)
       {
+        auto const& target = flip ? origPrefix : altPrefix;
         for (EntityID entityID = 0; entityID < updateEntitiesNo; ++entityID)
         {
           auto oldEntity = entities[entityID];
-          entities[entityID] = updateEntities[entityID];
-          tree.Update(entityID, oldEntity, updateEntities[entityID], entities);
+          entities[entityID] = target[entityID];
+          tree.Update(entityID, oldEntity, target[entityID], entities);
         }
+        flip = !flip;
       }
 
       SetIterationNo(state, entityNo);
@@ -670,10 +682,11 @@ namespace Benchmarks
       constexpr dim_t DIMENSION_NO = 3;
       constexpr depth_t depth = depthEdit;
 
-      size_t entityNo = state.range();
+      size_t const entityNo = state.range();
+      size_t const totalEntityNo = std::max(entityNo, std::min<size_t>(entityNo * 10, 1'000'000));
 
       auto const boxSpace = CreateSearcBox<DIMENSION_NO>(0, rMax);
-      auto entities = GenerateBoxesRandom<DIMENSION_NO>(entityNo * 10);
+      auto entities = GenerateBoxesRandom<DIMENSION_NO>(totalEntityNo);
       auto const origPrefix = std::vector<BoundingBoxND<DIMENSION_NO>>(entities.begin(), entities.begin() + entityNo);
       auto const altPrefix = GenerateBoxesRandom<DIMENSION_NO>(entityNo, 1);
 
@@ -1119,9 +1132,9 @@ BENCHMARK(Benchmarks::Base::GridSpaceIndexing_GetBoxGridID)->Arg(1000)->Unit(ben
   BENCHMARK(Benchmarks::NAME::Insert__RebalanceMode)->Arg(10)->Arg(20)->Arg(50)->Arg(100)->Arg(1000)->Arg(10000)->Unit(unit);                               \
   BENCHMARK(Benchmarks::NAME::InsertIntoLeaf)->Arg(10)->Arg(20)->Arg(50)->Arg(100)->Arg(1000)->Arg(10000)->Unit(unit);                                      \
   BENCHMARK(Benchmarks::NAME::InsertUnique)->Arg(10)->Arg(20)->Arg(50)->Arg(100)->Arg(1000)->Arg(10000)->Unit(unit);                                        \
-  BENCHMARK(Benchmarks::NAME::Update)->Arg(10)->Arg(20)->Arg(50)->Arg(100)->Arg(1000)->Arg(10000)->Unit(unit);                                              \
-  BENCHMARK(Benchmarks::NAME::Update__Bulk<SeqExec>)->Arg(10)->Arg(20)->Arg(50)->Arg(100)->Arg(1000)->Arg(10000)->Unit(unit);                               \
-  BENCHMARK(Benchmarks::NAME::Update__Bulk<ParExec>)->Arg(10)->Arg(20)->Arg(50)->Arg(100)->Arg(1000)->Arg(10000)->Unit(unit);
+  BENCHMARK(Benchmarks::NAME::Update)->Arg(10)->Arg(20)->Arg(50)->Arg(100)->Arg(1000)->Arg(10000)->Arg(100000)->Arg(1000000)->Unit(unit);                   \
+  BENCHMARK(Benchmarks::NAME::Update__Bulk<SeqExec>)->Arg(10)->Arg(20)->Arg(50)->Arg(100)->Arg(1000)->Arg(10000)->Arg(100000)->Arg(1000000)->Unit(unit);    \
+  BENCHMARK(Benchmarks::NAME::Update__Bulk<ParExec>)->Arg(10)->Arg(20)->Arg(50)->Arg(100)->Arg(1000)->Arg(10000)->Arg(100000)->Arg(1000000)->Unit(unit);
 #define POINT_BENCHMARKS_DYN_FUNCS_Static(NAME)
 
 // Box tree dynamic-only benchmarks (InsertToLeaf instead of InsertIntoLeaf/InsertUnique)
@@ -1130,9 +1143,9 @@ BENCHMARK(Benchmarks::Base::GridSpaceIndexing_GetBoxGridID)->Arg(1000)->Unit(ben
   BENCHMARK(Benchmarks::NAME::Insert__Bulk<3, ParExec>)->Arg(10)->Arg(20)->Arg(50)->Arg(100)->Arg(1000)->Arg(10000)->Arg(100000)->Arg(1000000)->Unit(unit); \
   BENCHMARK(Benchmarks::NAME::InsertToLeaf)->Arg(10)->Arg(20)->Arg(50)->Arg(100)->Arg(1000)->Arg(10000)->Unit(unit);                                        \
   BENCHMARK(Benchmarks::NAME::Insert__RebalanceMode)->Arg(10)->Arg(20)->Arg(50)->Arg(100)->Arg(1000)->Arg(10000)->Unit(unit);                               \
-  BENCHMARK(Benchmarks::NAME::Update)->Arg(10)->Arg(20)->Arg(50)->Arg(100)->Arg(1000)->Arg(10000)->Unit(unit);                                              \
-  BENCHMARK(Benchmarks::NAME::Update__Bulk<SeqExec>)->Arg(10)->Arg(20)->Arg(50)->Arg(100)->Arg(1000)->Arg(10000)->Unit(unit);                               \
-  BENCHMARK(Benchmarks::NAME::Update__Bulk<ParExec>)->Arg(10)->Arg(20)->Arg(50)->Arg(100)->Arg(1000)->Arg(10000)->Unit(unit);
+  BENCHMARK(Benchmarks::NAME::Update)->Arg(10)->Arg(20)->Arg(50)->Arg(100)->Arg(1000)->Arg(10000)->Arg(100000)->Arg(1000000)->Unit(unit);                   \
+  BENCHMARK(Benchmarks::NAME::Update__Bulk<SeqExec>)->Arg(10)->Arg(20)->Arg(50)->Arg(100)->Arg(1000)->Arg(10000)->Arg(100000)->Arg(1000000)->Unit(unit);    \
+  BENCHMARK(Benchmarks::NAME::Update__Bulk<ParExec>)->Arg(10)->Arg(20)->Arg(50)->Arg(100)->Arg(1000)->Arg(10000)->Arg(100000)->Arg(1000000)->Unit(unit);
 #define BOX_BENCHMARKS_DYN_FUNCS_Static(NAME)
 
 #define POINT_BENCHMARKS(NAME, IS_DYN, NODE_STORAGE, USE_REVERSE_MAPPING, USE_PMR)                                                                    \
