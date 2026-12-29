@@ -4,40 +4,9 @@ Technical reference for OrthoTree's internal layering, spatial indexing invarian
 
 ## 1. Layered Module Architecture
 
-High-level dependency direction (`A --> B` means `A` builds on / depends on `B`; transitive edges omitted for clarity):
+High-level dependency direction (arrows point upward from dependent to dependency; transitive edges omitted for clarity):
 
-```mermaid
-flowchart TD
-  subgraph Extensions["Optional Extensions"]
-    ThirdParty["Third-Party Adapters (boost, cgal, eigen, glm, unigine, unreal, xyz)"]
-    Serialization["Serialization (serialization.h, binary, msgpack, Boost/Cereal)"]
-  end
-
-  subgraph Entry["Public Entry & Aliases"]
-    OctreeH["octree.h + core/ot_aliases.h"]
-    BvhH["bvh.h + core/bvh_aliases.h"]
-  end
-
-  subgraph TreeStack["Core Tree Stack (core/)"]
-    L3["Layer 3: Managed Data (ot_managed.h)"]
-    L2["Layer 2: Query Engine (ot_query.h)"]
-    L1["Layer 1: Spatial Partitioning Cores"]
-    L3 --> L2
-    L2 --> L1
-  end
-
-  subgraph Foundation["Policies & Primitives"]
-    Policies["Adapters & Config (entity_adapter, configuration, concepts, general)"]
-    Detail["detail/ (si_morton, si_grid, memory_resource)"]
-    Policies --> Detail
-  end
-
-  ThirdParty --> OctreeH
-  Serialization --> TreeStack
-  OctreeH --> L3
-  BvhH --> L3
-  L1 --> Policies
-```
+![Layered Module Architecture](./module_architecture.svg)
 
 `single_include/orthotree.h` is auto-generated from the modular headers by `scripts/amalgamate.py` and must never be edited directly.
 
@@ -45,32 +14,7 @@ flowchart TD
 
 ## 2. Class Hierarchy & Layer Contracts
 
-```mermaid
-flowchart TB
-  subgraph Layer1["Layer 1: Spatial Partitioning (Tree Cores — satisfy OrthoTreeCoreView)"]
-    direction TB
-    CoreBase["OrthoTreeCoreBase"]
-    DynCore["DynamicHashOrthoTreeCore"]
-    StaticCore["StaticLinearOrthoTreeCore"]
-    BvhCore["StaticBVHLinearCore (standalone)"]
-
-    DynCore -- "inherits" --> CoreBase
-    StaticCore -- "inherits" --> CoreBase
-  end
-
-  subgraph Layer2["Layer 2: Query Layer"]
-    QueryBase["OrthoTreeQueryBase (TCore)"]
-  end
-
-  subgraph Layer3["Layer 3: Managed Data Layer"]
-    Managed["OrthoTreeManaged (owns m_tree + m_entities)"]
-  end
-
-  QueryBase -- "inherits TCore" --> DynCore
-  QueryBase -- "inherits TCore" --> StaticCore
-  QueryBase -- "inherits TCore" --> BvhCore
-  Managed -. "composes (owns m_tree)" .-> QueryBase
-```
+![Class Hierarchy & Layer Contracts](./class_hierarchy.svg)
 
 - **Core inheritance vs. standalone**: `DynamicHashOrthoTreeCore` and `StaticLinearOrthoTreeCore` publicly inherit `OrthoTreeCoreBase`. `StaticBVHLinearCore` does **not** inherit `OrthoTreeCoreBase`; it implements the `OrthoTreeCoreView` interface directly.
 - **`OrthoTreeCoreView` concept** (`include/orthotree/core/ot_query.h`): defines the required interface for any spatial tree core (`NodeID`, `NodeIDCR`, `NodeValue`, `EA`, `GA`, `CONFIG`, `FloatGA`, `GetRootNodeID()`, `GetRootNodeValue()`, `GetNodeValue(nodeID)`, `GetNodeChildren(nodeValue)`, `GetNodeEntities(nodeValue)`, `GetNodeBox(nodeValue)`, `GetNodeMinPoint(nodeValue)`, `GetNodeSize(nodeValue)`, `AreChildNodesOverlapping()`, `IsNodeEntitiesEmpty(nodeValue)`, `GetNodeCount()`).
@@ -104,7 +48,8 @@ flowchart TB
   - `IS_64BIT_LOCATION`: `!IS_32BIT_LOCATION && DIM < 15` → `uint64_t`.
   - High-D (`15 <= DIM <= 63`): non-linear `bitset_arithmetic<DIM * MAX_NONLINEAR_DEPTH_ID + 1>` (`MAX_NONLINEAR_DEPTH_ID = 4`).
   - **`NodeID` Sentinel Bit**: the highest set bit encodes node depth; `MAX_THEORETICAL_DEPTH_ID = (CHAR_BIT * sizeof(NodeID) - 1) / DIM` (e.g., `(64 - 1) / 3 = 21` in 3D).
-  - **`CompactLocationData`**: packs `LocationID` and 5-bit `depthID` into a single integer when `MAX_ALLOWED_DEPTH_ID * DIM + 5 <= bitwidth` (default `Configuration::MAX_ALLOWED_DEPTH_ID = 19` → `19 * 3 + 5 = 62 <= 64` in 3D).
+  - **`CompactLocationData`**: activated when `MAX_ALLOWED_DEPTH_ID <= 19 && DIMENSION_NO == 3` (all other configurations fall back to `GeneralLocationData { LocationID, depth_t }`). Packs the 57-bit 3D `LocationID` into the upper 59 bits (`<< 5`) and the 5-bit `depthID` (`0..31`, including `INVALID_DEPTH = 31`) into the lower 5 bits of a single `uint64_t` (8 bytes instead of 12–16 bytes with alignment padding).
+    - **Why `Configuration::MAX_ALLOWED_DEPTH_ID` defaults to `19` instead of `21`**: depth 20–21 requires 60–63 Morton bits, leaving `< 5` bits for `depthID` and disabling compact storage. Keeping the default at `19` halves the location buffer footprint during `Create()` / bulk `Insert()` (better L1/L2 cache density when sorting millions of locations) and turns `Location::IsLess` into a single `uint64_t` comparison (or masked comparison when `!IS_ELEMENT_DEPTH_SPECIFIC`).
   - **Hardware Acceleration**: uses x86-64 BMI2/AVX2 `_pdep_u64` / `_pext_u64` when `ORTHOTREE_BMI2_PDEP_AVAILABLE` is active, with portable bit-interleaving fallback.
 - **Tight vs. Loose Box Placement (`detail/si_mortongrid.h` — `MortonGridSpaceIndexing`)**:
   - **Tight (`LOOSE_FACTOR == 1.0`)**: maps `Box.Min` and `Box.Max` to grid cells and finds their Morton LCA (`GetBoxGridID` → `GetRangeLocation`).
@@ -140,9 +85,19 @@ flowchart TB
 - Copy and move constructors/assignments bind `m_data` to the destination object's own `m_resource` and copy/move elements into it, preventing dangling resource pointers.
 - Enabled by default on MSVC (`ORTHOTREE_IS_PMR_USED`) unless `ORTHOTREE__DISABLE_PMR` is defined; opt-in on other toolchains via `ORTHOTREE__USE_PMR`.
 
-### Static Tree SoA Storage (`core/types.h`)
+### Static Tree SoA & Compact Index Storage (`core/types.h`)
 
-- `StaticLinearOrthoTreeCore` and `StaticBVHLinearCore` store all entity IDs in one contiguous `std::vector<EntityID> m_entityStorage` and select minimal index widths at build time via `std::variant<NodeStorage256, NodeStorage65536, NodeStorageGeneral>` (`uint8_t` / `uint16_t` / `uint32_t` node indices; `uint64_t` entity segments when `ORTHOTREE__LARGE_DATASET` is defined).
+`StaticLinearOrthoTreeCore` and `StaticBVHLinearCore` are designed around **compact, cache-friendly SoA arrays** with zero per-node heap allocations: all entity IDs live in a single contiguous `std::vector<EntityID> m_entityStorage`, and node/entity segment indices are narrowed to the smallest integer width that fits at build time via `std::variant<NodeStorage256, NodeStorage65536, NodeStorageGeneral>`:
+
+| Variant | `NodeSegmentIndex` | `EntitySegment` (`begin`, `length`) | Selection Threshold (`IsFit`) | Footprint / Cache Benefit |
+| :--- | :--- | :--- | :--- | :--- |
+| **`NodeStorage256`** | `uint8_t` (1 B) | `Segment<uint8_t, uint8_t>` (2 B) | `maxNodeCount < 255` and `entityCount < 255` | 4× smaller node/segment metadata (3 B/node) — ideal for small BLAS meshes & L1 residency. |
+| **`NodeStorage65536`** | `uint16_t` (2 B) | `Segment<uint16_t, uint16_t>` (4 B) | `maxNodeCount < 65535` and `entityCount < 65535` | 2× smaller metadata (6 B/node) — keeps medium trees compact in L2/L3 cache. |
+| **`NodeStorageGeneral`** | `uint32_t` (4 B) | `Segment<storage_index_t, storage_index_t>` (8 B, or 16 B with `ORTHOTREE__LARGE_DATASET`) | General fallback (`>= 65535` nodes or entities) | Full 32-bit (or 64-bit >4B elements) addressing. |
+
+- **Conservative pre-build selection**: `IsFit` checks the upper-bound `maxNodeCount` (`GetMaxPossibleNodeCount(entityCount)` for static octree, `entityCount * 2` for static BVH) and `entityCount` strictly `< max()` up front, avoiding any mid-build widening or reallocation.
+- **CSR-style child offsets**: `nodeChildSegmentBegins` is initialized with `{ 1 }` and stores contiguous prefix offsets so node `i`'s children are `[nodeChildSegmentBegins[i], nodeChildSegmentBegins[i + 1])` with no per-node child-count or pointer array; trailing leaf nodes are not padded (`nodeID + 1 >= nodeChildSegmentBegins.size()` implies a leaf).
+- **Tradeoff**: dramatic reduction in node-array cache footprint during tight traversal loops at the cost of a lightweight `std::visit` dispatch on `m_nodes`.
 
 ### Node Geometry Storage (`core/configuration.h`, `core/ot_base.h`)
 
@@ -160,10 +115,10 @@ flowchart TB
   - `GeneralGeometryAdapter<TBaseGeometryAdapter, TDerived = void>` provides all geometric primitives, box/plane/distance/ray-hit math (with optional CRTP `TDerived` dispatch for overriding individual operations such as SIMD/BLAS helpers), and resolves an internal floating-point node/working adapter via `FloatGeometryAdapterOf<GA>` (automatically reusing `GA` with zero conversion whenever `GA::Scalar` is floating-point and `GA::Vector`/`GA::Box` are default-constructible, copy-constructible/assignable, and trivially copyable; otherwise falling back to `GeneralGeometryAdapterND<DIMENSION_NO, FloatScalar>`, or using an explicit `GA::FloatGeometryAdapter`). Plane convention is `origo_distance = dot(normal, any_point_on_plane)`.
 - **Entity Adapters** (`core/entity_adapter.h`):
   - `EntityAdapterDefault` decouples `EntityContainer` (owned by `OrthoTreeManaged`) from `EntityContainerView` (passed to `Core`).
-  - `EntityIdStrategy`:
-    - `ContiguousIndex`: sequential integer indices; tree renumbers/swaps indices on `Erase`.
-    - `StableIndex`: sequential at creation; removals leave holes without renumbering remaining IDs.
-    - `EntityKeyed`: entity carries its own key/ID (e.g., `std::unordered_map<Key, Value>`).
+  - **`EntityIdStrategy` & Reverse-Map Compaction Nuances** (`ot_dynamic_hash_core.h`):
+    - **`ContiguousIndex`** *(default for span/vector containers)*: dense sequential IDs `0..N-1` paired with a contiguous `ReverseMapIndexed` (`std::vector<NodeID>`) for cache-friendly `O(1)` lookup without hashing. On single `Erase`, `DecreaseEntityIDs` scans tree nodes to decrement every stored ID `> erasedID` and `detail::decrementKeys` removes the slot from `m_reverseMap` (`O(N)` per erase); prefer `UpdateIndexes` for batched removals/reindexing.
+    - **`StableIndex`**: sequential IDs at creation with the same compact `ReverseMapIndexed` vector, but `Erase` leaves a hole (`m_reverseMap[id] = GetNoneNodeID()`) in `O(1)` without renumbering remaining IDs — trades bounded vector holes for `O(1)` erases while preserving dense array indexing.
+    - **`EntityKeyed`** *(default for map containers)*: entities carry arbitrary/sparse keys; uses `ReverseMapKeyed` (hash map) instead of a dense vector, giving `O(1)` erase with no renumbering or unused vector slots at the cost of hash-table overhead.
 
 ---
 

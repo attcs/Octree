@@ -1,0 +1,85 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 412" width="880" height="412" role="img" aria-label="OrthoTree Class Hierarchy and Layer Contracts">
+  <style>
+    .box { fill: #f6f8fa; stroke: #8c959f; stroke-width: 1.4; }
+    .title { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; font-size: 13.5px; font-weight: 600; fill: #1f2328; text-anchor: middle; }
+    .sub { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; font-size: 11px; fill: #57606a; text-anchor: middle; }
+    .layer-title { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; font-size: 12px; font-weight: 500; fill: #6e7781; text-anchor: start; }
+    .layer-sub { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; font-size: 10.5px; fill: #6e7781; text-anchor: start; }
+    .sep { stroke: #afb8c1; stroke-width: 1.2; stroke-dasharray: 5 4; }
+    .arrow { fill: none; stroke: #57606a; stroke-width: 1.5; }
+    .arrow-dotted { fill: none; stroke: #57606a; stroke-width: 1.5; stroke-dasharray: 4 3; }
+    .arrow-head { fill: #57606a; }
+    .edge-label { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; font-size: 11px; fill: #57606a; text-anchor: middle; }
+
+    @media (prefers-color-scheme: dark) {
+      .box { fill: #161b22; stroke: #6e7681; }
+      .title { fill: #e6edf3; }
+      .sub { fill: #8b949e; }
+      .layer-title { fill: #8b949e; }
+      .layer-sub { fill: #8b949e; }
+      .sep { stroke: #484f58; }
+      .arrow { stroke: #8b949e; }
+      .arrow-dotted { stroke: #8b949e; }
+      .arrow-head { fill: #8b949e; }
+      .edge-label { fill: #8b949e; }
+    }
+  </style>
+
+  <defs>
+    <marker id="arrowhead" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 9 5 L 0 8.5 z" class="arrow-head" />
+    </marker>
+  </defs>
+
+  <!-- Layer 1: Spatial Partitioning Cores -->
+  <text x="16" y="76" class="layer-title">Layer 1 · Spatial Cores</text>
+  <text x="16" y="92" class="layer-sub">(satisfy OrthoTreeCoreView)</text>
+
+  <rect x="310" y="18" width="200" height="38" rx="6" class="box" />
+  <text x="410" y="42" class="title">OrthoTreeCoreBase</text>
+
+  <!-- Inheritance up to OrthoTreeCoreBase -->
+  <path d="M 300 98 L 300 78 L 520 78 L 520 98" class="arrow" />
+  <line x1="410" y1="78" x2="410" y2="58" class="arrow" marker-end="url(#arrowhead)" />
+  <text x="410" y="92" class="edge-label">inherits</text>
+
+  <rect x="195" y="98" width="210" height="44" rx="6" class="box" />
+  <text x="300" y="125" class="title">DynamicHashOrthoTreeCore</text>
+
+  <rect x="415" y="98" width="210" height="44" rx="6" class="box" />
+  <text x="520" y="125" class="title">StaticLinearOrthoTreeCore</text>
+
+  <rect x="635" y="98" width="210" height="44" rx="6" class="box" />
+  <text x="740" y="117" class="title">StaticBVHLinearCore</text>
+  <text x="740" y="133" class="sub">(standalone)</text>
+
+  <!-- Split separator between Layer 1 and Layer 2 -->
+  <line x1="16" y1="182" x2="466" y2="182" class="sep" />
+  <line x1="574" y1="182" x2="864" y2="182" class="sep" />
+  <line x1="520" y1="218" x2="520" y2="194" class="arrow" />
+  <text x="520" y="186" class="edge-label">inherits TCore</text>
+  <line x1="520" y1="172" x2="520" y2="158" class="arrow" />
+  <line x1="300" y1="158" x2="740" y2="158" class="arrow" />
+  <line x1="300" y1="158" x2="300" y2="144" class="arrow" marker-end="url(#arrowhead)" />
+  <line x1="520" y1="158" x2="520" y2="144" class="arrow" marker-end="url(#arrowhead)" />
+  <line x1="740" y1="158" x2="740" y2="144" class="arrow" marker-end="url(#arrowhead)" />
+
+  <!-- Layer 2: Query Layer -->
+  <text x="16" y="246" class="layer-title">Layer 2 · Query Layer</text>
+  <rect x="370" y="218" width="300" height="48" rx="6" class="box" />
+  <text x="520" y="238" class="title">OrthoTreeQueryBase&lt;TCore&gt;</text>
+  <text x="520" y="255" class="sub">(compile-time mixin)</text>
+
+  <!-- Split separator between Layer 2 and Layer 3 -->
+  <line x1="16" y1="302" x2="432" y2="302" class="sep" />
+  <line x1="608" y1="302" x2="864" y2="302" class="sep" />
+  <line x1="520" y1="338" x2="520" y2="314" class="arrow-dotted" />
+  <text x="520" y="306" class="edge-label">composes (owns m_tree)</text>
+  <line x1="520" y1="292" x2="520" y2="268" class="arrow-dotted" marker-end="url(#arrowhead)" />
+
+  <!-- Layer 3: Managed Wrapper -->
+  <text x="16" y="366" class="layer-title">Layer 3 · Managed Wrapper</text>
+  <rect x="345" y="338" width="350" height="48" rx="6" class="box" />
+  <text x="520" y="358" class="title">OrthoTreeManaged</text>
+  <text x="520" y="375" class="sub">(owns m_tree + m_entities)</text>
+</svg>

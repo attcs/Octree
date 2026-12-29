@@ -1,0 +1,225 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 572" width="1120" height="572" role="img" aria-label="OrthoTree Layered Module Architecture">
+  <style>
+    .box { fill: #f6f8fa; stroke: #8c959f; stroke-width: 1.4; }
+    .box-custom { fill: #fff8c5; stroke: #bf8700; stroke-width: 1.6; }
+    .box-custom-ext { fill: #fff8c5; stroke: #bf8700; stroke-width: 1.5; stroke-dasharray: 5 3; }
+    .box-entry { fill: #ddf4ff; stroke: #0969da; stroke-width: 1.6; }
+    .box-ext { fill: #ddf4ff; stroke: #0969da; stroke-width: 1.5; stroke-dasharray: 5 3; }
+    .ext-card { fill: #ffffff; stroke: #54aeff; stroke-width: 1.1; }
+    .pillar { fill: #f6f8fa; stroke: #afb8c1; stroke-width: 1.2; stroke-dasharray: 5 4; }
+    .pillar-card { fill: #ffffff; stroke: #8c959f; stroke-width: 1.2; }
+    .title { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; font-size: 12.5px; font-weight: 600; fill: #1f2328; text-anchor: middle; }
+    .card-title { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; font-size: 11.5px; font-weight: 600; fill: #1f2328; text-anchor: middle; }
+    .sub { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; font-size: 10.5px; fill: #57606a; text-anchor: middle; }
+    .card-sub { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; font-size: 10px; fill: #57606a; text-anchor: middle; }
+    .layer-title { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; font-size: 12px; font-weight: 500; fill: #6e7781; text-anchor: start; }
+    .layer-sub { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; font-size: 10.5px; fill: #6e7781; text-anchor: start; }
+    .legend-text { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; font-size: 11px; fill: #57606a; text-anchor: start; }
+    .sep { stroke: #afb8c1; stroke-width: 1.2; stroke-dasharray: 5 4; }
+    .arrow { fill: none; stroke: #57606a; stroke-width: 1.5; }
+    .arrow-head { fill: #57606a; }
+
+    @media (prefers-color-scheme: dark) {
+      .box { fill: #161b22; stroke: #6e7681; }
+      .box-custom { fill: #2b2108; stroke: #d29922; }
+      .box-custom-ext { fill: #2b2108; stroke: #d29922; }
+      .box-entry { fill: #0d2238; stroke: #58a6ff; }
+      .box-ext { fill: #0d2238; stroke: #58a6ff; }
+      .ext-card { fill: #161b22; stroke: #388bfd; }
+      .pillar { fill: #0d1117; stroke: #484f58; }
+      .pillar-card { fill: #161b22; stroke: #6e7681; }
+      .title { fill: #e6edf3; }
+      .card-title { fill: #e6edf3; }
+      .sub { fill: #8b949e; }
+      .card-sub { fill: #8b949e; }
+      .layer-title { fill: #8b949e; }
+      .layer-sub { fill: #8b949e; }
+      .legend-text { fill: #8b949e; }
+      .sep { stroke: #484f58; }
+      .arrow { stroke: #8b949e; }
+      .arrow-head { fill: #8b949e; }
+    }
+  </style>
+
+  <defs>
+    <marker id="arrowhead" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 9 5 L 0 8.5 z" class="arrow-head" />
+    </marker>
+  </defs>
+
+  <!-- ==================== ZONE 1: MAIN LAYERED STACK ==================== -->
+
+  <!-- Row 0: Policies & Adapters (User Customization Points) -->
+  <text x="16" y="38" class="layer-title">Policies &amp; Adapters</text>
+  <text x="16" y="53" class="layer-sub">(customizable)</text>
+
+  <rect x="190" y="20" width="192" height="46" rx="6" class="box-custom" />
+  <text x="286" y="39" class="title">core/entity_adapter.h</text>
+  <text x="286" y="55" class="sub">EntityIdStrategy, views</text>
+
+  <rect x="394" y="20" width="192" height="46" rx="6" class="box-custom" />
+  <text x="490" y="39" class="title">core/configuration.h</text>
+  <text x="490" y="55" class="sub">Configuration, build_config</text>
+
+  <rect x="598" y="20" width="192" height="46" rx="6" class="box-custom" />
+  <text x="694" y="39" class="title">adapters/general.h</text>
+  <text x="694" y="55" class="sub">concepts.h, GeometryAdapter</text>
+
+  <!-- Split separator 0-1 (single trunk fanning out to all 3 Policies & Adapters) -->
+  <line x1="16" y1="94" x2="478" y2="94" class="sep" />
+  <line x1="502" y1="94" x2="796" y2="94" class="sep" />
+  <line x1="490" y1="118" x2="490" y2="80" class="arrow" />
+  <line x1="286" y1="80" x2="694" y2="80" class="arrow" />
+  <line x1="286" y1="80" x2="286" y2="68" class="arrow" marker-end="url(#arrowhead)" />
+  <line x1="490" y1="80" x2="490" y2="68" class="arrow" marker-end="url(#arrowhead)" />
+  <line x1="694" y1="80" x2="694" y2="68" class="arrow" marker-end="url(#arrowhead)" />
+
+  <!-- Row 1: Layer 1 - Spatial Cores -->
+  <text x="16" y="170" class="layer-title">Layer 1 · Spatial Cores</text>
+  <text x="16" y="185" class="layer-sub">(core/)</text>
+
+  <rect x="300" y="118" width="380" height="42" rx="6" class="box" />
+  <text x="490" y="136" class="title">core/ot_base.h · OrthoTreeCoreView</text>
+  <text x="490" y="151" class="sub">common core base &amp; policy contract</text>
+
+  <path d="M 286 184 L 286 172 L 694 172 L 694 184" class="arrow" />
+  <line x1="490" y1="184" x2="490" y2="162" class="arrow" marker-end="url(#arrowhead)" />
+
+  <rect x="190" y="184" width="192" height="46" rx="6" class="box" />
+  <text x="286" y="203" class="title">ot_dynamic_hash_core.h</text>
+  <text x="286" y="219" class="sub">DynamicHashOrthoTreeCore</text>
+
+  <rect x="394" y="184" width="192" height="46" rx="6" class="box" />
+  <text x="490" y="203" class="title">ot_static_linear_core.h</text>
+  <text x="490" y="219" class="sub">StaticLinearOrthoTreeCore</text>
+
+  <rect x="598" y="184" width="192" height="46" rx="6" class="box" />
+  <text x="694" y="203" class="title">bvh_static_linear_core.h</text>
+  <text x="694" y="219" class="sub">StaticBVHLinearCore</text>
+
+  <!-- Split separator 1-2 -->
+  <line x1="16" y1="256" x2="478" y2="256" class="sep" />
+  <line x1="502" y1="256" x2="796" y2="256" class="sep" />
+  <line x1="490" y1="280" x2="490" y2="244" class="arrow" />
+  <line x1="286" y1="244" x2="694" y2="244" class="arrow" />
+  <line x1="286" y1="244" x2="286" y2="232" class="arrow" marker-end="url(#arrowhead)" />
+  <line x1="490" y1="244" x2="490" y2="232" class="arrow" marker-end="url(#arrowhead)" />
+  <line x1="694" y1="244" x2="694" y2="232" class="arrow" marker-end="url(#arrowhead)" />
+
+  <!-- Row 2: Layer 2 - Query Layer -->
+  <text x="16" y="307" class="layer-title">Layer 2 · Query Layer</text>
+
+  <rect x="315" y="280" width="350" height="46" rx="6" class="box" />
+  <text x="490" y="299" class="title">core/ot_query.h</text>
+  <text x="490" y="315" class="sub">OrthoTreeQueryBase, OrthoTreeCoreView</text>
+
+  <!-- Split separator 2-3 -->
+  <line x1="16" y1="352" x2="478" y2="352" class="sep" />
+  <line x1="502" y1="352" x2="796" y2="352" class="sep" />
+  <line x1="490" y1="376" x2="490" y2="328" class="arrow" marker-end="url(#arrowhead)" />
+
+  <!-- Row 3: Layer 3 - Managed Wrapper -->
+  <text x="16" y="403" class="layer-title">Layer 3 · Managed Wrapper</text>
+
+  <rect x="315" y="376" width="350" height="46" rx="6" class="box" />
+  <text x="490" y="395" class="title">core/ot_managed.h</text>
+  <text x="490" y="411" class="sub">OrthoTreeManaged (owns &amp; syncs entity data)</text>
+
+  <!-- Split separator 3-4 -->
+  <line x1="16" y1="448" x2="478" y2="448" class="sep" />
+  <line x1="502" y1="448" x2="796" y2="448" class="sep" />
+  <path d="M 335 472 L 335 458 L 645 458 L 645 472" class="arrow" />
+  <line x1="490" y1="458" x2="490" y2="424" class="arrow" marker-end="url(#arrowhead)" />
+
+  <!-- Row 4: Public Entry & Aliases -->
+  <text x="16" y="491" class="layer-title">Public Entry &amp; Aliases</text>
+  <text x="16" y="506" class="layer-sub">(#include)</text>
+
+  <rect x="190" y="472" width="290" height="46" rx="6" class="box-entry" />
+  <text x="335" y="491" class="title">octree.h + core/ot_aliases.h</text>
+  <text x="335" y="507" class="sub">Quadtree / Octree / N-D aliases</text>
+
+  <rect x="500" y="472" width="290" height="46" rx="6" class="box-entry" />
+  <text x="645" y="491" class="title">bvh.h + core/bvh_aliases.h</text>
+  <text x="645" y="507" class="sub">StaticBVH aliases</text>
+
+  <!-- ==================== SPLIT VERTICAL DIVIDER 1 ==================== -->
+  <line x1="808" y1="14" x2="808" y2="31" class="sep" />
+  <line x1="808" y1="55" x2="808" y2="195" class="sep" />
+  <line x1="808" y1="219" x2="808" y2="291" class="sep" />
+  <line x1="808" y1="315" x2="808" y2="387" class="sep" />
+  <line x1="808" y1="411" x2="808" y2="422" class="sep" />
+
+  <!-- ==================== ZONE 2: OPTIONAL EXTENSIONS (PERPENDICULAR) ==================== -->
+
+  <!-- Top: Third-Party Adapters (opt-in GeometryAdapter customizations) -->
+  <rect x="824" y="14" width="136" height="74" rx="6" class="box-custom-ext" />
+  <text x="892" y="33" class="card-title">Third-Party Adapters</text>
+  <text x="892" y="47" class="card-sub">(adapters/*.h)</text>
+  <text x="892" y="63" class="card-sub">boost, cgal, eigen, glm</text>
+  <text x="892" y="76" class="card-sub">unigine, unreal, xyz</text>
+  <line x1="824" y1="43" x2="792" y2="43" class="arrow" marker-end="url(#arrowhead)" />
+
+  <!-- Bottom: Serialization (perpendicular across Layers 1, 2, 3) -->
+  <rect x="824" y="118" width="136" height="304" rx="6" class="box-ext" />
+  <text x="892" y="141" class="card-title">Serialization</text>
+  <text x="892" y="155" class="card-sub">(serialization.h)</text>
+  <text x="892" y="169" class="card-sub">opt-in #include</text>
+
+  <rect x="832" y="186" width="120" height="66" rx="5" class="ext-card" />
+  <text x="892" y="207" class="card-title">Built-in Archives</text>
+  <text x="892" y="223" class="card-sub">binary_archive</text>
+  <text x="892" y="237" class="card-sub">msgpack_archive</text>
+
+  <rect x="832" y="266" width="120" height="66" rx="5" class="ext-card" />
+  <text x="892" y="287" class="card-title">3rd-Party Bridges</text>
+  <text x="892" y="303" class="card-sub">Boost.Serialization</text>
+  <text x="892" y="317" class="card-sub">Cereal</text>
+
+  <rect x="832" y="346" width="120" height="66" rx="5" class="ext-card" />
+  <text x="892" y="367" class="card-title">Type Support</text>
+  <text x="892" y="383" class="card-sub">stl/*.h</text>
+  <text x="892" y="397" class="card-sub">adapters/*.h</text>
+
+  <!-- Direct horizontal arrows from Serialization into Layers 1, 2, 3 -->
+  <line x1="824" y1="207" x2="792" y2="207" class="arrow" marker-end="url(#arrowhead)" />
+  <line x1="824" y1="303" x2="667" y2="303" class="arrow" marker-end="url(#arrowhead)" />
+  <line x1="824" y1="399" x2="667" y2="399" class="arrow" marker-end="url(#arrowhead)" />
+
+  <!-- ==================== VERTICAL DIVIDER 2 ==================== -->
+  <line x1="974" y1="14" x2="974" y2="422" class="sep" />
+
+  <!-- ==================== ZONE 3: PRIMITIVES (PERPENDICULAR) ==================== -->
+  <rect x="986" y="14" width="120" height="408" rx="6" class="pillar" />
+  <text x="1046" y="38" class="card-title">Primitives</text>
+  <text x="1046" y="52" class="card-sub">(detail/)</text>
+  <text x="1046" y="66" class="card-sub">used across layers</text>
+
+  <rect x="994" y="86" width="104" height="94" rx="5" class="pillar-card" />
+  <text x="1046" y="114" class="card-title">Spatial Indexing</text>
+  <text x="1046" y="132" class="card-sub">si_morton</text>
+  <text x="1046" y="147" class="card-sub">si_grid</text>
+  <text x="1046" y="162" class="card-sub">si_mortongrid</text>
+
+  <rect x="994" y="196" width="104" height="96" rx="5" class="pillar-card" />
+  <text x="1046" y="226" class="card-title">Memory &amp; PMR</text>
+  <text x="1046" y="244" class="card-sub">memory_resource</text>
+  <text x="1046" y="259" class="card-sub">embedded_resource</text>
+  <text x="1046" y="274" class="card-sub">_pmr_map</text>
+
+  <rect x="994" y="308" width="104" height="100" rx="5" class="pillar-card" />
+  <text x="1046" y="336" class="card-title">Utilities</text>
+  <text x="1046" y="354" class="card-sub">common, utils</text>
+  <text x="1046" y="369" class="card-sub">bitset, inplace_vec</text>
+  <text x="1046" y="384" class="card-sub">zip / sequence_view</text>
+
+  <!-- ==================== LEGEND ==================== -->
+  <rect x="190" y="542" width="14" height="14" rx="3" class="box-custom" />
+  <text x="210" y="553" class="legend-text">User customization / adapter (dashed = pre-built)</text>
+
+  <rect x="492" y="542" width="14" height="14" rx="3" class="box-entry" />
+  <text x="512" y="553" class="legend-text">User #include entry (dashed = optional)</text>
+
+  <rect x="752" y="542" width="14" height="14" rx="3" class="box" />
+  <text x="772" y="553" class="legend-text">Library internals</text>
+</svg>
