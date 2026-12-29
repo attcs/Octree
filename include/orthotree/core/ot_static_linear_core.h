@@ -110,7 +110,7 @@ namespace OrthoTree
       std::optional<depth_t> maxDepthIDIn = std::nullopt,
       std::optional<TBox> boxSpaceOptional = std::nullopt,
       std::size_t maxElementNoInNode = CONFIG::DEFAULT_TARGET_ELEMENT_NUM_IN_NODES,
-      TExecMode execMode = {}) noexcept
+      TExecMode execMode = {})
     {
       [[maybe_unused]] auto isSuccessfullyInsertedAllElements =
         Create(entities, maxDepthIDIn, std::move(boxSpaceOptional), maxElementNoInNode, execMode);
@@ -124,7 +124,7 @@ namespace OrthoTree
       EntityContainerView entities,
       std::optional<depth_t> maxDepthIDIn = std::nullopt,
       std::optional<TBox> boxSpaceOptional = std::nullopt,
-      std::size_t maxElementNoInNode = CONFIG::DEFAULT_TARGET_ELEMENT_NUM_IN_NODES) noexcept
+      std::size_t maxElementNoInNode = CONFIG::DEFAULT_TARGET_ELEMENT_NUM_IN_NODES)
     {
       [[maybe_unused]] auto isSuccessfullyInsertedAllElements =
         Create(entities, maxDepthIDIn, std::move(boxSpaceOptional), maxElementNoInNode, execMode);
@@ -285,7 +285,7 @@ namespace OrthoTree
 
   private:
     template<typename TExecMode = SeqExec>
-    void InitializeMinimalNodeGeometry(EntityContainerView entities, TExecMode execMode = {}) noexcept
+    void InitializeMinimalNodeGeometry(EntityContainerView entities, TExecMode execMode = {})
     {
       if constexpr (CONFIG::NODE_GEOMETRY_STORAGE == NodeGeometryStorage::MBR)
       {
@@ -402,7 +402,7 @@ namespace OrthoTree
 #pragma GCC diagnostic ignored "-Wstringop-overflow"
 #pragma GCC diagnostic ignored "-Warray-bounds"
 #endif
-    constexpr NodeID CreateNode(SI::Location location, storage_index_t nodeEntityBeginID, storage_index_t nodeEntityCount, uint32_t childNodeCount, MGSI const& spaceIndexing) noexcept
+    constexpr NodeID CreateNode(SI::Location location, storage_index_t nodeEntityBeginID, storage_index_t nodeEntityCount, uint32_t childNodeCount, MGSI const& spaceIndexing)
     {
       auto const nodeID = static_cast<NodeID>(m_nodeDepthIDs.size());
 
@@ -438,7 +438,7 @@ namespace OrthoTree
 
     // Build the tree in depth-first order
     template<bool ARE_LOCATIONS_SORTED>
-    constexpr void Build(auto const& rootBeginLocationIt, auto const& rootEndLocationIt, MGSI const& spaceIndexing) noexcept
+    constexpr void Build(auto const& rootBeginLocationIt, auto const& rootEndLocationIt, MGSI const& spaceIndexing)
     {
       // Breadth-first build is required to ensure continuous addition of child nodes in nodeChildIDs
 
@@ -548,7 +548,7 @@ namespace OrthoTree
       std::optional<depth_t> maxDepthIn = std::nullopt,
       std::optional<TBox> boxSpaceOptional = std::nullopt,
       std::size_t maxElementNumInNode = CONFIG::DEFAULT_TARGET_ELEMENT_NUM_IN_NODES,
-      TExecMode execMode = {}) noexcept
+      TExecMode execMode = {})
     {
       auto const entityCount = entities.size();
       auto const boxSpace =
@@ -630,7 +630,7 @@ namespace OrthoTree
       std::optional<depth_t> maxDepthIn = std::nullopt,
       std::optional<TBox> boxSpaceOptional = std::nullopt,
       std::size_t maxElementNoInNode = CONFIG::DEFAULT_TARGET_ELEMENT_NUM_IN_NODES,
-      TExecMode execMode = {}) noexcept
+      TExecMode execMode = {})
     {
       return tree.Create<TExecMode>(entities, maxDepthIn, std::move(boxSpaceOptional), maxElementNoInNode, execMode);
     }

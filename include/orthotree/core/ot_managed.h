@@ -88,7 +88,7 @@ namespace OrthoTree
       std::optional<depth_t> maxDepthID,
       std::optional<TBox> boxSpace,
       std::size_t maxElementNoInNode,
-      TExecMode execMode) noexcept
+      TExecMode execMode)
     {
       if (isAllCreated)
         return;
@@ -155,7 +155,7 @@ namespace OrthoTree
     explicit OrthoTreeManaged(
       std::span<Entity const> const& geometryCollection,
       std::size_t maxElementNoInNode = CONFIG::DEFAULT_TARGET_ELEMENT_NUM_IN_NODES,
-      TExecMode execMode = {}) noexcept
+      TExecMode execMode = {})
       requires(EA::ENTITY_ID_STRATEGY != EntityIdStrategy::EntityKeyed && detail::HasCreateSimple<TOrthoTreeCore>)
     : m_entities(geometryCollection.begin(), geometryCollection.end())
     {
@@ -168,7 +168,7 @@ namespace OrthoTree
     // Constructor for any copyable container with runtime parallel parameter
     template<typename TExecMode = SeqExec>
     explicit OrthoTreeManaged(
-      EntityContainer const& geometryCollection, std::size_t maxElementNoInNode = CONFIG::DEFAULT_TARGET_ELEMENT_NUM_IN_NODES, TExecMode execMode = {}) noexcept
+      EntityContainer const& geometryCollection, std::size_t maxElementNoInNode = CONFIG::DEFAULT_TARGET_ELEMENT_NUM_IN_NODES, TExecMode execMode = {})
       requires(detail::HasCreateSimple<TOrthoTreeCore>)
     : m_entities(geometryCollection)
     {
@@ -181,7 +181,7 @@ namespace OrthoTree
     // Constructor for any movable container with runtime parallel parameter
     template<typename TExecMode = SeqExec>
     explicit OrthoTreeManaged(
-      EntityContainer&& geometryCollection, std::size_t maxElementNoInNode = CONFIG::DEFAULT_TARGET_ELEMENT_NUM_IN_NODES, TExecMode execMode = {}) noexcept
+      EntityContainer&& geometryCollection, std::size_t maxElementNoInNode = CONFIG::DEFAULT_TARGET_ELEMENT_NUM_IN_NODES, TExecMode execMode = {})
       requires(detail::HasCreateSimple<TOrthoTreeCore>)
     : m_entities(std::move(geometryCollection))
     {
@@ -196,7 +196,7 @@ namespace OrthoTree
     explicit OrthoTreeManaged(
       TExecMode execMode,
       std::span<Entity const> const& geometryCollection,
-      std::size_t maxElementNoInNode = CONFIG::DEFAULT_TARGET_ELEMENT_NUM_IN_NODES) noexcept
+      std::size_t maxElementNoInNode = CONFIG::DEFAULT_TARGET_ELEMENT_NUM_IN_NODES)
       requires(EA::ENTITY_ID_STRATEGY != EntityIdStrategy::EntityKeyed && detail::HasCreateSimple<TOrthoTreeCore>)
     : m_entities(geometryCollection.begin(), geometryCollection.end())
     {
@@ -210,7 +210,7 @@ namespace OrthoTree
     // Constructor for any copyable container compile-time parallel parameter
     template<typename TExecMode>
     explicit OrthoTreeManaged(
-      TExecMode execMode, EntityContainer const& geometryCollection, std::size_t maxElementNoInNode = CONFIG::DEFAULT_TARGET_ELEMENT_NUM_IN_NODES) noexcept
+      TExecMode execMode, EntityContainer const& geometryCollection, std::size_t maxElementNoInNode = CONFIG::DEFAULT_TARGET_ELEMENT_NUM_IN_NODES)
       requires(detail::HasCreateSimple<TOrthoTreeCore>)
     : m_entities(geometryCollection)
     {
@@ -224,7 +224,7 @@ namespace OrthoTree
     // Constructor for any movable container with compile-time parallel parameter
     template<typename TExecMode>
     explicit OrthoTreeManaged(
-      TExecMode execMode, EntityContainer&& geometryCollection, std::size_t maxElementNoInNode = CONFIG::DEFAULT_TARGET_ELEMENT_NUM_IN_NODES) noexcept
+      TExecMode execMode, EntityContainer&& geometryCollection, std::size_t maxElementNoInNode = CONFIG::DEFAULT_TARGET_ELEMENT_NUM_IN_NODES)
       requires(detail::HasCreateSimple<TOrthoTreeCore>)
     : m_entities(std::move(geometryCollection))
     {
@@ -237,7 +237,7 @@ namespace OrthoTree
 
     template<typename TExecMode = SeqExec>
     static OrthoTreeManaged Create(
-      std::span<Entity const> const& entities, std::size_t maxElementNoInNode = CONFIG::DEFAULT_TARGET_ELEMENT_NUM_IN_NODES, TExecMode execMode = {}) noexcept
+      std::span<Entity const> const& entities, std::size_t maxElementNoInNode = CONFIG::DEFAULT_TARGET_ELEMENT_NUM_IN_NODES, TExecMode execMode = {})
       requires(EA::ENTITY_ID_STRATEGY != EntityIdStrategy::EntityKeyed && detail::HasCreateSimple<TOrthoTreeCore>)
     {
       auto otc = OrthoTreeManaged();
@@ -248,7 +248,7 @@ namespace OrthoTree
 
     template<typename TExecMode = SeqExec>
     static OrthoTreeManaged Create(
-      EntityContainer const& entities, std::size_t maxElementNoInNode = CONFIG::DEFAULT_TARGET_ELEMENT_NUM_IN_NODES, TExecMode execMode = {}) noexcept
+      EntityContainer const& entities, std::size_t maxElementNoInNode = CONFIG::DEFAULT_TARGET_ELEMENT_NUM_IN_NODES, TExecMode execMode = {})
       requires(detail::HasCreateSimple<TOrthoTreeCore>)
     {
       auto otc = OrthoTreeManaged();
@@ -259,7 +259,7 @@ namespace OrthoTree
 
     template<typename TExecMode = SeqExec>
     static OrthoTreeManaged Create(
-      EntityContainer&& entities, std::size_t maxElementNoInNode = CONFIG::DEFAULT_TARGET_ELEMENT_NUM_IN_NODES, TExecMode execMode = {}) noexcept
+      EntityContainer&& entities, std::size_t maxElementNoInNode = CONFIG::DEFAULT_TARGET_ELEMENT_NUM_IN_NODES, TExecMode execMode = {})
       requires(detail::HasCreateSimple<TOrthoTreeCore>)
     {
       auto otc = OrthoTreeManaged();
@@ -273,7 +273,7 @@ namespace OrthoTree
     explicit OrthoTreeManaged(
       TBox const& boxSpace,
       std::optional<depth_t> maxDepthID = std::nullopt,
-      std::size_t maxElementNoInNode = CONFIG::DEFAULT_TARGET_ELEMENT_NUM_IN_NODES) noexcept
+      std::size_t maxElementNoInNode = CONFIG::DEFAULT_TARGET_ELEMENT_NUM_IN_NODES)
       requires(detail::HasCreateWithBoxSpaceV<TOrthoTreeCore>)
     {
       constexpr depth_t defaultMaxDepth = []() consteval {
@@ -292,7 +292,7 @@ namespace OrthoTree
       std::optional<depth_t> maxDepthID = std::nullopt,
       std::optional<TBox> boxSpace = std::nullopt,
       std::size_t maxElementNoInNode = CONFIG::DEFAULT_TARGET_ELEMENT_NUM_IN_NODES,
-      TExecMode execMode = {}) noexcept
+      TExecMode execMode = {})
       requires(EA::ENTITY_ID_STRATEGY != EntityIdStrategy::EntityKeyed && detail::HasCreateWithBoxSpaceV<TOrthoTreeCore>)
     : m_entities(geometryCollection.begin(), geometryCollection.end())
     {
@@ -310,7 +310,7 @@ namespace OrthoTree
       std::optional<depth_t> maxDepthID = std::nullopt,
       std::optional<TBox> boxSpace = std::nullopt,
       std::size_t maxElementNoInNode = CONFIG::DEFAULT_TARGET_ELEMENT_NUM_IN_NODES,
-      TExecMode execMode = {}) noexcept
+      TExecMode execMode = {})
       requires(detail::HasCreateWithBoxSpaceV<TOrthoTreeCore>)
     : m_entities(geometryCollection)
     {
@@ -328,7 +328,7 @@ namespace OrthoTree
       std::optional<depth_t> maxDepthID = std::nullopt,
       std::optional<TBox> boxSpace = std::nullopt,
       std::size_t maxElementNoInNode = CONFIG::DEFAULT_TARGET_ELEMENT_NUM_IN_NODES,
-      TExecMode execMode = {}) noexcept
+      TExecMode execMode = {})
       requires(detail::HasCreateWithBoxSpaceV<TOrthoTreeCore>)
     : m_entities(std::move(geometryCollection))
     {
@@ -346,7 +346,7 @@ namespace OrthoTree
       std::span<Entity const> const& geometryCollection,
       std::optional<depth_t> maxDepthID = std::nullopt,
       std::optional<TBox> boxSpace = std::nullopt,
-      std::size_t maxElementNoInNode = CONFIG::DEFAULT_TARGET_ELEMENT_NUM_IN_NODES) noexcept
+      std::size_t maxElementNoInNode = CONFIG::DEFAULT_TARGET_ELEMENT_NUM_IN_NODES)
       requires(EA::ENTITY_ID_STRATEGY != EntityIdStrategy::EntityKeyed && detail::HasCreateWithBoxSpaceV<TOrthoTreeCore>)
     : m_entities(geometryCollection.begin(), geometryCollection.end())
     {
@@ -365,7 +365,7 @@ namespace OrthoTree
       EntityContainer const& geometryCollection,
       std::optional<depth_t> maxDepthID = std::nullopt,
       std::optional<TBox> boxSpace = std::nullopt,
-      std::size_t maxElementNoInNode = CONFIG::DEFAULT_TARGET_ELEMENT_NUM_IN_NODES) noexcept
+      std::size_t maxElementNoInNode = CONFIG::DEFAULT_TARGET_ELEMENT_NUM_IN_NODES)
       requires(detail::HasCreateWithBoxSpaceV<TOrthoTreeCore>)
     : m_entities(geometryCollection)
     {
@@ -384,7 +384,7 @@ namespace OrthoTree
       EntityContainer&& geometryCollection,
       std::optional<depth_t> maxDepthID = std::nullopt,
       std::optional<TBox> boxSpace = std::nullopt,
-      std::size_t maxElementNoInNode = CONFIG::DEFAULT_TARGET_ELEMENT_NUM_IN_NODES) noexcept
+      std::size_t maxElementNoInNode = CONFIG::DEFAULT_TARGET_ELEMENT_NUM_IN_NODES)
       requires(detail::HasCreateWithBoxSpaceV<TOrthoTreeCore>)
     : m_entities(std::move(geometryCollection))
     {
@@ -402,7 +402,7 @@ namespace OrthoTree
       std::optional<depth_t> maxDepthID = std::nullopt,
       std::optional<TBox> boxSpace = std::nullopt,
       std::size_t maxElementNoInNode = CONFIG::DEFAULT_TARGET_ELEMENT_NUM_IN_NODES,
-      TExecMode execMode = {}) noexcept
+      TExecMode execMode = {})
       requires(EA::ENTITY_ID_STRATEGY != EntityIdStrategy::EntityKeyed && detail::HasCreateWithBoxSpaceV<TOrthoTreeCore>)
     {
       auto otc = OrthoTreeManaged();
@@ -418,7 +418,7 @@ namespace OrthoTree
       std::optional<depth_t> maxDepthID = std::nullopt,
       std::optional<TBox> boxSpace = std::nullopt,
       std::size_t maxElementNoInNode = CONFIG::DEFAULT_TARGET_ELEMENT_NUM_IN_NODES,
-      TExecMode execMode = {}) noexcept
+      TExecMode execMode = {})
       requires(detail::HasCreateWithBoxSpaceV<TOrthoTreeCore>)
     {
       auto otc = OrthoTreeManaged();
@@ -434,7 +434,7 @@ namespace OrthoTree
       std::optional<depth_t> maxDepthID = std::nullopt,
       std::optional<TBox> boxSpace = std::nullopt,
       std::size_t maxElementNoInNode = CONFIG::DEFAULT_TARGET_ELEMENT_NUM_IN_NODES,
-      TExecMode execMode = {}) noexcept
+      TExecMode execMode = {})
       requires(detail::HasCreateWithBoxSpaceV<TOrthoTreeCore>)
     {
       auto otc = OrthoTreeManaged();
@@ -450,7 +450,7 @@ namespace OrthoTree
 
     constexpr TBox GetBox() const noexcept { return m_tree.GetBox(); }
 
-    constexpr void Init(TBox const& boxSpace, depth_t maxDepthID, std::size_t maxElementNoInNode = CONFIG::DEFAULT_TARGET_ELEMENT_NUM_IN_NODES) noexcept
+    constexpr void Init(TBox const& boxSpace, depth_t maxDepthID, std::size_t maxElementNoInNode = CONFIG::DEFAULT_TARGET_ELEMENT_NUM_IN_NODES)
     {
       m_tree.Init(boxSpace, maxDepthID, maxElementNoInNode);
     }
@@ -460,7 +460,7 @@ namespace OrthoTree
 
     // Add entity with tree rebalancing
     template<typename TEntity = Entity>
-    constexpr std::optional<EntityID> Add(TEntity&& newEntity, InsertionMode insertionMode = InsertionMode::Balanced) noexcept
+    constexpr std::optional<EntityID> Add(TEntity&& newEntity, InsertionMode insertionMode = InsertionMode::Balanced)
       requires(std::is_convertible_v<TEntity, Entity>)
     {
       if constexpr (EA::ENTITY_ID_STRATEGY == EntityIdStrategy::EntityKeyed)
@@ -493,7 +493,7 @@ namespace OrthoTree
     // Add entity with tree rebalancing if it is not yet added
     template<typename TEntity = Entity>
     constexpr std::optional<EntityID> AddUnique(
-      TEntity&& newEntity, TFloatScalar tolerance = GA::BASE_TOLERANCE, InsertionMode insertionMode = InsertionMode::Balanced) noexcept
+      TEntity&& newEntity, TFloatScalar tolerance = GA::BASE_TOLERANCE, InsertionMode insertionMode = InsertionMode::Balanced)
       requires(std::is_convertible_v<TEntity, Entity>)
     {
       if constexpr (std::same_as<std::remove_cvref_t<TEntity>, Entity>)
@@ -534,7 +534,7 @@ namespace OrthoTree
     // - If the container is not keyed, if any entity is failed to insert, nothing will be inserted.
     // - The tree will not be rebalanced after insertion.
     template<typename TEntityRange, typename TExecMode = SeqExec>
-    constexpr bool Add(TEntityRange&& newEntities, TExecMode execMode = {}) noexcept
+    constexpr bool Add(TEntityRange&& newEntities, TExecMode execMode = {})
       requires(requires { newEntities.size(); } && !std::is_same_v<std::remove_cvref_t<TEntityRange>, Entity>)
     {
       if (newEntities.empty())
@@ -606,7 +606,7 @@ namespace OrthoTree
 
     // Replace entity to the changedEntity
     template<typename TEntity = Entity>
-    constexpr bool Update(EntityID entityID, TEntity&& changedEntity, InsertionMode insertionMode = InsertionMode::Balanced) noexcept
+    constexpr bool Update(EntityID entityID, TEntity&& changedEntity, InsertionMode insertionMode = InsertionMode::Balanced)
       requires(EA::ENTITY_ID_STRATEGY != EntityIdStrategy::EntityKeyed && std::is_convertible_v<TEntity, Entity>)
     {
       if (!EA::Contains(m_entities, entityID))
@@ -634,7 +634,7 @@ namespace OrthoTree
 
     // Replace entity to the changedEntity
     template<typename TEntity = Entity>
-    constexpr bool Update(TEntity&& changedEntity, InsertionMode insertionMode = InsertionMode::Balanced) noexcept
+    constexpr bool Update(TEntity&& changedEntity, InsertionMode insertionMode = InsertionMode::Balanced)
       requires(EA::ENTITY_ID_STRATEGY == EntityIdStrategy::EntityKeyed && std::is_convertible_v<TEntity, Entity>)
     {
       auto const entityID = GetEntityIDForCandidate(changedEntity);
@@ -673,7 +673,7 @@ namespace OrthoTree
     // failed entries keep their previous state in both m_tree and m_entities.
     // Returns TOrthoTreeCore::UpdateResult containing any failed EntityIDs (convertible to bool for success check).
     template<typename TUpdateRange, typename TExecMode = SeqExec>
-    constexpr auto Update(TUpdateRange&& updatedEntities, TExecMode execMode = {}) noexcept
+    constexpr auto Update(TUpdateRange&& updatedEntities, TExecMode execMode = {})
       requires(
         std::ranges::input_range<TUpdateRange> &&
         !std::same_as<std::remove_cvref_t<TUpdateRange>, EntityID> &&
@@ -695,7 +695,7 @@ namespace OrthoTree
 
       if constexpr (EA::ENTITY_ID_STRATEGY == EntityIdStrategy::EntityKeyed)
       {
-        auto applyKeyed = [&](auto&& range, auto&& canMoveFlag) noexcept -> UpdateResult {
+        auto applyKeyed = [&](auto&& range, auto&& canMoveFlag) -> UpdateResult {
           constexpr bool MOVE_ELEMS = std::decay_t<decltype(canMoveFlag)>::value;
           auto result = m_tree.Update(range, m_entities, execMode);
 
@@ -753,11 +753,11 @@ namespace OrthoTree
         }
         else
         {
-          auto applySparseIndexed = [&](auto&& range, auto&& canMoveFlag) noexcept -> UpdateResult {
+          auto applySparseIndexed = [&](auto&& range, auto&& canMoveFlag) -> UpdateResult {
             constexpr bool MOVE_ELEMS = std::decay_t<decltype(canMoveFlag)>::value;
             using ElemT = std::remove_cvref_t<std::ranges::range_value_t<decltype(range)>>;
 
-            auto result = [&]() noexcept -> UpdateResult {
+            auto result = [&]() -> UpdateResult {
               if constexpr (requires(ElemT const& v) {
                               { v.first } -> std::convertible_to<EntityID>;
                               { v.second } -> std::convertible_to<typename EA::Geometry>;
@@ -817,12 +817,12 @@ namespace OrthoTree
     }
 
     // Erase entity by ID
-    bool Erase(EntityID entityID) noexcept
+    bool Erase(EntityID entityID)
     {
       if (!EA::Contains(m_entities, entityID))
         return false;
 
-      bool const isErased = [&]() noexcept {
+      bool const isErased = [&]() {
         if constexpr (CONFIG::USE_REVERSE_MAPPING)
           return m_tree.Erase(entityID);
         else
@@ -856,7 +856,7 @@ namespace OrthoTree
     }
 
     template<typename TExecMode = SeqExec>
-    void Move(TVector const& moveVector, TExecMode execMode = SEQ_EXEC) noexcept
+    void Move(TVector const& moveVector, TExecMode execMode = SEQ_EXEC)
     {
       m_tree.Move(moveVector, execMode);
 
@@ -876,28 +876,28 @@ namespace OrthoTree
     }
 
     // Collect all entity ID in breadth-first traverse order
-    std::vector<EntityID> GetEntitiesBreadthFirst() const noexcept { return m_tree.GetEntitiesBreadthFirst(); }
+    std::vector<EntityID> GetEntitiesBreadthFirst() const { return m_tree.GetEntitiesBreadthFirst(); }
 
     // Collect all entity ID in depth-first traverse order
-    std::vector<EntityID> GetEntitiesDepthFirst() const noexcept { return m_tree.GetEntitiesDepthFirst(); }
+    std::vector<EntityID> GetEntitiesDepthFirst() const { return m_tree.GetEntitiesDepthFirst(); }
 
     // Visit entities in breadth first order
     template<typename TProcedure>
-    constexpr void TraverseEntitiesBreadthFirst(TProcedure&& procedure) const noexcept
+    constexpr void TraverseEntitiesBreadthFirst(TProcedure&& procedure) const
     {
       m_tree.TraverseEntitiesBreadthFirst(std::forward<TProcedure>(procedure));
     }
 
     // Visit entities in depth first order
     template<typename TProcedure>
-    constexpr void TraverseEntitiesDepthFirst(TProcedure&& procedure) const noexcept
+    constexpr void TraverseEntitiesDepthFirst(TProcedure&& procedure) const
     {
       m_tree.TraverseEntitiesDepthFirst(std::forward<TProcedure>(procedure));
     }
 
     // Visit entities in priority order
     template<typename TProcedure, typename TPriorityCalculator>
-    constexpr void TraverseEntitiesByPriority(TProcedure&& procedure, TPriorityCalculator&& priorityCalculator) const noexcept
+    constexpr void TraverseEntitiesByPriority(TProcedure&& procedure, TPriorityCalculator&& priorityCalculator) const
     {
       m_tree.TraverseEntitiesByPriority(std::forward<TProcedure>(procedure), std::forward<TPriorityCalculator>(priorityCalculator));
     }
@@ -910,7 +910,7 @@ namespace OrthoTree
     // * bool(Entity)
     // * bool(Entity, TVector&)
     template<typename TTester = std::monostate>
-    std::vector<EntityID> PickSearch(TVector const& pickPoint, TFloatScalar tolerance = GA::BASE_TOLERANCE, TTester&& tester = {}) const noexcept
+    std::vector<EntityID> PickSearch(TVector const& pickPoint, TFloatScalar tolerance = GA::BASE_TOLERANCE, TTester&& tester = {}) const
     {
       return m_tree.PickSearch(pickPoint, m_entities, tolerance, std::forward<TTester>(tester));
     }
@@ -924,7 +924,7 @@ namespace OrthoTree
     // * bool(Entity, TVector&)
     template<typename TTester = std::monostate>
     std::vector<EntityID> RangeSearch(
-      TBox const& range, RangeSearchMode rangeSearchMode = RangeSearchMode::Inside, TFloatScalar tolerance = GA::BASE_TOLERANCE, TTester&& tester = {}) const noexcept
+      TBox const& range, RangeSearchMode rangeSearchMode = RangeSearchMode::Inside, TFloatScalar tolerance = GA::BASE_TOLERANCE, TTester&& tester = {}) const
     {
       return m_tree.RangeSearch(range, m_entities, rangeSearchMode, tolerance, std::forward<TTester>(tester));
     }
@@ -938,7 +938,7 @@ namespace OrthoTree
     // * bool(Entity, TScalar, TVector)
     template<typename TTester = std::monostate>
     std::vector<EntityID> PlanePositiveSegmentation(
-      TScalar distanceOfOrigo, TVector const& planeNormal, TFloatScalar tolerance = GA::BASE_TOLERANCE, TTester&& tester = {}) const noexcept
+      TScalar distanceOfOrigo, TVector const& planeNormal, TFloatScalar tolerance = GA::BASE_TOLERANCE, TTester&& tester = {}) const
     {
       return m_tree.PlanePositiveSegmentation(distanceOfOrigo, planeNormal, m_entities, tolerance, std::forward<TTester>(tester));
     }
@@ -951,7 +951,7 @@ namespace OrthoTree
     // * bool(Entity)
     // * bool(Entity, TScalar, TVector)
     template<typename TTester = std::monostate>
-    std::vector<EntityID> PlanePositiveSegmentation(TPlane const& plane, TFloatScalar tolerance = GA::BASE_TOLERANCE, TTester&& tester = {}) const noexcept
+    std::vector<EntityID> PlanePositiveSegmentation(TPlane const& plane, TFloatScalar tolerance = GA::BASE_TOLERANCE, TTester&& tester = {}) const
     {
       return m_tree.PlanePositiveSegmentation(plane, m_entities, tolerance, std::forward<TTester>(tester));
     }
@@ -965,7 +965,7 @@ namespace OrthoTree
     // * bool(Entity, TScalar, TVector)
     template<typename TTester = std::monostate>
     std::vector<EntityID> FrustumCulling(
-      std::span<TPlane const> const& boundaryPlanes, TFloatScalar tolerance = GA::BASE_TOLERANCE, TTester&& tester = {}) const noexcept
+      std::span<TPlane const> const& boundaryPlanes, TFloatScalar tolerance = GA::BASE_TOLERANCE, TTester&& tester = {}) const
     {
       return m_tree.FrustumCulling(boundaryPlanes, m_entities, tolerance, std::forward<TTester>(tester));
     }
@@ -978,7 +978,7 @@ namespace OrthoTree
 
     static constexpr QueryCondition ByWithin(TBox const& range) noexcept { return TOrthoTreeCore::ByWithin(range); }
     static constexpr QueryCondition ByOverlaps(TBox const& range) noexcept { return TOrthoTreeCore::ByOverlaps(range); }
-    static QueryCondition ByInFrustum(std::vector<std::pair<TPlane, bool>> boundaryPlanes) noexcept
+    static QueryCondition ByInFrustum(std::vector<std::pair<TPlane, bool>> boundaryPlanes)
     {
       return TOrthoTreeCore::ByInFrustum(std::move(boundaryPlanes));
     }
@@ -988,7 +988,7 @@ namespace OrthoTree
     }
     template<typename TPredicate>
       requires requires(TPredicate&& pred) { TOrthoTreeCore::BySatisfies(std::forward<TPredicate>(pred)); }
-    static QueryCondition BySatisfies(TPredicate&& condition) noexcept
+    static QueryCondition BySatisfies(TPredicate&& condition)
     {
       return TOrthoTreeCore::BySatisfies(std::forward<TPredicate>(condition));
     }
@@ -996,7 +996,7 @@ namespace OrthoTree
     // Complex query with multiple conditions. The conditions are combined with logical AND by default, but can be switched to OR by template parameter.
     // See the By* functions and the `FrustumCondition`/ `RangeCondition` / `PlaneIntersectionCondition`/ `EntityIDCondition`/ `EntityCondition` for the accepted condition signatures.
     template<LogicalOperator OP = LogicalOperator::And>
-    std::vector<EntityID> Query(auto const& conditions, TFloatScalar tolerance = GA::BASE_TOLERANCE) const noexcept
+    std::vector<EntityID> Query(auto const& conditions, TFloatScalar tolerance = GA::BASE_TOLERANCE) const
     {
       return m_tree.template Query<OP>(conditions, m_entities, tolerance);
     }
@@ -1018,7 +1018,7 @@ namespace OrthoTree
       std::size_t k,
       TScalar maxDistanceWithin = std::numeric_limits<TScalar>::max(),
       TFloatScalar tolerance = GA::BASE_TOLERANCE,
-      TTester&& entityDistanceFn = {}) const noexcept
+      TTester&& entityDistanceFn = {}) const
     {
       return m_tree.template GetNearestNeighbors<SHOULD_SORT_ENTITIES_BY_DISTANCE>(
         pt, k, maxDistanceWithin, m_entities, tolerance, std::forward<TTester>(entityDistanceFn));
@@ -1033,7 +1033,7 @@ namespace OrthoTree
     std::vector<std::pair<EntityID, EntityID>> CollisionDetection(
       TFloatScalar tolerance = GA::BASE_TOLERANCE,
       TCollisionDetector const& collisionDetector = std::nullopt,
-      TExecMode execMode = {}) const noexcept
+      TExecMode execMode = {}) const
     {
       return m_tree.template CollisionDetection<TExecMode>(m_entities, collisionDetector, tolerance, execMode);
     }
@@ -1041,7 +1041,7 @@ namespace OrthoTree
     // Collision detection between the contained elements with explicit execution mode
     template<typename TExecMode>
       requires(TOrthoTreeCore::template IS_EXEC_MODE_V<TExecMode>)
-    std::vector<std::pair<EntityID, EntityID>> CollisionDetection(TFloatScalar tolerance, TExecMode execMode) const noexcept
+    std::vector<std::pair<EntityID, EntityID>> CollisionDetection(TFloatScalar tolerance, TExecMode execMode) const
     {
       return m_tree.template CollisionDetection<TExecMode>(m_entities, tolerance, execMode);
     }
@@ -1053,7 +1053,7 @@ namespace OrthoTree
       OrthoTreeManaged const& otherTree,
       TFloatScalar tolerance = GA::BASE_TOLERANCE,
       TCollisionDetector const& collisionDetector = std::nullopt,
-      TExecMode execMode = {}) const noexcept
+      TExecMode execMode = {}) const
     {
       return m_tree.template CollisionDetection<TExecMode>(m_tree, m_entities, otherTree.m_tree, otherTree.m_entities, tolerance, collisionDetector, execMode);
     }
@@ -1062,7 +1062,7 @@ namespace OrthoTree
     template<typename TExecMode>
       requires(TOrthoTreeCore::template IS_EXEC_MODE_V<TExecMode>)
     std::vector<std::pair<EntityID, EntityID>> CollisionDetection(
-      OrthoTreeManaged const& otherTree, TFloatScalar tolerance, TExecMode execMode) const noexcept
+      OrthoTreeManaged const& otherTree, TFloatScalar tolerance, TExecMode execMode) const
     {
       return m_tree.template CollisionDetection<TExecMode>(m_tree, m_entities, otherTree.m_tree, otherTree.m_entities, tolerance, execMode);
     }
@@ -1075,7 +1075,7 @@ namespace OrthoTree
       OrthoTreeManaged const& rightTree,
       TFloatScalar tolerance = GA::BASE_TOLERANCE,
       TCollisionDetector const& collisionDetector = std::nullopt,
-      TExecMode execMode = {}) noexcept
+      TExecMode execMode = {})
     {
       return leftTree.template CollisionDetection<TExecMode>(rightTree, tolerance, collisionDetector, execMode);
     }
@@ -1084,7 +1084,7 @@ namespace OrthoTree
     template<typename TExecMode>
       requires(TOrthoTreeCore::template IS_EXEC_MODE_V<TExecMode>)
     static std::vector<std::pair<EntityID, EntityID>> CollisionDetection(
-      OrthoTreeManaged const& leftTree, OrthoTreeManaged const& rightTree, TFloatScalar tolerance, TExecMode execMode) noexcept
+      OrthoTreeManaged const& leftTree, OrthoTreeManaged const& rightTree, TFloatScalar tolerance, TExecMode execMode)
     {
       return leftTree.template CollisionDetection<TExecMode>(rightTree, tolerance, execMode);
     }
@@ -1109,7 +1109,7 @@ namespace OrthoTree
       TFloatScalar tolerance = GA::BASE_TOLERANCE,
       TFloatScalar toleranceIncrement = {},
       TScalar maxDistance = std::numeric_limits<TScalar>::max(),
-      TEntityRayHitTester&& entityHitTester = {}) const noexcept
+      TEntityRayHitTester&& entityHitTester = {}) const
     {
       return m_tree.template RayIntersectedAll<SHOULD_SORT_ENTITIES_BY_DISTANCE>(
         rayBasePoint, rayHeading, m_entities, tolerance, toleranceIncrement, maxDistance, std::forward<TEntityRayHitTester>(entityHitTester));
@@ -1132,7 +1132,7 @@ namespace OrthoTree
       TFloatScalar tolerance = GA::BASE_TOLERANCE,
       TFloatScalar toleranceIncrement = {},
       TScalar maxDistance = std::numeric_limits<TScalar>::max(),
-      TEntityRayHitTester&& entityHitTester = {}) const noexcept
+      TEntityRayHitTester&& entityHitTester = {}) const
     {
       return m_tree.template RayIntersectedAll<SHOULD_SORT_ENTITIES_BY_DISTANCE>(
         GA::GetRayOrigin(ray),
@@ -1162,7 +1162,7 @@ namespace OrthoTree
       TFloatScalar tolerance = GA::BASE_TOLERANCE,
       TFloatScalar toleranceIncrement = {},
       TScalar maxDistance = std::numeric_limits<TScalar>::max(),
-      TEntityRayHitTester&& entityHitTester = {}) const noexcept
+      TEntityRayHitTester&& entityHitTester = {}) const
     {
       return m_tree.RayIntersectedFirst(
         rayBasePoint, rayHeading, m_entities, tolerance, toleranceIncrement, maxDistance, std::forward<TEntityRayHitTester>(entityHitTester));
@@ -1185,7 +1185,7 @@ namespace OrthoTree
       TFloatScalar tolerance = GA::BASE_TOLERANCE,
       TFloatScalar toleranceIncrement = {},
       TScalar maxDistance = std::numeric_limits<TScalar>::max(),
-      TEntityRayHitTester&& entityHitTester = {}) const noexcept
+      TEntityRayHitTester&& entityHitTester = {}) const
     {
       return m_tree.RayIntersectedFirst(
         GA::GetRayOrigin(ray),
@@ -1207,7 +1207,7 @@ namespace OrthoTree
     // * bool(Entity, TScalar, TVector)
     template<typename TTester = std::monostate>
     std::vector<EntityID> PlaneSearch(
-      TScalar distanceOfOrigo, TVector const& planeNormal, TFloatScalar tolerance = GA::BASE_TOLERANCE, TTester&& tester = {}) const noexcept
+      TScalar distanceOfOrigo, TVector const& planeNormal, TFloatScalar tolerance = GA::BASE_TOLERANCE, TTester&& tester = {}) const
     {
       return m_tree.PlaneSearch(distanceOfOrigo, planeNormal, m_entities, tolerance, std::forward<TTester>(tester));
     }
@@ -1220,7 +1220,7 @@ namespace OrthoTree
     // * bool(Entity)
     // * bool(Entity, TScalar, TVector)
     template<typename TTester = std::monostate>
-    std::vector<EntityID> PlaneSearch(TPlane const& plane, TFloatScalar tolerance = GA::BASE_TOLERANCE, TTester&& tester = {}) const noexcept
+    std::vector<EntityID> PlaneSearch(TPlane const& plane, TFloatScalar tolerance = GA::BASE_TOLERANCE, TTester&& tester = {}) const
     {
       return m_tree.PlaneSearch(plane, m_entities, tolerance, std::forward<TTester>(tester));
     }
@@ -1234,7 +1234,7 @@ namespace OrthoTree
     // * bool(Entity, TScalar, TVector)
     template<typename TTester = std::monostate>
     std::vector<EntityID> PlaneIntersection(
-      TScalar distanceOfOrigo, TVector const& planeNormal, TFloatScalar tolerance = GA::BASE_TOLERANCE, TTester&& tester = {}) const noexcept
+      TScalar distanceOfOrigo, TVector const& planeNormal, TFloatScalar tolerance = GA::BASE_TOLERANCE, TTester&& tester = {}) const
     {
       return m_tree.PlaneSearch(distanceOfOrigo, planeNormal, m_entities, tolerance, std::forward<TTester>(tester));
     }
@@ -1247,7 +1247,7 @@ namespace OrthoTree
     // * bool(Entity)
     // * bool(Entity, TScalar, TVector)
     template<typename TTester = std::monostate>
-    std::vector<EntityID> PlaneIntersection(TPlane const& plane, TFloatScalar tolerance = GA::BASE_TOLERANCE, TTester&& tester = {}) const noexcept
+    std::vector<EntityID> PlaneIntersection(TPlane const& plane, TFloatScalar tolerance = GA::BASE_TOLERANCE, TTester&& tester = {}) const
     {
       return m_tree.PlaneSearch(plane, m_entities, tolerance, std::forward<TTester>(tester));
     }

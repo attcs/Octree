@@ -28,7 +28,7 @@ OrthoTree is a header-only **C++20** N-dimensional spatial tree library (`includ
 ## Core Engineering Invariants
 
 - **Language & Style**: C++20, header-only. Follow `.clang-format` for formatting.
-- **`noexcept`-Only Public API**: Public interfaces are `noexcept` and do not throw internal exceptions. Communicate failures via `std::optional`, `bool`, or result structs. User-supplied callbacks (entity testers, traversal procedures) must not throw.
+- **Exception Safety / `noexcept` Policy**: No internal exceptions are thrown for expected failures (communicated via `std::optional`, `bool`, or result structs); invariant violations use `ORTHOTREE_CRASH_IF` / `assert`. Keep `noexcept` on pure math/indexing helpers, destructors/`Free()`, trivial getters, and genuinely non-allocating moves (static cores). Omit `noexcept` on allocating/copying APIs, `EmbeddedResourcePmrMap` moves, and callback-taking queries/traversals so `std::bad_alloc` and user callback exceptions can propagate (parallel execution policies may still terminate). Serialization headers (`serialization.h`, `serialization/`) throw `std::runtime_error` on invalid data or I/O errors.
 - **`Core` vs `Managed`**: `Core` trees store only `EntityID`s and require client geometry synchronization before/during mutations; `Managed` wrappers (`M` suffix) own entity storage and manage lifecycle automatically.
 - **`EntityIdStrategy`**: `ContiguousIndex`, `StableIndex`, and `EntityKeyed`.
 - **Configuration Macros** (`include/orthotree/core/build_config.h`): `ORTHOTREE__USE_PMR`, `ORTHOTREE__DISABLE_PMR`, `ORTHOTREE__LOCATIONCODE_32`, `ORTHOTREE__LARGE_DATASET`, `ORTHOTREE__PUBLIC_NODE_INTERFACE`, `ORTHOTREE__PUBLIC_LINEARDATA_INTERFACE`, `ORTHOTREE__DEBUG_CHECKS`.

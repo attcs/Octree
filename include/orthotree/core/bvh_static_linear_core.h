@@ -90,7 +90,7 @@ namespace OrthoTree
     // Initialize the base octree structure with entity collection
     template<typename TExecMode = SeqExec>
     explicit StaticBVHLinearCore(
-      EA::EntityContainerView entities, std::size_t maxElementNoInNode = CONFIG::DEFAULT_TARGET_ELEMENT_NUM_IN_NODES, TExecMode execMode = {}) noexcept
+      EA::EntityContainerView entities, std::size_t maxElementNoInNode = CONFIG::DEFAULT_TARGET_ELEMENT_NUM_IN_NODES, TExecMode execMode = {})
     {
       [[maybe_unused]] auto isSuccessfullyInsertedAllElements = Create(entities, maxElementNoInNode, execMode);
       assert(isSuccessfullyInsertedAllElements);
@@ -98,7 +98,7 @@ namespace OrthoTree
 
     template<typename TExecMode = SeqExec>
     explicit StaticBVHLinearCore(
-      TExecMode execMode, EA::EntityContainerView entities, std::size_t maxElementNoInNode = CONFIG::DEFAULT_TARGET_ELEMENT_NUM_IN_NODES) noexcept
+      TExecMode execMode, EA::EntityContainerView entities, std::size_t maxElementNoInNode = CONFIG::DEFAULT_TARGET_ELEMENT_NUM_IN_NODES)
     {
       [[maybe_unused]] auto isSuccessfullyInsertedAllElements = Create(entities, maxElementNoInNode, execMode);
       assert(isSuccessfullyInsertedAllElements);
@@ -299,7 +299,7 @@ namespace OrthoTree
     }
 
 
-    constexpr NodeID CreateBVHNode(uint8_t depthID, storage_index_t nodeEntityBeginID, storage_index_t nodeEntityCount, uint32_t childNodeCount) noexcept
+    constexpr NodeID CreateBVHNode(uint8_t depthID, storage_index_t nodeEntityBeginID, storage_index_t nodeEntityCount, uint32_t childNodeCount)
     {
       auto const nodeID = static_cast<NodeID>(GetNodeCount());
 
@@ -514,7 +514,7 @@ namespace OrthoTree
 
 
     template<typename TExecMode = SeqExec>
-    void InitializeNodeGeometryBVH(EA::EntityContainerView entities, std::vector<uint8_t>& nodeDepthIDs, TExecMode execMode = {}) noexcept
+    void InitializeNodeGeometryBVH(EA::EntityContainerView entities, std::vector<uint8_t>& nodeDepthIDs, TExecMode execMode = {})
     {
       auto const nodeCount = static_cast<uint32_t>(GetNodeCount());
       if (nodeCount == 0)
@@ -570,7 +570,7 @@ namespace OrthoTree
 
   public:
     template<typename TExecMode = SeqExec>
-    bool Create(EA::EntityContainerView entities, std::size_t maxElementNoInNode = CONFIG::DEFAULT_TARGET_ELEMENT_NUM_IN_NODES, TExecMode execMode = {}) noexcept
+    bool Create(EA::EntityContainerView entities, std::size_t maxElementNoInNode = CONFIG::DEFAULT_TARGET_ELEMENT_NUM_IN_NODES, TExecMode execMode = {})
     {
       ORTHOTREE_CRASH_IF(maxElementNoInNode == 0, "maxElementNoInNode must be larger than 0.");
 
@@ -653,7 +653,7 @@ namespace OrthoTree
       StaticBVHLinearCore& tree,
       EA::EntityContainerView entities,
       std::size_t maxElementNoInNode = CONFIG::DEFAULT_TARGET_ELEMENT_NUM_IN_NODES,
-      TExecMode execMode = {}) noexcept
+      TExecMode execMode = {})
     {
       return tree.Create<TExecMode>(entities, maxElementNoInNode, execMode);
     }

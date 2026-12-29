@@ -67,7 +67,7 @@ namespace OrthoTree::detail
     }
 
     // Move ctor: keep own resource, move elements into it
-    EmbeddedResourcePmrMap(EmbeddedResourcePmrMap&& other) noexcept
+    EmbeddedResourcePmrMap(EmbeddedResourcePmrMap&& other)
     : m_data(&m_resource)
     {
       m_data.insert(std::make_move_iterator(other.m_data.begin()), std::make_move_iterator(other.m_data.end()));
@@ -75,7 +75,7 @@ namespace OrthoTree::detail
     }
 
     // Move assignment
-    EmbeddedResourcePmrMap& operator=(EmbeddedResourcePmrMap&& other) noexcept
+    EmbeddedResourcePmrMap& operator=(EmbeddedResourcePmrMap&& other)
     {
       if (this == &other)
         return *this;

@@ -90,7 +90,7 @@ namespace OrthoTree::detail
 
     constexpr ~RawPage() noexcept { Free(); }
 
-    constexpr void Allocate(std::size_t size, std::size_t capacity = -1) noexcept
+    constexpr void Allocate(std::size_t size, std::size_t capacity = -1)
     {
       Free();
       if (size == 0)
@@ -117,7 +117,7 @@ namespace OrthoTree::detail
     }
 
     // Resize: allocates more if needed (doubling capacity), default-constructs new elements.
-    constexpr void Resize(std::size_t newSize) noexcept
+    constexpr void Resize(std::size_t newSize)
     {
       if (newSize > m_capacity)
       {
@@ -174,10 +174,10 @@ namespace OrthoTree::detail
   {
   public:
     virtual ~AllocatorInterface() = default;
-    virtual MemorySegment<T> Allocate(std::size_t capacity) noexcept = 0;
-    virtual void Deallocate(MemorySegment<T>& segment) noexcept = 0;
-    virtual bool TryToExtend(PageID pageID, MemoryBlock<T>& segment, std::size_t sizeIncrease) noexcept = 0;
-    virtual bool TryToShrink(PageID pageID, MemoryBlock<T>& segment, std::size_t sizeDecrease) noexcept = 0;
+    virtual MemorySegment<T> Allocate(std::size_t capacity) = 0;
+    virtual void Deallocate(MemorySegment<T>& segment) = 0;
+    virtual bool TryToExtend(PageID pageID, MemoryBlock<T>& segment, std::size_t sizeIncrease) = 0;
+    virtual bool TryToShrink(PageID pageID, MemoryBlock<T>& segment, std::size_t sizeDecrease) = 0;
     virtual void Reset() noexcept = 0;
   };
 
@@ -202,7 +202,7 @@ namespace OrthoTree::detail
     constexpr explicit BucketAllocator(BucketAllocator&&) noexcept = default;
     constexpr BucketAllocator& operator=(BucketAllocator&&) noexcept = default;
 
-    constexpr MemorySegment<T> Allocate(std::size_t size) noexcept override
+    constexpr MemorySegment<T> Allocate(std::size_t size) override
     {
       assert(size <= BUCKET_SIZE);
 
@@ -237,7 +237,7 @@ namespace OrthoTree::detail
       return { pageID, std::span<T>(bucketPtr, size) };
     }
 
-    constexpr void Deallocate(MemorySegment<T>& segment) noexcept override
+    constexpr void Deallocate(MemorySegment<T>& segment) override
     {
       assert(segment.pageID < m_pages.size());
       if (segment.pageID >= m_pages.size())
@@ -270,7 +270,7 @@ namespace OrthoTree::detail
       }
     }
 
-    constexpr bool TryToExtend(PageID pageID, MemoryBlock<T>& segment, std::size_t sizeIncrease) noexcept override
+    constexpr bool TryToExtend(PageID pageID, MemoryBlock<T>& segment, std::size_t sizeIncrease) override
     {
       assert(pageID < m_pages.size());
       if (pageID >= m_pages.size())
@@ -288,7 +288,7 @@ namespace OrthoTree::detail
       return true;
     }
 
-    constexpr bool TryToShrink(PageID pageID, MemoryBlock<T>& segment, std::size_t sizeDecrease) noexcept override
+    constexpr bool TryToShrink(PageID pageID, MemoryBlock<T>& segment, std::size_t sizeDecrease) override
     {
       assert(pageID < m_pages.size());
       if (pageID >= m_pages.size())
@@ -334,7 +334,7 @@ namespace OrthoTree::detail
   public:
     constexpr explicit PagedHeapAllocator() noexcept = default;
 
-    constexpr MemorySegment<T> Allocate(std::size_t capacity) noexcept override
+    constexpr MemorySegment<T> Allocate(std::size_t capacity) override
     {
       if (capacity == 0)
         return { INVALID_PAGEID, {} };
@@ -355,7 +355,7 @@ namespace OrthoTree::detail
       return { id, std::span<T>(m_pages[id].Data(), capacity) };
     }
 
-    constexpr void Deallocate(MemorySegment<T>& segment) noexcept override
+    constexpr void Deallocate(MemorySegment<T>& segment) override
     {
       if (segment.segment.empty() || segment.pageID == INVALID_PAGEID)
         return;
@@ -387,7 +387,7 @@ namespace OrthoTree::detail
       }
     }
 
-    constexpr bool TryToExtend(PageID pageID, MemoryBlock<T>& segment, std::size_t sizeIncrease) noexcept override
+    constexpr bool TryToExtend(PageID pageID, MemoryBlock<T>& segment, std::size_t sizeIncrease) override
     {
       assert(pageID < m_pages.size());
       auto const requestedSize = segment.size() + sizeIncrease;
@@ -397,7 +397,7 @@ namespace OrthoTree::detail
       return true;
     }
 
-    constexpr bool TryToShrink(PageID pageID, MemoryBlock<T>& segment, std::size_t sizeDecrease) noexcept override
+    constexpr bool TryToShrink(PageID pageID, MemoryBlock<T>& segment, std::size_t sizeDecrease) override
     {
       assert(pageID < m_pages.size());
       if (sizeDecrease == 0)
@@ -456,7 +456,7 @@ namespace OrthoTree::detail
     };
 
   public:
-    constexpr void Init(std::size_t pageSize) noexcept
+    constexpr void Init(std::size_t pageSize)
     {
       m_page.Allocate(pageSize + MIN_SEGMENT_SIZE, pageSize + MIN_SEGMENT_SIZE);
       m_free.clear();
@@ -466,7 +466,7 @@ namespace OrthoTree::detail
 
     // First-fit allocation: O(k) scan. Small leftover fragments (< MIN_SEGMENT_SIZE)
     // are consumed whole to avoid unusable slivers.
-    constexpr MemorySegment<T> Allocate(std::size_t n) noexcept override
+    constexpr MemorySegment<T> Allocate(std::size_t n) override
     {
       auto const requiredSize = Index(n);
       for (auto freeIt = m_free.begin(); freeIt != m_free.end(); ++freeIt)
@@ -494,7 +494,7 @@ namespace OrthoTree::detail
     }
 
     // O(log k): extend seg into the immediately following free segment.
-    constexpr bool TryToExtend(PageID /*pageID*/, MemoryBlock<T>& seg, std::size_t increase) noexcept override
+    constexpr bool TryToExtend(PageID /*pageID*/, MemoryBlock<T>& seg, std::size_t increase) override
     {
       if (seg.empty())
         return false;
@@ -514,7 +514,7 @@ namespace OrthoTree::detail
     }
 
     // Return the tail `sizeDecrease` elements back to the free list and shrink seg.
-    constexpr bool TryToShrink(PageID /*pageID*/, MemoryBlock<T>& seg, std::size_t sizeDecrease) noexcept override
+    constexpr bool TryToShrink(PageID /*pageID*/, MemoryBlock<T>& seg, std::size_t sizeDecrease) override
     {
       if (sizeDecrease == 0)
         return true;
@@ -525,7 +525,7 @@ namespace OrthoTree::detail
       return true;
     }
 
-    constexpr void Deallocate(MemorySegment<T>& seg) noexcept override
+    constexpr void Deallocate(MemorySegment<T>& seg) override
     {
       if (!seg.segment.empty())
         DeallocateRange(seg.segment);
@@ -574,7 +574,7 @@ namespace OrthoTree::detail
     }
 
     // O(log k): return freed region to the free list, coalescing with neighbours.
-    constexpr void DeallocateRange(std::span<T> seg) noexcept
+    constexpr void DeallocateRange(std::span<T> seg)
     {
       auto const beginIdx = IndexOf(seg.data());
       auto const segSize = Index(seg.size());
@@ -656,7 +656,7 @@ namespace OrthoTree::detail
     MemoryResource(MemoryResource&&) = default;
     MemoryResource& operator=(MemoryResource&&) = default;
 
-    void Init(std::size_t firstPageSize = DEFAULT_PAGE_SIZE) noexcept { m_primary.Init(firstPageSize); }
+    void Init(std::size_t firstPageSize = DEFAULT_PAGE_SIZE) { m_primary.Init(firstPageSize); }
 
     void Reset() noexcept
     {
@@ -670,7 +670,7 @@ namespace OrthoTree::detail
     }
 
 
-    MemorySegment Allocate(std::size_t capacity) noexcept
+    MemorySegment Allocate(std::size_t capacity)
     {
       ORTHOTREE_CRASH_IF(capacity > std::numeric_limits<Index>::max(), "Too many elements. Use ORTHOTREE__LARGE_DATASET!");
       assert(capacity > 0);
@@ -722,7 +722,7 @@ namespace OrthoTree::detail
       }
     }
 
-    MemorySegment AllocatePrimary(std::size_t capacity) noexcept
+    MemorySegment AllocatePrimary(std::size_t capacity)
     {
       ORTHOTREE_CRASH_IF(capacity > std::numeric_limits<Index>::max(), "Too many elements. Use ORTHOTREE__LARGE_DATASET!");
       assert(capacity > 0);
@@ -733,7 +733,7 @@ namespace OrthoTree::detail
       return Allocate(capacity);
     }
 
-    void Deallocate(MemorySegment const& ms) noexcept
+    void Deallocate(MemorySegment const& ms)
     {
       if (ms.segment.empty())
         return;
@@ -788,7 +788,7 @@ namespace OrthoTree::detail
       }
     }
 
-    void IncreaseSegment(MemorySegment& ms, std::size_t sizeIncrease) noexcept
+    void IncreaseSegment(MemorySegment& ms, std::size_t sizeIncrease)
     {
       if (ms.segment.empty())
       {
@@ -806,7 +806,7 @@ namespace OrthoTree::detail
       ms = newMs;
     }
 
-    void DecreaseSegment(MemorySegment& ms, std::size_t sizeDecrease) noexcept
+    void DecreaseSegment(MemorySegment& ms, std::size_t sizeDecrease)
     {
       if (ms.segment.empty() || sizeDecrease == 0)
         return;
@@ -833,7 +833,7 @@ namespace OrthoTree::detail
     // Copy-compact all segments into a single contiguous block in dst.
     // Updates each MemorySegment pointer to refer to the new location.
     // After this call every segment has pageID == PRIMARY_PAGEID.
-    void Clone(MemoryResource& dst, std::vector<MemorySegment*> memorySegments) const noexcept
+    void Clone(MemoryResource& dst, std::vector<MemorySegment*> memorySegments) const
     {
       assert(&dst != this);
       std::size_t totalSize = 0;

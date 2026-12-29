@@ -392,14 +392,14 @@ namespace OrthoTree::detail
   }
 
   template<typename TContainer, typename TKey>
-  constexpr const auto& at(TContainer const& container, TKey const& key) noexcept
+  constexpr const auto& at(TContainer const& container, TKey const& key)
     requires(!HasMapFind<TContainer, TKey> && !HasSubscript<TContainer, TKey> && HasAt<TContainer, TKey>)
   {
     return container.at(key);
   }
 
   template<typename TContainer, typename TKey>
-  constexpr auto& at(TContainer& container, TKey const& key) noexcept
+  constexpr auto& at(TContainer& container, TKey const& key)
     requires(!HasMapFind<TContainer, TKey> && !HasSubscript<TContainer, TKey> && HasAt<TContainer, TKey>)
   {
     return container.at(key);

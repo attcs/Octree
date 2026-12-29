@@ -67,7 +67,7 @@ Choose the integration tier that matches the target geometry library:
 4. **Verify Geometric Conventions & `noexcept`**:
    - Plane equation sign convention: `origo_distance = dot(normal, any_point_on_plane)` (e.g., Eigen negates `plane.offset()`).
    - Ensure `FloatScalar` is floating-point when `Scalar` is integral (e.g., `std::conditional_t<std::is_floating_point_v<Scalar>, Scalar, float>`).
-   - Mark adapter functions `noexcept` (and `constexpr` where possible) to preserve OrthoTree's `noexcept`-only contract.
+   - Mark pure coordinate/math adapter functions `noexcept` (and `constexpr` where possible) for tight-loop efficiency and inlining.
 
 5. **Type Aliases**:
    - Expose Point & Box, Core & Managed (`M` suffix), Static & Dynamic, Map variants, and BVH aliases consistent with `core/ot_aliases.h` and `core/bvh_aliases.h`.

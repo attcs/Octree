@@ -28,8 +28,7 @@ For ease of use, the library provides several aliases for common configurations 
 > **Recommendation**: It is safer to use the `Managed` wrapper types, which manage this fragility automatically.
 
 ### Design notes
-* **Error handling**: OrthoTree is designed as a `noexcept`-only library. All public interfaces are marked `noexcept`, and no exceptions are thrown internally. If memory allocation fails (e.g., `std::bad_alloc`), the program will terminate. User-provided callbacks (entity testers, traversal procedures, priority calculators) **must not throw exceptions**; doing so will result in `std::terminate` being called.
-Errors are typically communicated through `std::optional` wrapped results or error capable structs as return values.
+* **Error handling**: Expected failures do not throw internal exceptions and are communicated via `std::optional`, `bool`, or result structs; invariant violations use `ORTHOTREE_CRASH_IF` / `assert`. `noexcept` is kept on pure math/indexing helpers, destructors/`Free()`, trivial getters, and genuinely non-allocating moves (static cores). It is omitted on allocating/copying APIs, `EmbeddedResourcePmrMap` moves (when PMR is enabled, moves re-insert into the destination pool resource), and callback-taking queries/traversals so `std::bad_alloc` and user callback exceptions can propagate *(note: parallel execution policies still terminate on exception)*. Serialization (`serialization.h`, `serialization/`) throws `std::runtime_error` on invalid data or stream errors. If you want zero unwind tables and no exception paths across the binary (and do not use throwing serialization/callbacks), compile with `-fno-exceptions` (GCC/Clang) or `/EHs-c-` (MSVC).
 * Header only implementation.
 * Node interface is not public by default.
 
@@ -1008,7 +1007,7 @@ Data integrity and backward compatibility are managed through the internal `SERI
 #### Error Handling
 The error reporting strategy depends on the archive implementation:
 * **Cereal / Boost.Serialization / MsgPack**: These libraries typically use and report errors by throwing **Exceptions** (e.g., `cereal::Exception`). When using these integration points, **client code must be prepared to handle exceptions** during load and save operations.
-* **Built-in Binary Archive**: Designed for high-performance, `noexcept` environments, the built-in `BinaryInputArchive` / `BinaryOutputArchive` rely on the underlying `std::iostream` state. Instead of catching exceptions, you should verify the stream state (e.g., `if (stream.fail())`) after the operation.
+* **Built-in Binary Archive**: `BinaryInputArchive` / `BinaryOutputArchive` check the underlying `std::iostream` state on reads/writes and throw `std::runtime_error` on stream failure, version mismatch, or invalid/out-of-bounds deserialized data (as do the serialization helpers in `serialization.h`). Client code loading untrusted or potentially failing streams should handle `std::runtime_error` (and check stream state as appropriate).
 
 > [!TIP]
 > When using third-party archives, you can use their native versioning features (e.g., `CEREAL_CLASS_VERSION`) or rely on OrthoTree's internal versioning preserved within the archive.

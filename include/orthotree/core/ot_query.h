@@ -133,7 +133,7 @@ namespace OrthoTree
       EA::Geometry const& entityGeometry,
       EntityContainerView entities,
       TFloatScalar tolerance = GA::BASE_TOLERANCE,
-      InsertionMode insertionMode = InsertionMode::Balanced) noexcept
+      InsertionMode insertionMode = InsertionMode::Balanced)
       requires(EA::ENTITY_ID_STRATEGY != EntityIdStrategy::EntityKeyed)
     {
       if (Core::Contains(entityGeometry, entities, tolerance))
@@ -150,7 +150,7 @@ namespace OrthoTree
       EA::Geometry const& entityGeometry,
       EntityContainerView entities,
       TFloatScalar tolerance = GA::BASE_TOLERANCE,
-      InsertionMode insertionMode = InsertionMode::Balanced) noexcept
+      InsertionMode insertionMode = InsertionMode::Balanced)
       requires(EA::ENTITY_ID_STRATEGY == EntityIdStrategy::EntityKeyed)
     {
       if (Core::Contains(entityGeometry, entities, tolerance))
@@ -176,7 +176,7 @@ namespace OrthoTree
 #endif
 
     // Visit nodes in breadth first order
-    constexpr void TraverseNodesBreadthFirst(auto&& procedure, NodeValue rootNodeValue) const noexcept
+    constexpr void TraverseNodesBreadthFirst(auto&& procedure, NodeValue rootNodeValue) const
     {
       if (Core::GetNodeCount() == 0)
         return;
@@ -203,7 +203,7 @@ namespace OrthoTree
     }
 
     // Visit nodes in depth first order
-    constexpr void TraverseNodesDepthFirst(auto&& procedure, NodeValue pRootValue) const noexcept
+    constexpr void TraverseNodesDepthFirst(auto&& procedure, NodeValue pRootValue) const
     {
       if (Core::GetNodeCount() == 0)
         return;
@@ -234,7 +234,7 @@ namespace OrthoTree
     }
 
     // Visit nodes in priority order
-    constexpr void TraverseNodesByPriority(auto&& procedure, auto&& priorityCalculator, NodeValue rootNodeValue) const noexcept
+    constexpr void TraverseNodesByPriority(auto&& procedure, auto&& priorityCalculator, NodeValue rootNodeValue) const
     {
       if (Core::GetNodeCount() == 0)
         return;
@@ -296,7 +296,7 @@ namespace OrthoTree
     }
 
     // Visit nodes in breadth first order (procedure requires node interface)
-    constexpr void TraverseNodesBreadthFirst(auto&& procedure) const noexcept
+    constexpr void TraverseNodesBreadthFirst(auto&& procedure) const
     {
       if (Core::GetNodeCount() == 0)
         return;
@@ -305,7 +305,7 @@ namespace OrthoTree
     }
 
     // Visit nodes in depth first order (procedure requires node interface)
-    constexpr void TraverseNodesDepthFirst(auto&& procedure) const noexcept
+    constexpr void TraverseNodesDepthFirst(auto&& procedure) const
     {
       if (Core::GetNodeCount() == 0)
         return;
@@ -314,7 +314,7 @@ namespace OrthoTree
     }
 
     // Visit nodes in priority order (procedure and priorityCalculator require node interface)
-    constexpr void TraverseNodesByPriority(auto&& procedure, auto&& priorityCalculator) const noexcept
+    constexpr void TraverseNodesByPriority(auto&& procedure, auto&& priorityCalculator) const
     {
       if (Core::GetNodeCount() == 0)
         return;
@@ -326,14 +326,14 @@ namespace OrthoTree
   public:
     // Visit entities in breadth first order
     // Accepted procedure signature: TraverseControl(auto const& entitiesInNode, TBox const& nodeBox). Where entitiesInNode is iterable of EntityID.
-    constexpr void TraverseEntitiesBreadthFirst(auto&& procedure) const noexcept
+    constexpr void TraverseEntitiesBreadthFirst(auto&& procedure) const
     {
       TraverseNodesBreadthFirst([&, this](auto const nodeValue) { return procedure(Core::GetNodeEntities(nodeValue), GetNodeBox(nodeValue)); });
     }
 
     // Visit entities in depth first order
     // Accepted procedure signature: TraverseControl(auto const& entitiesInNode, TBox const& nodeBox). Where entitiesInNode is iterable of EntityID.
-    constexpr void TraverseEntitiesDepthFirst(auto&& procedure) const noexcept
+    constexpr void TraverseEntitiesDepthFirst(auto&& procedure) const
     {
       TraverseNodesDepthFirst([&, this](auto const nodeValue) { return procedure(Core::GetNodeEntities(nodeValue), GetNodeBox(nodeValue)); });
     }
@@ -343,7 +343,7 @@ namespace OrthoTree
     // is iterable of EntityID. Accepted priorityCalculator signature: TPriority(TBox const& nodeBox).
     //   Where TPriority is TPriorityValue or std::optional<TPriorityValue>. TPriorityValue is any type that is comparable by operator<. If it is
     //   wrapped in std::optional, nodes with std::nullopt priority will be skipped.
-    constexpr void TraverseEntitiesByPriority(auto&& procedure, auto&& priorityCalculator) const noexcept
+    constexpr void TraverseEntitiesByPriority(auto&& procedure, auto&& priorityCalculator) const
     {
       TraverseNodesByPriority(
         [&, this](auto const nodeValue, auto const& priority) {
@@ -353,7 +353,7 @@ namespace OrthoTree
     }
 
     // Collect all item id, traversing the tree in breadth-first search order
-    std::vector<EntityID> GetEntitiesBreadthFirst(NodeIDCR rootNodeID = Core::GetRootNodeID(), bool shouldSortInsideNodes = false) const noexcept
+    std::vector<EntityID> GetEntitiesBreadthFirst(NodeIDCR rootNodeID = Core::GetRootNodeID(), bool shouldSortInsideNodes = false) const
     {
       auto entityIDs = std::vector<EntityID>();
       if (Core::GetNodeCount() == 0)
@@ -374,7 +374,7 @@ namespace OrthoTree
     }
 
   private:
-    void CollectAllEntitiesInDFSRecursive(NodeValue parentNode, std::vector<EntityID>& foundEntities, bool shouldSortInsideNodes) const noexcept
+    void CollectAllEntitiesInDFSRecursive(NodeValue parentNode, std::vector<EntityID>& foundEntities, bool shouldSortInsideNodes) const
     {
       auto const& entities = Core::GetNodeEntities(parentNode);
       auto const entityIDsSize = foundEntities.size();
@@ -388,7 +388,7 @@ namespace OrthoTree
 
   public:
     // Collect all entity id, traversing the tree in depth-first search pre-order
-    std::vector<EntityID> GetEntitiesDepthFirst(NodeID parentKey = Core::GetRootNodeID(), bool shouldSortInsideNodes = false) const noexcept
+    std::vector<EntityID> GetEntitiesDepthFirst(NodeID parentKey = Core::GetRootNodeID(), bool shouldSortInsideNodes = false) const
     {
       auto entityIDs = std::vector<EntityID>{};
       if (Core::GetNodeCount() == 0)
@@ -400,7 +400,7 @@ namespace OrthoTree
 
 
     template<typename TTester, typename... TAgainst>
-    static constexpr auto TestEntity(TTester const& tester, EntityID entityID, EntityContainerView entities, [[maybe_unused]] TAgainst&&... against) noexcept
+    static constexpr auto TestEntity(TTester const& tester, EntityID entityID, EntityContainerView entities, [[maybe_unused]] TAgainst&&... against)
     {
       if constexpr (std::is_same_v<TTester, std::monostate>)
       {
@@ -444,7 +444,7 @@ namespace OrthoTree
     // * bool(Entity) / bool(Entity, TVector&)
     template<typename TTester = std::monostate>
     std::vector<EntityID> PickSearch(
-      TVector const& pickPoint, EntityContainerView entities, TFloatScalar tolerance = GA::BASE_TOLERANCE, TTester&& tester = {}) const noexcept
+      TVector const& pickPoint, EntityContainerView entities, TFloatScalar tolerance = GA::BASE_TOLERANCE, TTester&& tester = {}) const
     {
       auto foundEntityIDs = std::vector<EntityID>();
       if (Core::GetNodeCount() == 0)
@@ -504,7 +504,7 @@ namespace OrthoTree
       EntityContainerView entities,
       RangeSearchMode rangeSearchMode = RangeSearchMode::Inside,
       TFloatScalar tolerance = GA::BASE_TOLERANCE,
-      TTester&& tester = {}) const noexcept
+      TTester&& tester = {}) const
     {
       auto foundEntities = std::vector<EntityID>{};
       if (Core::GetNodeCount() == 0)
@@ -688,7 +688,7 @@ namespace OrthoTree
       TVector const& planeNormal,
       EntityContainerView entities,
       TFloatScalar tolerance = GA::BASE_TOLERANCE,
-      TTester&& tester = {}) const noexcept
+      TTester&& tester = {}) const
     {
       assert(GA::IsNormalizedVector(planeNormal));
 
@@ -719,7 +719,7 @@ namespace OrthoTree
     // * bool(Entity, TScalar, TVector)
     template<typename TTester = std::monostate>
     std::vector<EntityID> PlaneSearch(
-      TPlane const& plane, EntityContainerView entities, TFloatScalar tolerance = GA::BASE_TOLERANCE, TTester&& tester = {}) const noexcept
+      TPlane const& plane, EntityContainerView entities, TFloatScalar tolerance = GA::BASE_TOLERANCE, TTester&& tester = {}) const
     {
       return PlaneSearch(GA::GetPlaneOrigoDistance(plane), GA::GetPlaneNormal(plane), entities, tolerance, std::forward<TTester>(tester));
     }
@@ -737,7 +737,7 @@ namespace OrthoTree
       TVector const& planeNormal,
       EntityContainerView entities,
       TFloatScalar tolerance = GA::BASE_TOLERANCE,
-      TTester&& tester = {}) const noexcept
+      TTester&& tester = {}) const
     {
       return PlaneSearch(distanceOfOrigo, planeNormal, entities, tolerance, std::forward<TTester>(tester));
     }
@@ -751,7 +751,7 @@ namespace OrthoTree
     // * bool(Entity, TScalar, TVector)
     template<typename TTester = std::monostate>
     std::vector<EntityID> PlaneIntersection(
-      TPlane const& plane, EntityContainerView entities, TFloatScalar tolerance = GA::BASE_TOLERANCE, TTester&& tester = {}) const noexcept
+      TPlane const& plane, EntityContainerView entities, TFloatScalar tolerance = GA::BASE_TOLERANCE, TTester&& tester = {}) const
     {
       return PlaneSearch(plane, entities, tolerance, std::forward<TTester>(tester));
     }
@@ -769,7 +769,7 @@ namespace OrthoTree
       TVector const& planeNormal,
       EntityContainerView entities,
       TFloatScalar tolerance = GA::BASE_TOLERANCE,
-      TTester&& tester = {}) const noexcept
+      TTester&& tester = {}) const
     {
       assert(GA::IsNormalizedVector(planeNormal));
 
@@ -829,7 +829,7 @@ namespace OrthoTree
     // * bool(Entity, TScalar, TVector)
     template<typename TTester = std::monostate>
     std::vector<EntityID> PlanePositiveSegmentation(
-      TPlane const& plane, EntityContainerView entities, TFloatScalar tolerance = GA::BASE_TOLERANCE, TTester&& tester = {}) const noexcept
+      TPlane const& plane, EntityContainerView entities, TFloatScalar tolerance = GA::BASE_TOLERANCE, TTester&& tester = {}) const
     {
       return PlanePositiveSegmentation(GA::GetPlaneOrigoDistance(plane), GA::GetPlaneNormal(plane), entities, tolerance, std::forward<TTester>(tester));
     }
@@ -843,7 +843,7 @@ namespace OrthoTree
     // * bool(Entity, TPlane)
     template<typename TTester = std::monostate>
     std::vector<EntityID> FrustumCulling(
-      std::span<TPlane const> const& boundaryPlanes, EntityContainerView entities, TFloatScalar tolerance = GA::BASE_TOLERANCE, TTester&& tester = {}) const noexcept
+      std::span<TPlane const> const& boundaryPlanes, EntityContainerView entities, TFloatScalar tolerance = GA::BASE_TOLERANCE, TTester&& tester = {}) const
     {
       auto results = std::vector<EntityID>{};
       if (boundaryPlanes.empty() || Core::GetNodeCount() == 0)
@@ -979,7 +979,7 @@ namespace OrthoTree
 
     static constexpr QueryCondition ByWithin(TBox const& range) noexcept { return RangeCondition{ range, RangeSearchMode::Inside }; }
     static constexpr QueryCondition ByOverlaps(TBox const& range) noexcept { return RangeCondition{ range, RangeSearchMode::Overlap }; }
-    static QueryCondition ByInFrustum(std::vector<std::pair<TPlane, bool>> boundaryPlanes) noexcept
+    static QueryCondition ByInFrustum(std::vector<std::pair<TPlane, bool>> boundaryPlanes)
     {
       return FrustumCondition{ std::move(boundaryPlanes) };
     }
@@ -989,7 +989,7 @@ namespace OrthoTree
     }
     template<typename TPredicate>
       requires(std::is_invocable_r_v<bool, TPredicate, EntityID> || std::is_invocable_r_v<bool, TPredicate, typename EA::Entity const&>)
-    static QueryCondition BySatisfies(TPredicate&& condition) noexcept
+    static QueryCondition BySatisfies(TPredicate&& condition)
     {
       if constexpr (std::is_invocable_r_v<bool, TPredicate, EntityID>)
         return EntityIDCondition(std::forward<TPredicate>(condition));
@@ -999,7 +999,7 @@ namespace OrthoTree
 
     // Complex query with multiple conditions. The conditions are combined with logical AND by default, but can be switched to OR by template parameter.
     template<LogicalOperator OP = LogicalOperator::And>
-    std::vector<EntityID> Query(auto const& conditions, EntityContainerView entities, TFloatScalar tolerance = GA::BASE_TOLERANCE) const noexcept
+    std::vector<EntityID> Query(auto const& conditions, EntityContainerView entities, TFloatScalar tolerance = GA::BASE_TOLERANCE) const
     {
       auto results = std::vector<EntityID>{};
       if (Core::GetNodeCount() == 0)
@@ -1243,7 +1243,7 @@ namespace OrthoTree
       EntityContainerView entities,
       TFloatScalar tolerance,
       EntityDistances& neighborEntities,
-      TFloatScalar& farthestEntityDistance) noexcept
+      TFloatScalar& farthestEntityDistance)
     {
       for (auto const entityID : nodeEntityIDs)
       {
@@ -1347,7 +1347,7 @@ namespace OrthoTree
     }
 
     template<bool SHOULD_SORT_ENTITIES_BY_DISTANCE = true>
-    static constexpr std::vector<EntityID> ConvertEntityDistanceToList(std::vector<EntityDistance>& neighborEntities, std::size_t neighborNo) noexcept
+    static constexpr std::vector<EntityID> ConvertEntityDistanceToList(std::vector<EntityDistance>& neighborEntities, std::size_t neighborNo)
     {
       auto entityIDs = std::vector<EntityID>();
       if (neighborEntities.empty())
@@ -1392,7 +1392,7 @@ namespace OrthoTree
       TScalar maxDistanceWithin,
       EntityContainerView entities,
       TFloatScalar tolerance = GA::BASE_TOLERANCE,
-      TEntityDistanceFn&& entityDistanceFn = {}) const noexcept
+      TEntityDistanceFn&& entityDistanceFn = {}) const
     {
       assert(neighborCount > 0 && "At least one neighbor must be requested!");
       if (neighborCount == 0 || Core::GetNodeCount() == 0)
@@ -1451,7 +1451,7 @@ namespace OrthoTree
       std::size_t neighborNo,
       EntityContainerView entities,
       TFloatScalar tolerance = GA::BASE_TOLERANCE,
-      TEntityDistanceFn&& entityDistanceFn = {}) const noexcept
+      TEntityDistanceFn&& entityDistanceFn = {}) const
     {
       return GetNearestNeighbors<SHOULD_SORT_ENTITIES_BY_DISTANCE>(
         searchPoint, neighborNo, std::numeric_limits<TScalar>::max(), entities, tolerance, std::forward<TEntityDistanceFn>(entityDistanceFn));
@@ -1576,7 +1576,7 @@ namespace OrthoTree
       FlatCollisionTree flat;
       std::conditional_t<std::is_integral_v<NodeValue>, std::vector<CollisionFlatIndex>, std::unordered_map<NodeValue, CollisionFlatIndex>> nodeToFlat;
 
-      CollisionFlatIndex GetOrBuild(OrthoTreeQueryBase const& tree, NodeValue nodeValue, EntityContainerView entities) noexcept
+      CollisionFlatIndex GetOrBuild(OrthoTreeQueryBase const& tree, NodeValue nodeValue, EntityContainerView entities)
       {
         if constexpr (std::is_integral_v<NodeValue>)
         {
@@ -1647,7 +1647,7 @@ namespace OrthoTree
     };
 
     template<typename TDetector, typename TFn>
-    static constexpr decltype(auto) DispatchCollisionDetector(TDetector const& detector, TFn&& fn) noexcept
+    static constexpr decltype(auto) DispatchCollisionDetector(TDetector const& detector, TFn&& fn)
     {
       using Decayed = std::remove_cvref_t<TDetector>;
       if constexpr (std::is_same_v<Decayed, std::monostate> || std::is_same_v<Decayed, std::nullopt_t> || std::is_same_v<Decayed, std::nullptr_t>)
@@ -1809,7 +1809,7 @@ namespace OrthoTree
 
     template<bool CANONICALIZE, bool SWAP_OUTPUT, typename TCollisionDetector>
     static constexpr void EmitCollisionPair(
-      EntityID idA, EntityID idB, TCollisionDetector const& detector, std::vector<std::pair<EntityID, EntityID>>& out) noexcept
+      EntityID idA, EntityID idB, TCollisionDetector const& detector, std::vector<std::pair<EntityID, EntityID>>& out)
     {
       if constexpr (SWAP_OUTPUT)
         std::swap(idA, idB);
@@ -1830,7 +1830,7 @@ namespace OrthoTree
     }
 
     // In-place binary binned-SAH bucketizer (modeled on StaticBVHLinearCore::BuildBVH)
-    static void SubdivideCollisionLeaf(FlatCollisionTree& flatTree, CollisionFlatIndex rootLeafIdx, EntityContainerView entities) noexcept
+    static void SubdivideCollisionLeaf(FlatCollisionTree& flatTree, CollisionFlatIndex rootLeafIdx, EntityContainerView entities)
     {
       using FloatScalar = TFloatScalar;
       struct BuildTask
@@ -2066,7 +2066,7 @@ namespace OrthoTree
 
     template<typename TExecMode>
     static FlatCollisionTree BuildFlatCollisionTree(
-      OrthoTreeQueryBase const& tree, EntityContainerView entities, TFloatScalar tolerance, [[maybe_unused]] TExecMode execMode) noexcept
+      OrthoTreeQueryBase const& tree, EntityContainerView entities, TFloatScalar tolerance, [[maybe_unused]] TExecMode execMode)
     {
       FlatCollisionTree flatTree;
       auto const sourceNodeCount = tree.Core::GetNodeCount();
@@ -2251,7 +2251,7 @@ namespace OrthoTree
       TCollisionDetector const& detector,
       std::vector<std::pair<EntityID, EntityID>>& out,
       std::size_t iBegin = 0,
-      std::size_t iEnd = std::numeric_limits<std::size_t>::max()) noexcept
+      std::size_t iEnd = std::numeric_limits<std::size_t>::max())
     {
       auto const n = slice.size();
       auto const end = std::min(iEnd, n);
@@ -2304,7 +2304,7 @@ namespace OrthoTree
       EntityContainerView entitiesB,
       TFloatScalar tolerance,
       TCollisionDetector const& detector,
-      std::vector<std::pair<EntityID, EntityID>>& out) noexcept
+      std::vector<std::pair<EntityID, EntityID>>& out)
     {
       auto const nA = sliceA.size();
       auto const nB = sliceB.size();
@@ -2390,7 +2390,7 @@ namespace OrthoTree
       TFloatScalar tolerance,
       TCollisionDetector const& detector,
       std::vector<CollisionPairFrame>& pairStack,
-      std::vector<std::pair<EntityID, EntityID>>& out) noexcept
+      std::vector<std::pair<EntityID, EntityID>>& out)
     {
       auto const& startA = treeA.nodes[rootA];
       auto const& startB = treeB.nodes[rootB];
@@ -2447,7 +2447,7 @@ namespace OrthoTree
       TCollisionDetector const& detector,
       std::vector<CollisionFlatIndex>& selfStack,
       std::vector<CollisionPairFrame>& pairStack,
-      std::vector<std::pair<EntityID, EntityID>>& out) noexcept
+      std::vector<std::pair<EntityID, EntityID>>& out)
     {
       auto const stackBase = selfStack.size();
       selfStack.push_back(rootIdx);
@@ -2523,7 +2523,7 @@ namespace OrthoTree
       TCollisionDetector const& detector,
       std::vector<CollisionFlatOrigFrame>& flatOrigStack,
       std::vector<CollisionPairFrame>& pairStack,
-      std::vector<std::pair<EntityID, EntityID>>& out) noexcept
+      std::vector<std::pair<EntityID, EntityID>>& out)
     {
       auto const& startFlat = flatCache.flat.nodes[rootFlatIdx];
       if (
@@ -2635,7 +2635,7 @@ namespace OrthoTree
       NodeBox const& rootBoxR,
       std::size_t rightEntityCount,
       TFloatScalar tolerance,
-      TCollisionDetector const& detector) noexcept
+      TCollisionDetector const& detector)
     {
       std::vector<std::pair<EntityID, EntityID>> collidedEntities;
       collidedEntities.reserve(std::max<std::size_t>(64, std::min(leftEntityCount, rightEntityCount) / 10));
@@ -2743,7 +2743,7 @@ namespace OrthoTree
 
     template<typename TExecMode, typename TWorkExecutor>
     static std::vector<std::pair<EntityID, EntityID>> ExecuteCollisionTasksParallel(
-      std::vector<CollisionWorkItem> const& readyTasks, TWorkExecutor const& executeWorkItem, [[maybe_unused]] TExecMode execMode) noexcept
+      std::vector<CollisionWorkItem> const& readyTasks, TWorkExecutor const& executeWorkItem, [[maybe_unused]] TExecMode execMode)
     {
       std::vector<std::pair<EntityID, EntityID>> collidedEntities;
       if (readyTasks.empty())
@@ -2766,7 +2766,7 @@ namespace OrthoTree
         tasks[i].work = readyTasks[i];
 
       ORTHOTREE_EXEC_POL_PAR_DEF(epcd);
-      std::for_each(ORTHOTREE_EXEC_POL_ADD(epcd) tasks.begin(), tasks.end(), [&](TaskState& task) noexcept { executeWorkItem(task.work, task.hits); });
+      std::for_each(ORTHOTREE_EXEC_POL_ADD(epcd) tasks.begin(), tasks.end(), [&](TaskState& task) { executeWorkItem(task.work, task.hits); });
 
       std::size_t totalHits = 0;
       for (auto const& task : tasks)
@@ -2784,7 +2784,7 @@ namespace OrthoTree
       FlatCollisionTree const& treeB,
       bool isSelfMode,
       TFloatScalar tolerance,
-      std::size_t targetTasks) noexcept
+      std::size_t targetTasks)
     {
       std::priority_queue<CollisionWorkItem> splittable;
       std::vector<CollisionWorkItem> readyTasks;
@@ -2793,7 +2793,7 @@ namespace OrthoTree
       constexpr uint64_t LEAF_CROSS_CHUNK_MIN_WORK =
         static_cast<uint64_t>(COLLISION_LARGE_LEAF_CHUNK_SIZE) * static_cast<uint64_t>(COLLISION_LARGE_LEAF_CHUNK_SIZE);
 
-      auto const enqueueSelf = [&](CollisionFlatIndex idx) noexcept {
+      auto const enqueueSelf = [&](CollisionFlatIndex idx) {
         auto const& n = treeA.nodes[idx];
         if (n.subtreeEntityCount <= 1)
           return;
@@ -2815,7 +2815,7 @@ namespace OrthoTree
         }
       };
 
-      auto const enqueuePair = [&](CollisionFlatIndex idxA, CollisionFlatIndex idxB) noexcept {
+      auto const enqueuePair = [&](CollisionFlatIndex idxA, CollisionFlatIndex idxB) {
         auto const& nA = treeA.nodes[idxA];
         auto const& nB = treeB.nodes[idxB];
         if (
@@ -2945,7 +2945,7 @@ namespace OrthoTree
       EntityContainerView entities,
       TFloatScalar tolerance,
       TCollisionDetector const& detector,
-      [[maybe_unused]] TExecMode execMode) noexcept
+      [[maybe_unused]] TExecMode execMode)
     {
       if (tree.Core::GetNodeCount() == 0 || EA::GetEntityCount(entities) <= 1)
         return {};
@@ -2963,7 +2963,7 @@ namespace OrthoTree
           auto const readyTasks = BuildCollisionFrontier(flatTree, flatTree, true, tolerance, targetTasks);
           return ExecuteCollisionTasksParallel(
             readyTasks,
-            [&](CollisionWorkItem const& w, std::vector<std::pair<EntityID, EntityID>>& hits) noexcept {
+            [&](CollisionWorkItem const& w, std::vector<std::pair<EntityID, EntityID>>& hits) {
               if (w.kind == CollisionWorkKind::LeafSelfChunk)
               {
                 TestCollisionLeafSelf(
@@ -3042,7 +3042,7 @@ namespace OrthoTree
       EntityContainerView rightEntities,
       TFloatScalar tolerance,
       TCollisionDetector const& detector,
-      [[maybe_unused]] TExecMode execMode) noexcept
+      [[maybe_unused]] TExecMode execMode)
     {
       auto const leftEntityCount = EA::GetEntityCount(leftEntities);
       auto const rightEntityCount = EA::GetEntityCount(rightEntities);
@@ -3134,7 +3134,7 @@ namespace OrthoTree
             auto const readyTasks = BuildCollisionFrontier(flatL, flatR, false, tolerance, targetTasks);
             return ExecuteCollisionTasksParallel(
               readyTasks,
-              [&](CollisionWorkItem const& w, std::vector<std::pair<EntityID, EntityID>>& hits) noexcept {
+              [&](CollisionWorkItem const& w, std::vector<std::pair<EntityID, EntityID>>& hits) {
                 if (w.kind == CollisionWorkKind::LeafCrossChunkA)
                 {
                   auto const& nodeA = flatL.nodes[w.idxA];
@@ -3192,9 +3192,9 @@ namespace OrthoTree
       EntityContainerView rightEntities,
       TFloatScalar tolerance = GA::BASE_TOLERANCE,
       TCollisionDetector const& collisionDetector = std::nullopt,
-      TExecMode execMode = {}) noexcept
+      TExecMode execMode = {})
     {
-      return DispatchCollisionDetector(collisionDetector, [&](auto const& unwrappedDetector) noexcept {
+      return DispatchCollisionDetector(collisionDetector, [&](auto const& unwrappedDetector) {
         return CollideCrossImpl(leftTree, leftEntities, rightTree, rightEntities, tolerance, unwrappedDetector, execMode);
       });
     }
@@ -3208,7 +3208,7 @@ namespace OrthoTree
       OrthoTreeQueryBase const& rightTree,
       EntityContainerView rightEntities,
       TFloatScalar tolerance,
-      TExecMode execMode) noexcept
+      TExecMode execMode)
     {
       return CollideCrossImpl(leftTree, leftEntities, rightTree, rightEntities, tolerance, std::monostate{}, execMode);
     }
@@ -3222,7 +3222,7 @@ namespace OrthoTree
       EntityContainerView const& otherBoxes,
       TFloatScalar tolerance = GA::BASE_TOLERANCE,
       TCollisionDetector const& collisionDetector = std::nullopt,
-      TExecMode execMode = {}) const noexcept
+      TExecMode execMode = {}) const
     {
       return CollisionDetection<TExecMode>(*this, boxes, otherTree, otherBoxes, tolerance, collisionDetector, execMode);
     }
@@ -3235,7 +3235,7 @@ namespace OrthoTree
       OrthoTreeQueryBase const& otherTree,
       EntityContainerView const& otherBoxes,
       TFloatScalar tolerance,
-      TExecMode execMode) const noexcept
+      TExecMode execMode) const
     {
       return CollisionDetection<TExecMode>(*this, boxes, otherTree, otherBoxes, tolerance, std::monostate{}, execMode);
     }
@@ -3247,10 +3247,10 @@ namespace OrthoTree
       EntityContainerView entities,
       TFloatScalar tolerance = GA::BASE_TOLERANCE,
       TCollisionDetector const& collisionDetector = {},
-      TExecMode execMode = {}) const noexcept
+      TExecMode execMode = {}) const
     {
       static_assert(IS_EXEC_MODE_V<TExecMode>, "Invalid execution tag!");
-      return DispatchCollisionDetector(collisionDetector, [&](auto const& unwrappedDetector) noexcept {
+      return DispatchCollisionDetector(collisionDetector, [&](auto const& unwrappedDetector) {
         return CollideSelfImpl(*this, entities, tolerance, unwrappedDetector, execMode);
       });
     }
@@ -3260,7 +3260,7 @@ namespace OrthoTree
     template<typename TExecMode = SeqExec>
       requires(IS_EXEC_MODE_V<TExecMode>)
     std::vector<std::pair<EntityID, EntityID>> CollisionDetection(
-      EntityContainerView entities, TFloatScalar tolerance = GA::BASE_TOLERANCE, TExecMode execMode = {}) const noexcept
+      EntityContainerView entities, TFloatScalar tolerance = GA::BASE_TOLERANCE, TExecMode execMode = {}) const
     {
       return CollectCollidedEntities(entities, tolerance, std::monostate{}, execMode);
     }
@@ -3272,7 +3272,7 @@ namespace OrthoTree
       EntityContainerView entities,
       TCollisionDetector&& collisionDetector,
       TFloatScalar tolerance = GA::BASE_TOLERANCE,
-      TExecMode execMode = {}) const noexcept
+      TExecMode execMode = {}) const
     {
       return CollectCollidedEntities(entities, tolerance, collisionDetector, execMode);
     }
@@ -3297,7 +3297,7 @@ namespace OrthoTree
       TFloatScalar tolerance = GA::BASE_TOLERANCE,
       TFloatScalar toleranceIncrement = {},
       TScalar maxExaminationDistance = std::numeric_limits<TScalar>::max(),
-      TEntityRayHitTester&& entityRayHitTester = {}) const noexcept
+      TEntityRayHitTester&& entityRayHitTester = {}) const
     {
       assert(
         toleranceIncrement <= std::max<TFloatScalar>(tolerance * 10, TFloatScalar(0.1)) &&
@@ -3403,7 +3403,7 @@ namespace OrthoTree
       TFloatScalar tolerance = GA::BASE_TOLERANCE,
       TFloatScalar toleranceIncrement = {},
       TScalar maxExaminationDistance = std::numeric_limits<TScalar>::max(),
-      TEntityRayHitTester&& entityRayHitTester = {}) const noexcept
+      TEntityRayHitTester&& entityRayHitTester = {}) const
     {
       return RayIntersectedAll<SHOULD_SORT_ENTITIES_BY_DISTANCE>(
         GA::GetRayOrigin(ray),
@@ -3434,7 +3434,7 @@ namespace OrthoTree
       TFloatScalar tolerance = GA::BASE_TOLERANCE,
       TFloatScalar toleranceIncrement = {},
       TScalar maxDistance = std::numeric_limits<TScalar>::max(),
-      TEntityRayHitTester&& entityRayHitTester = {}) const noexcept
+      TEntityRayHitTester&& entityRayHitTester = {}) const
     {
       if (Core::GetNodeCount() == 0 || maxDistance < TScalar(0))
         return {};
@@ -3553,7 +3553,7 @@ namespace OrthoTree
       TFloatScalar tolerance = GA::BASE_TOLERANCE,
       TFloatScalar toleranceIncrement = {},
       TScalar maxDistance = std::numeric_limits<TScalar>::max(),
-      TEntityRayHitTester&& entityHitTester = {}) const noexcept
+      TEntityRayHitTester&& entityHitTester = {}) const
     {
       return RayIntersectedFirst(
         GA::GetRayOrigin(ray), GA::GetRayDirection(ray), entities, tolerance, toleranceIncrement, maxDistance, std::forward<TEntityRayHitTester>(entityHitTester));
@@ -3561,7 +3561,7 @@ namespace OrthoTree
 
     // Compare tree equality
     template<typename TOtherCore>
-    bool IsEqualTo(OrthoTreeQueryBase<TOtherCore> const& otherTree, TFloatScalar tolerance = GA::BASE_TOLERANCE) const noexcept
+    bool IsEqualTo(OrthoTreeQueryBase<TOtherCore> const& otherTree, TFloatScalar tolerance = GA::BASE_TOLERANCE) const
     {
       if (Core::GetMaxDepthID() != otherTree.GetMaxDepthID() || Core::GetMaxElementNum() != otherTree.GetMaxElementNum())
         return false;
@@ -3577,7 +3577,7 @@ namespace OrthoTree
 
   private:
     template<typename TOtherCore>
-    bool AreNodesEqual(OrthoTreeQueryBase<TOtherCore> const& otherTree, NodeID keyL, typename TOtherCore::NodeID keyR, TFloatScalar tolerance) const noexcept
+    bool AreNodesEqual(OrthoTreeQueryBase<TOtherCore> const& otherTree, NodeID keyL, typename TOtherCore::NodeID keyR, TFloatScalar tolerance) const
     {
       auto const nodeL = Core::GetNodeValue(keyL);
       auto const nodeR = otherTree.GetNodeValue(keyR);

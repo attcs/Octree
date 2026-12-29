@@ -7,6 +7,11 @@ New features
 * Exposed batch `Update()` in `OrthoTreeManaged` (`core/ot_managed.h`) for both `EntityKeyed` and indexed (`ContiguousIndex` / `StableIndex`) containers, synchronizing `m_entities` only for succeeded updates while preserving previous state on failed/missing entries.
 * Added depth-bucketed bottom-up `NodeGeometryStorage::MBR` tightening and out-of-space root-box expansion/tightening (`None` / `MinPoint`) during batch `Update()`.
 
+API & error-handling improvements
+* Narrowed `noexcept` to pure math/indexing helpers, destructors/`Free()`, trivial getters, and genuinely non-allocating moves (static cores). Removed `noexcept` from allocating/copying APIs, `MemoryResource` allocating/free-list-mutating operations, `EmbeddedResourcePmrMap` move ctor/assign (which re-insert into the destination pool resource), `DynamicHashOrthoTreeCore` copy and forced-`noexcept` defaulted move (now deduced from `m_nodes`), `detail::at` `.at()` fallbacks, and callback-taking query/traversal/`OrthoTreeManaged` methods so `std::bad_alloc` and user callback exceptions can propagate (parallel execution policies may still terminate).
+* Replaced `m_nodes.at(...)` inside `noexcept` `DynamicHashOrthoTreeCore::GetBox`, `GetNode`, and `LinkOrphanNodes` with `find()` + `ORTHOTREE_CRASH_IF` to avoid throwing `std::out_of_range` into `noexcept`.
+* Updated error-handling documentation in `docs/README.md`, `docs/ARCHITECTURE.md`, and `AGENTS.md` (including `-fno-exceptions` / `/EHs-c-` guidance and accurate `BinaryArchive` exception behavior).
+
 Performance improvements
 * Added same-node stationary fast path (zero `MemoryResource` churn for entities staying in their leaf), single-pass flat-sorted per-node compaction with bottom-up empty-node pruning, existing-tree-aware bulk radix/cluster re-insertion, and single-pass `O(N)` fallback when `USE_REVERSE_MAPPING == false`.
 * Faster bulk `Insert()` via shared `InsertEntityLocations` pipeline and direct contiguous geometry indexing for MBR updates.

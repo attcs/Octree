@@ -34,7 +34,7 @@ Apply these domain-specific checks when auditing PRs, headers, or subsystems und
 
 ### 4. Query Engine & Managed Wrapper (`core/ot_query.h`, `core/ot_managed.h`)
 - Queries: `RangeSearch`, `PickSearch`, `GetNearestNeighbors` (`k=0`, `k>N`, ties, loose-tree lower-bound pruning), `RayIntersectedFirst` / `RayIntersectedAll` (axis-aligned rays, origin inside AABB, `toleranceIncrement`, `-ffast-math`), `PlaneSearch` / `PlaneIntersection` / `PlanePositiveSegmentation`, `FrustumCulling`, `CollisionDetection` (self vs cross-tree symmetry/duplicates), `Query()`, `Traverse*` (`TraverseControl` pruning).
-- `noexcept` contract: verify no paths throw unexpectedly or violate `noexcept` preconditions via user callbacks.
+- `noexcept` policy: keep `noexcept` on pure math/indexing helpers, destructors/`Free()`, trivial getters, and genuinely non-allocating moves (static cores); avoid forcing `noexcept` on allocating/copying APIs, `EmbeddedResourcePmrMap` moves, `.at()` calls, or arbitrary user callbacks.
 - `Managed` (`ot_managed.h`): CTAD guides, move-only & non-default-constructible entities, `Core` synchronization invariants.
 
 ### 5. Adapters & Serialization (`adapters/`, `serialization/`)
