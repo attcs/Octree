@@ -1199,6 +1199,7 @@ namespace DynamicHashCoreRegressionTests
 
     OctreePoint tree(points, 4, domain, 2);
     auto const node0Before = tree.Find(index_t(0));
+    auto const node2Before = tree.Find(index_t(2));
     auto const nodeCountBefore = tree.GetNodeCount();
     EXPECT_GT(nodeCountBefore, size_t(2));
 
@@ -1208,11 +1209,11 @@ namespace DynamicHashCoreRegressionTests
     EXPECT_EQ(node0Before, tree.Find(index_t(0)));
     EXPECT_EQ(nodeCountBefore, tree.GetNodeCount());
 
-    // Move points 2 & 3 into the same leaf as 0 & 1 -> old branch is pruned
+    // Move points 2 & 3 into the same region as 0 & 1 -> old branch is pruned
     points[2] = { 0.55, 0.55, 0.55 };
     points[3] = { 0.58, 0.58, 0.58 };
     EXPECT_TRUE(tree.Update(std::vector<index_t>{ 2, 3 }, points));
-    EXPECT_LT(tree.GetNodeCount(), nodeCountBefore);
+    EXPECT_FALSE(tree.HasNode(node2Before));
     EXPECT_EQ(size_t(4), tree.GetEntitiesBreadthFirst().size());
     EXPECT_TRUE(tree.RangeSearch(BoundingBox3D{ { 10.0, 10.0, 10.0 }, { 16.0, 16.0, 16.0 } }, points).empty());
   }
@@ -1666,14 +1667,15 @@ namespace DynamicHashCoreRegressionTests
     OctreePoint tree(pts, 3, domain, 4);
     auto const leafDNodeBefore = tree.Find(index_t(62));
 
+    auto const destPt = Point3D{ 4.5, 4.5, 12.5 }; // empty octant [0,8]x[0,8]x[8,16]
     std::vector<std::pair<index_t, Point3D>> updates;
     for (index_t i = 0; i < 15; ++i)
-      updates.emplace_back(i, Point3D{ 8.5, 8.5, 8.5 }); // 15 from Leaf A
+      updates.emplace_back(i, destPt); // 15 from Leaf A
     for (index_t i = 50; i < 53; ++i)
-      updates.emplace_back(i, Point3D{ 8.5, 8.5, 8.5 }); // 3 from Leaf B
-    updates.emplace_back(index_t(60), Point3D{ 8.5, 8.5, 8.5 }); // 1 from Leaf C
-    updates.emplace_back(index_t(62), Point3D{ 8.5, 8.5, 8.5 }); // 2 from Leaf D (all)
-    updates.emplace_back(index_t(63), Point3D{ 8.5, 8.5, 8.5 });
+      updates.emplace_back(i, destPt); // 3 from Leaf B
+    updates.emplace_back(index_t(60), destPt); // 1 from Leaf C
+    updates.emplace_back(index_t(62), destPt); // 2 from Leaf D (all)
+    updates.emplace_back(index_t(63), destPt);
 
     EXPECT_TRUE(tree.Update(updates, pts));
     for (auto const& [id, p] : updates)
@@ -1684,7 +1686,7 @@ namespace DynamicHashCoreRegressionTests
     EXPECT_EQ(size_t(35), tree.PickSearch(Point3D{ 0.5, 0.5, 0.5 }, pts, 1e-6).size());
     EXPECT_EQ(size_t(7), tree.PickSearch(Point3D{ 15.5, 0.5, 0.5 }, pts, 1e-6).size());
     EXPECT_EQ((std::vector<index_t>{ 61 }), tree.PickSearch(Point3D{ 0.5, 15.5, 0.5 }, pts, 1e-6));
-    EXPECT_EQ(size_t(21), tree.PickSearch(Point3D{ 8.5, 8.5, 8.5 }, pts, 1e-6).size());
+    EXPECT_EQ(size_t(21), tree.PickSearch(destPt, pts, 1e-6).size());
   }
 } // namespace DynamicHashCoreRegressionTests
 
@@ -1978,6 +1980,7 @@ namespace ManagedRegressionTests
   struct ManagedStableAdapter : public PointEntitySpanAdapter<Point3D>
   {
     static constexpr EntityIdStrategy ENTITY_ID_STRATEGY = EntityIdStrategy::StableIndex;
+    static constexpr void Erase(EntityContainer&, EntityID) noexcept {}
   };
 
   TEST(ManagedRegressionTests, BatchUpdate_StableIndex_ErasedHole)
