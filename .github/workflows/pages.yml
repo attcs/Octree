@@ -1,0 +1,54 @@
+name: Deploy GitHub Pages
+
+on:
+  push:
+    branches:
+      - master
+    paths:
+      - 'docs/benchmark_viewer.html'
+      - 'docs/benchmarks.js'
+      - 'docs/benchmarks.txt'
+      - '.github/workflows/pages.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout master
+        uses: actions/checkout@v4
+        with:
+          path: main
+
+      - name: Checkout gh-pages
+        uses: actions/checkout@v4
+        with:
+          ref: gh-pages
+          path: gh-pages
+
+      - name: Sync benchmark viewer and data to gh-pages
+        run: |
+          mkdir -p gh-pages/dev/docs
+          cp main/docs/benchmark_viewer.html gh-pages/dev/docs/
+          cp main/docs/benchmarks.js gh-pages/dev/docs/
+          cp main/docs/benchmarks.txt gh-pages/dev/docs/
+
+      - name: Commit and push if changed
+        working-directory: gh-pages
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+
+          git add dev/docs/benchmark_viewer.html dev/docs/benchmarks.js dev/docs/benchmarks.txt
+
+          if git diff --cached --quiet; then
+            echo "No changes detected for GitHub Pages. Skipping commit."
+          else
+            echo "GitHub Pages files changed. Committing and pushing..."
+            git commit -m "chore: sync benchmark viewer and data from master [skip ci]"
+            git push
+          fi

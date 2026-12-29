@@ -1,5 +1,5 @@
 # Build and Test Script for GCC (MinGW/MSYS2)
-# Based on .github/workflows/msbuild.yml
+# Based on .github/workflows/build_and_test.yml
 
 param(
     [string]$BuildDir = "build_gcc"

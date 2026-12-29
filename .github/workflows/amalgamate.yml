@@ -7,6 +7,8 @@ on:
     paths:
       - 'include/orthotree/**'
       - 'scripts/amalgamate.py'
+      - '!**/*.md'
+      - '!**/.gitignore'
   workflow_dispatch:
 
 permissions:

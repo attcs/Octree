@@ -1,9 +1,19 @@
-name: MSBuild and Unittests
+name: MSVC/GCC build and Unittests
 
 on:
   push:
     branches:
       - master
+    paths:
+      - 'include/**'
+      - 'single_include/**'
+      - 'tests/**'
+      - 'cmake/**'
+      - 'CMakeLists.txt'
+      - 'scripts/amalgamate.py'
+      - '.github/workflows/build_and_test.yml'
+      - '!**/*.md'
+      - '!**/.gitignore'
   workflow_dispatch:
 
 env:

@@ -1,5 +1,5 @@
 # Build and Test Script for MSVC (Windows)
-# Based on .github/workflows/msbuild.yml
+# Based on .github/workflows/build_and_test.yml
 
 param(
   [string]$Configuration = "Debug",

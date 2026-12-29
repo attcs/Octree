@@ -25,7 +25,7 @@ powershell -ExecutionPolicy Bypass -File ./tests/unittests/test_msvc.ps1
 
 Optional parameters: `-Configuration Debug|Release` and `-Platform x64|x86` (defaults: `Debug`, `x64`).
 
-- Note: Check `.github/workflows/msbuild.yml` if working across branches. On `master` (v3.2.4), `tests/unittests/unittests.sln` builds `unittests.dll` and `test_msvc.ps1` runs `vstest.console.exe`. On branches migrated to GoogleTest, the build outputs `unittests.exe` instead.
+- Note: Check `.github/workflows/build_and_test.yml` if working across branches. On `master` (v3.2.4), `tests/unittests/unittests.sln` builds `unittests.dll` and `test_msvc.ps1` runs `vstest.console.exe`. On branches migrated to GoogleTest, the build outputs `unittests.exe` instead.
 
 ### 2. GCC / MinGW Tests
 
