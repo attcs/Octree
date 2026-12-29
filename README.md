@@ -101,10 +101,18 @@ cmake --install build --prefix /your/install/path
 ```
 
 ### Building tests and benchmarks
+
+Build and run the unit and adapter test suites:
 ```bash
-cmake -B build -DCMAKE_BUILD_TYPE=Release -DORTHOTREE_BUILD_TESTS=ON -DORTHOTREE_BUILD_BENCHMARKS=ON
-cmake --build build -j
-ctest --test-dir build
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DORTHOTREE_BUILD_TESTS=ON
+cmake --build build --parallel
+ctest --test-dir build --output-on-failure
+```
+
+To also build benchmarks (requires the Google Benchmark submodule via `git submodule update --init`):
+```bash
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DORTHOTREE_BUILD_TESTS=ON -DORTHOTREE_BUILD_BENCHMARKS=ON
+cmake --build build --parallel
 ```
 * `ORTHOTREE_BUILD_TESTS`: `orthotree_unittests` and `orthotree_adaptortests` (GoogleTest; the MSVC CppUnitTest sources run through [a compatibility header](./tests/unittests/gtest_compat/CppUnitTest.h)).
 * `ORTHOTREE_BUILD_BENCHMARKS`: `orthotree_benchmarks` (Google Benchmark submodule: `git submodule update --init`) and `orthotree_benchmarks_manual`.
